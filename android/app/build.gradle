@@ -1,0 +1,66 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+    id 'org.jetbrains.kotlin.plugin.compose'
+}
+
+android {
+    namespace 'com.hoowhoami.echomusic.mobile'
+    compileSdk 36
+    buildToolsVersion '35.0.1'
+    defaultConfig {
+        applicationId 'com.hoowhoami.echomusic.mobile'
+        // A separate install allows testing without replacing a differently signed build.
+        if (project.hasProperty('parallelInstall')) {
+            applicationIdSuffix '.preview'
+            resValue 'string', 'preview_name', 'EchoMusic 预览'
+            manifestPlaceholders = [launcherLabel: '@string/preview_name']
+        } else {
+            manifestPlaceholders = [launcherLabel: '@string/app_name']
+        }
+        minSdk 26
+        targetSdk 36
+        versionCode 13
+        versionName "0.1.12"
+    }
+    sourceSets.main.java.srcDir '../core/src/main/kotlin'
+    buildFeatures { compose true }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            systemProperty 'mediaLive', project.hasProperty('mediaLive')
+            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
+
+dependencies {
+    def media3 = '1.8.0'
+    implementation "androidx.media3:media3-exoplayer:$media3"
+    implementation "androidx.media3:media3-datasource-okhttp:$media3"
+    implementation "androidx.media3:media3-session:$media3"
+    implementation "androidx.media3:media3-ui:$media3"
+    implementation platform('androidx.compose:compose-bom:2025.10.01')
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.activity:activity-compose:1.11.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.9.4'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4'
+    implementation 'io.coil-kt:coil-compose:2.7.0'
+    implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
+    implementation 'io.github.dokar3:quickjs-kt:1.0.4'
+    implementation 'com.google.re2j:re2j:1.8'
+    implementation 'com.google.zxing:core:3.5.3'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.16'
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
+}

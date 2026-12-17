@@ -1,0 +1,578 @@
+package com.hoowhoami.echomusic.mobile
+
+import java.util.Base64
+import java.util.Locale
+import kotlinx.coroutines.ensureActive
+import org.json.JSONArray
+import org.json.JSONObject
+
+fun String.clean() = replace(Regex("<[^>]+>"), "").replace("&amp;", "&").trim()
+
+fun String.secure() =
+    replaceFirst(Regex("^http://"), "https://").takeIf { it.startsWith("https://") }.orEmpty()
+
+fun String.cover() = secure().replace("{size}", "400").replace("c1.kgimg.com", "imge.kugou.com")
+
+fun time(ms: Long): String {
+    val s = ms.coerceAtLeast(0) / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(Locale.ROOT, s / 3600, s / 60 % 60, s % 60)
+    else "%02d:%02d".format(Locale.ROOT, s / 60, s % 60)
+}
+
+data class Song(
+    val title: String,
+    val artist: String,
+    val hash: String = "",
+    val mix: String = "",
+    val album: String = "",
+    val albumId: String = "",
+    val cover: String = "",
+    val ms: Long = 0,
+    val local: String = "",
+    val mv: String = "",
+    val cloud: Boolean = false,
+    val file: String = "",
+    val singerId: String = "",
+    val quality: String = "",
+) {
+    val id
+        get() = local.ifEmpty { (if (cloud) "cloud:" else "kg:") + hash.lowercase() + ":" + mix }
+
+    fun json() =
+        obj(
+            "title" to title,
+            "artist" to artist,
+            "hash" to hash,
+            "mix" to mix,
+            "album" to album,
+            "albumId" to albumId,
+            "cover" to cover,
+            "ms" to ms,
+            "local" to local,
+            "mv" to mv,
+            "cloud" to cloud,
+            "file" to file,
+            "singerId" to singerId,
+            "quality" to quality,
+        )
+
+    companion object {
+        fun restore(j: JSONObject) =
+            Song(
+                j.text("title"),
+                j.text("artist"),
+                j.text("hash"),
+                j.text("mix"),
+                j.text("album"),
+                j.text("albumId"),
+                j.text("cover"),
+                j.optLong("ms"),
+                j.text("local"),
+                j.text("mv"),
+                j.optBoolean("cloud"),
+                j.text("file"),
+                j.text("singerId"),
+                j.text("quality"),
+            )
+
+        // Search, chart, FM, artist, album and saved playlist responses use different schemas.
+        fun parse(raw: JSONObject, cloud: Boolean = false): Song? {
+            val r = raw.optJSONObject("song_info") ?: raw
+            val a = r.child("audio_info")
+            val album =
+                r.optJSONObject("album_info")
+                    ?: r.optJSONArray("album")?.optJSONObject(0)
+                    ?: r.child("albuminfo")
+            val base = r.child("base")
+            val extra =
+                r.optJSONObject("trans_param") ?: r.child("copyright").child("trans_param_departed")
+            val goods = r.optJSONArray("relate_goods")?.optJSONObject(0) ?: JSONObject()
+            fun field(vararg names: String) =
+                sequenceOf(r, base, a, extra, goods, goods.child("info"))
+                    .map { it.text(*names) }
+                    .firstOrNull { it.isNotEmpty() }
+                    .orEmpty()
+                    .clean()
+            val hash =
+                field(
+                    "FileHash",
+                    "hash",
+                    "hash_128",
+                    "filehash",
+                    "hash_std",
+                    "file_hash",
+                    "audio_hash",
+                    "Hash",
+                )
+            if (hash.isEmpty()) return null
+            val full =
+                field("FileName", "filename", "file_name", "name")
+                    .replace(Regex("(?i)\\.(mp3|flac|m4a|wav|ogg)$"), "")
+            val persons =
+                (r.optJSONArray("Singers")
+                        ?: r.optJSONArray("authors")
+                        ?: r.optJSONArray("singer_info"))
+                    .objects()
+                    .map { it.optJSONObject("base") ?: it }
+            val artist =
+                field(
+                        "SingerName",
+                        "author_name",
+                        "singername",
+                        "singer_name",
+                        "singer",
+                        "author",
+                        "artist",
+                    )
+                    .ifEmpty {
+                        persons.joinToString("、") { it.text("name", "author_name", "singername") }
+                    }
+                    .ifEmpty { full.substringBefore(" - ", "未知歌手") }
+            val title =
+                field("SongName", "songname", "audio_name", "song_name", "title")
+                    .ifEmpty { full }
+                    .substringAfter(" - ")
+                    .ifEmpty { "未知歌曲" }
+            val dur =
+                field("timelen", "timelength", "duration_128", "timelength_128").toLongOrNull()
+                    ?: (field("time_length", "Duration", "duration").toLongOrNull() ?: 0).let {
+                        if (it > 86400) it else it * 1000
+                    }
+            val cover =
+                field(
+                        "Image",
+                        "album_sizable_cover",
+                        "sizable_cover",
+                        "album_cover",
+                        "union_cover",
+                        "imgurl",
+                        "img",
+                        "pic",
+                        "cover",
+                    )
+                    .ifEmpty { album.text("sizable_cover", "album_cover", "cover", "img") }
+                    .cover()
+            return Song(
+                title,
+                artist,
+                hash,
+                field(
+                    "MixSongID",
+                    "mixsongid",
+                    "album_audio_id",
+                    "mix_song_id",
+                    "audio_id",
+                    "Audioid",
+                ),
+                field("AlbumName", "album_name", "albumname").ifEmpty {
+                    album.text("album_name", "albumname", "name")
+                },
+                field("AlbumID", "AlbumId", "albumid", "album_id", "ori_album_id").ifEmpty {
+                    album.text("id", "album_id", "albumid")
+                },
+                cover,
+                dur,
+                mv = field("MVHash", "mvhash", "video_hash", "mv_hash"),
+                cloud = cloud,
+                file = if (cloud) field("fileid", "file_id", "audio_id")
+                    else raw.text("fileid", "file_id").ifBlank { field("fileid", "file_id") },
+                singerId =
+                    persons.firstOrNull()?.text("id", "author_id", "singerid").orEmpty().ifEmpty {
+                        field("author_id", "singerid", "SingerId")
+                    },
+                quality =
+                    when {
+                        r.child("SQ").text("Hash").isNotEmpty() ||
+                            field("hash_flac", "sqhash").isNotEmpty() -> "SQ"
+                        r.child("HQ").text("Hash").isNotEmpty() ||
+                            field("hash_320", "320hash").isNotEmpty() -> "HQ"
+                        else -> ""
+                    },
+            )
+        }
+    }
+}
+
+fun List<Song>.encode() = JSONArray(map { it.json() }).toString()
+
+fun decodeSongs(data: String?) =
+    runCatching { JSONArray(data ?: "[]").objects().map(Song::restore) }.getOrDefault(emptyList())
+
+fun JSONObject.rows(): List<JSONObject> {
+    val d = child("data")
+    for (root in listOf(d, d.child("songs"), d.child("info"), child("info"), this)) {
+        for (key in
+            listOf(
+                "lists",
+                "special_list",
+                "list",
+                "info",
+                "song_list",
+                "songlist",
+                "songs",
+                "data",
+                "items",
+                "audio_list",
+                "music_list",
+                "files",
+                "file_list",
+                "authors",
+                "album_list",
+                "hot_list",
+                "comments",
+                "comment_list",
+                "listinfo",
+                "rank_list",
+            )) {
+            val rows = root.optJSONArray(key).objects()
+            if (rows.isNotEmpty()) return rows
+        }
+    }
+    return emptyList()
+}
+
+fun JSONObject.tracks(cloud: Boolean = false) =
+    rows().mapNotNull { Song.parse(it, cloud) }.distinctBy { it.id }
+
+data class Entry(
+    val title: String,
+    val kind: String,
+    val id: String = "",
+    val sub: String = "",
+    val cover: String = "",
+)
+
+// Use the desktop client's shared link format and only include public catalog IDs.
+fun Entry.shareLink(): String? {
+    if (kind !in setOf("album", "artist", "playlist") || !Regex("[A-Za-z0-9_-]{1,128}").matches(id))
+        return null
+    return "https://hoowhoami.github.io/EchoMusic/share/?type=$kind&id=$id"
+}
+
+fun Entry.resumeKey(owner: String = ""): String? =
+    when (kind) {
+        "album",
+        "artist",
+        "playlist",
+        "playlistLocal",
+        "mine",
+        "rank",
+        "local" ->
+            if (kind == "mine" && owner.isNotBlank()) "resume:mine:$owner:$id"
+            else "resume:$kind:$id"
+        else -> null
+    }
+
+// Always match by ID. Tracks can move, e.g. after a playlist edit or chart update.
+fun resumePoint(raw: String?, tracks: List<Song>): Pair<Int, Long>? {
+    if (raw.isNullOrBlank()) return null
+    val at = raw.substringBefore('|').toLongOrNull() ?: return null
+    val idx = tracks.indexOfFirst { it.id == raw.substringAfter('|', "") }
+    if (idx < 0 || at < 0) return null
+    val duration = tracks[idx].ms
+    return idx to (if (duration > 0 && at >= duration) 0L else at)
+}
+
+fun JSONObject.entry(kind: String): Entry? {
+    val name =
+        text(
+                "rankname",
+                "rank_name",
+                "specialname",
+                "SpecialName",
+                "AlbumName",
+                "album_name",
+                "MVName",
+                "MvName",
+                "video_name",
+                "mvname",
+                "FileName",
+                "name",
+                "title",
+                "SingerName",
+                "AuthorName",
+                "author_name",
+                "singername",
+            )
+            .clean()
+    val id =
+        when (kind) {
+            "rank" -> text("rankid", "rank_id", "id")
+            "artist" ->
+                text("AuthorId", "AuthorID", "SingerId", "SingerID", "author_id", "singerid", "id")
+            "album",
+            "book" -> text("AlbumID", "AlbumId", "album_id", "albumid", "id")
+            "mv" -> text("MvHash", "MVHash", "FileHash", "Hash", "hash", "mvhash", "video_hash")
+            "mine" -> text("listid", "id")
+            else ->
+                text(
+                    "list_create_gid",
+                    "global_collection_id",
+                    "GlobalCollectionId",
+                    "GlobalCollectionID",
+                    "gid",
+                    "SpecialID",
+                    "specialid",
+                    "id",
+                )
+        }
+    if (id.isEmpty() || name.isEmpty()) return null
+    return Entry(
+        name,
+        kind,
+        id,
+        text(
+                "nickname",
+                "SingerName",
+                "singername",
+                "AuthorName",
+                "author_name",
+                "intro",
+                "description",
+            )
+            .clean(),
+        text(
+                "Image",
+                "Avatar",
+                "Pic",
+                "imgurl",
+                "img",
+                "cover",
+                "pic",
+                "sizable_cover",
+                "avatar",
+                "sizable_avatar",
+                "banner7url",
+                "ImgUrl",
+                "album_cover",
+            )
+            .cover(),
+    )
+}
+
+suspend fun KuGou.lyricChoices(song: Song): List<JSONObject> {
+    val res =
+        call(
+            "search_lyric",
+            obj("hash" to song.hash, "duration" to song.ms, "album_audio_id" to song.mix),
+        )
+    return listOf(res, res.child("data"))
+            .flatMap { (it.optJSONArray("candidates") ?: it.optJSONArray("info")).objects() }
+            .filter { it.text("id").isNotBlank() }
+            .distinctBy { it.text("id") }
+}
+
+suspend fun KuGou.lyric(song: Song): String =
+    lyricChoices(song).firstOrNull()?.let { fetchLyric(it) }.orEmpty()
+
+suspend fun KuGou.fetchLyric(c: JSONObject): String {
+    val lrc =
+        call(
+            "lyric",
+            obj(
+                "id" to c.text("id"),
+                "accesskey" to c.text("accesskey"),
+                "fmt" to "krc",
+                "decode" to true,
+            ),
+        )
+    return lrc.text("decodeContent", "lyric").ifEmpty {
+        lrc.child("data").text("decodeContent", "lyric")
+    }
+}
+
+data class Word(val at: Long, val duration: Long, val value: String)
+
+data class Line(
+    val at: Long,
+    val text: String,
+    val words: List<Word> = emptyList(),
+    val translation: String = "",
+    val roma: String = "",
+)
+
+object Lyrics {
+    private val lrc = Regex("""\[(\d+):(\d+(?:\.\d+)?)\]""")
+    private val krc = Regex("""^\[(\d+),\d+\](.*)""")
+    private val tag = Regex("""<(\d+),(\d+),\d+>([^<]+)""")
+    private val yrc = Regex("""\((\d+),(\d+),\d+\)(.*?)(?=\(\d+,\d+,\d+\)|$)""")
+    private val enhanced = Regex("""<(\d+):(\d+(?:\.\d+)?)>([^<]*)""")
+
+    private fun stamp(m: MatchResult) =
+        m.groupValues[1].toLong() * 60000 + (m.groupValues[2].toDouble() * 1000).toLong()
+
+    fun parse(raw: String): List<Line> {
+        val input =
+            raw.removePrefix("\uFEFF")
+                .replace("&apos;", "'")
+                .replace("&quot;", "\"")
+                .replace("&amp;", "&")
+                .lines()
+        val lang =
+            runCatching {
+                    val b64 =
+                        input
+                            .first { it.startsWith("[language:") }
+                            .substringAfter(':')
+                            .substringBeforeLast(']')
+                    JSONObject(String(Base64.getDecoder().decode(b64)))
+                        .optJSONArray("content")
+                        .objects()
+                        .associate { it.optInt("type") to it.optJSONArray("lyricContent") }
+                }
+                .getOrDefault(emptyMap())
+        val rows = mutableListOf<Line>()
+        var row = 0
+        for (line in input) {
+            val k = krc.matchEntire(line)
+            if (k != null) {
+                val t = k.groupValues[1].toLongOrNull() ?: continue
+                // YRC timings are absolute, KRC timings are relative to the line.
+                val body = k.groupValues[2]
+                val absolute = body.startsWith("(") && yrc.containsMatchIn(body)
+                val words =
+                    (if (absolute) yrc else tag)
+                        .findAll(body)
+                        .map { m ->
+                            Word(
+                                (if (absolute) 0L else t) + (m.groupValues[1].toLongOrNull() ?: 0),
+                                m.groupValues[2].toLongOrNull() ?: 1,
+                                m.groupValues[3],
+                            )
+                        }
+                        .toList()
+                fun secondary(mode: Int): String {
+                    val s = lang[mode]?.optJSONArray(row) ?: return ""
+                    return (0 until s.length()).joinToString(" ") { s.optString(it) }.trim()
+                }
+                rows +=
+                    Line(
+                        t,
+                        if (absolute) words.joinToString("") { it.value } else body.clean(),
+                        words,
+                        secondary(1),
+                        secondary(0),
+                    )
+                row++
+            } else {
+                val times =
+                    lrc.findAll(line).mapNotNull { runCatching { stamp(it) }.getOrNull() }.toList()
+                val text = lrc.replace(line, "").clean()
+                if (times.isEmpty() || text.isEmpty()) continue
+                val tags = enhanced.findAll(line).filter { it.groupValues[1].length <= 6 }.toList()
+                for (t in times) {
+                    val words =
+                        tags.mapIndexedNotNull { i, m ->
+                            val value = m.groupValues[3]
+                            if (value.isEmpty()) null
+                            else
+                                Word(
+                                    stamp(m) + t - times[0],
+                                    (tags.getOrNull(i + 1)?.let(::stamp) ?: (stamp(m) + 500)) -
+                                        stamp(m),
+                                    value,
+                                )
+                        }
+                    rows += Line(t, text, words)
+                }
+            }
+        }
+        return rows
+            .sortedBy { it.at }
+            .groupBy { it.at }
+            .values
+            .map { group ->
+                val first = group.first()
+                if (group.size == 2 && first.text != group[1].text)
+                    first.copy(translation = group[1].text)
+                else first
+            }
+    }
+}
+
+// A search shard can return songs while its album index is unavailable.
+suspend fun KuGou.albums(query: String, page: Int, size: Int = 50): JSONObject {
+    val params = obj("keywords" to query, "page" to page, "pagesize" to size)
+    try {
+        val result = call("search", params.put("type", "album").put("category", "1"))
+        if (result.rows().any { it.entry("album") != null }) return result
+    } catch (_: MusicError) {
+        /* Derive album cards from public song metadata below. */
+    }
+    val source = call("search", params.put("type", "song"))
+    val matches =
+        source.tracks()
+            .filter { it.album.isNotBlank() && it.albumId.isNotBlank() && it.albumId != "0" }
+            .distinctBy { it.albumId }
+    return obj(
+        // Derived album cards can collapse many songs. Advance by the source page length.
+        "sourceRowCount" to source.rows().size,
+        "data" to
+            JSONArray(
+                matches.map {
+                    obj(
+                        "AlbumID" to it.albumId,
+                        "AlbumName" to it.album,
+                        "SingerName" to it.artist,
+                        "Image" to it.cover,
+                    )
+                }
+            )
+    )
+}
+
+fun playlistId(input: String): String? {
+    val raw = input.trim()
+    val valid = Regex("[A-Za-z0-9_-]{1,128}")
+    if (valid.matches(raw)) return raw
+    val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return null
+    val params =
+        uri.rawQuery.orEmpty().split('&').associate {
+            it.substringBefore('=') to it.substringAfter('=', "")
+        }
+    val id =
+        when {
+            uri.scheme == "echomusic" && uri.host == "playlist" -> uri.path.trim('/')
+            uri.host == "hoowhoami.github.io" &&
+                uri.path.startsWith("/EchoMusic/share") &&
+                params["type"] == "playlist" -> params["id"]
+            uri.host == "www.kugou.com" || uri.host?.endsWith(".kugou.com") == true ->
+                params["gid"] ?: params["global_collection_id"]
+            else -> null
+        }
+    return id?.takeIf(valid::matches)
+}
+
+suspend fun KuGou.playlist(
+    id: String,
+    owned: Boolean = false,
+    progress: (Int) -> Unit,
+): List<Song> {
+    val songs = linkedMapOf<String, Song>()
+    var page = 1
+    while (true) {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val response =
+            if (owned)
+                call(
+                    "playlist_track_all_new",
+                    obj("listid" to id, "page" to page, "pagesize" to 300),
+                )
+            else call("playlist_track_all", obj("id" to id, "page" to page, "pagesize" to 100))
+        if (response.optInt("status", 1) !in listOf(1, 200)) throw MusicError("歌单读取失败，请检查登录状态或歌单权限")
+        val before = songs.size
+        val rows = response.rows()
+        for (row in rows) Song.parse(row)?.let { songs[it.id] = it }
+        progress(songs.size)
+        val total = response.child("data").optInt("total", 0)
+        if (
+            songs.size == before ||
+                rows.isEmpty() ||
+                (total > 0 && songs.size >= total) ||
+                (total == 0 && rows.size < (if (owned) 300 else 100))
+        )
+            break
+        page++
+    }
+    return songs.values.toList()
+}

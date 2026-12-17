@@ -1,0 +1,768 @@
+{
+  "name": "EchoMusic 官方插件源",
+  "homepage": "https://github.com/hoowhoami/EchoMusicPlugins",
+  "plugins": [
+    {
+      "id": "echo-acrylic",
+      "name": "亚克力分层材质",
+      "description": "给按钮、卡片、列表行、播放栏等可交互元素铺一层染色亚克力板材（半透明 + 背后磨砂 + 主题色染色），不改背景与壁纸。四组分区各自可开关，并可独立调颜色、浓度、磨砂。",
+      "author": "小爱",
+      "path": "",
+      "repo": "https://github.com/qaz2070/echo-acrylic",
+      "homepage": "https://github.com/qaz2070/echo-acrylic",
+      "tags": [
+        "appearance",
+        "acrylic",
+        "glass",
+        "ui"
+      ]
+    },
+    {
+      "id": "clear-glass-theme",
+      "path": "",
+      "repo": "https://github.com/zhonglixun/echomusic-clear-glass-theme",
+      "homepage": "https://github.com/zhonglixun/echomusic-clear-glass-theme",
+      "tags": [
+        "appearance",
+        "theme",
+        "薄荷绿",
+        "晴空蓝",
+        "深浅色适配",
+        "glass"
+      ]
+    },
+    {
+      "id": "example-plugin",
+      "path": "example-plugin",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/example-plugin",
+      "tags": [
+        "demo",
+        "lyrics",
+        "floating-window",
+        "now-playing"
+      ],
+      "name": "插件DEMO",
+      "description": "EchoMusic 插件开发示例",
+      "author": "EchoMusic",
+      "version": "1.0.2"
+    },
+    {
+      "id": "water-lyrics",
+      "path": "water-lyrics",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/water-lyrics",
+      "tags": [
+        "appearance",
+        "lyrics",
+        "lyric-page",
+        "animation"
+      ],
+      "name": "沉浸水波歌词",
+      "description": "一个带水面光斑粒子背景的竖排歌词页皮肤，歌词居中排列并用斜线分隔。",
+      "author": "EchoMusic",
+      "version": "2.0.0"
+    },
+    {
+      "id": "apple-music-lyrics",
+      "path": "apple-music-lyrics",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/apple-music-lyrics",
+      "tags": [
+        "appearance",
+        "lyrics",
+        "lyric-effects",
+        "animation"
+      ],
+      "name": "Apple Music-like 歌词",
+      "description": "使用 @applemusic-like-lyrics/core 渲染 EchoMusic 页面歌词。",
+      "author": "EchoMusic",
+      "version": "1.1.9"
+    },
+    {
+      "id": "page-motion",
+      "path": "page-motion",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/page-motion",
+      "tags": [
+        "appearance",
+        "page-transition",
+        "animation"
+      ],
+      "name": "页面动效",
+      "description": "统一页面切换动效，支持开关、预设和时长设置。",
+      "author": "EchoMusic",
+      "version": "1.0.2"
+    },
+    {
+      "id": "scroll-assistant",
+      "path": "scroll-assistant",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/scroll-assistant",
+      "tags": [
+        "navigation",
+        "scroll",
+        "productivity"
+      ],
+      "name": "滚动助手",
+      "description": "为页面补充到底部按钮，长内容浏览更顺手。",
+      "author": "EchoMusic",
+      "version": "1.0.9"
+    },
+    {
+      "id": "cover-fallback",
+      "path": "cover-fallback",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/cover-fallback",
+      "tags": [
+        "appearance",
+        "cover",
+        "mini-player"
+      ],
+      "name": "封面兜底",
+      "description": "自定义无封面或封面加载失败时的显示内容，支持文字渲染和自定义图片。",
+      "author": "EchoMusic",
+      "version": "1.0.1"
+    },
+    {
+      "id": "lyric-info-scroll",
+      "path": "lyric-info-scroll",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/lyric-info-scroll",
+      "tags": [
+        "lyrics",
+        "player-bar",
+        "mini-player"
+      ],
+      "name": "信息区歌词滚动",
+      "description": "用当前歌词替换主播放器和 mini 播放器的歌曲信息展示。",
+      "author": "EchoMusic",
+      "version": "1.0.0"
+    },
+    {
+      "id": "spectrum-visualizer",
+      "path": "spectrum-visualizer",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/spectrum-visualizer",
+      "tags": [
+        "audio",
+        "spectrum",
+        "player-bar",
+        "mini-player",
+        "lyrics"
+      ],
+      "name": "频谱可视化",
+      "description": "在播放栏、Mini 播放器和歌词页显示柱状、波形、雾状与中心镜像频谱。",
+      "author": "EchoMusic",
+      "version": "1.2.2"
+    },
+    {
+      "id": "openrgb",
+      "path": "openrgb",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/openrgb",
+      "tags": [
+        "audio",
+        "spectrum",
+        "openrgb",
+        "lighting"
+      ],
+      "name": "OpenRGB 音乐灯效",
+      "description": "将 EchoMusic 当前播放的音乐映射到 OpenRGB 灯光设备，支持频谱铺展、音量律动和低频节拍。",
+      "author": "EchoMusic",
+      "version": "1.0.2"
+    },
+    {
+      "id": "mv-enhancer",
+      "path": "mv-enhancer",
+      "repo": "https://github.com/hoowhoami/EchoMusicPlugins",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/mv-enhancer",
+      "tags": [
+        "mv",
+        "video",
+        "quality"
+      ],
+      "name": "MV 功能优化",
+      "description": "在 MV 页面横向展示歌曲的全部视频版本，优先播放最高画质的 H.265 片源。",
+      "author": "Codex Sol",
+      "version": "1.0.3"
+    },
+    {
+      "id": "webdav-backup",
+      "path": "webdav-backup",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/webdav-backup",
+      "tags": [
+        "backup",
+        "restore",
+        "webdav",
+        "sync"
+      ],
+      "name": "WebDAV 备份",
+      "description": "将 EchoMusic 的应用设置、插件及插件数据备份到自己的 WebDAV 存储。",
+      "author": "EchoMusic",
+      "version": "1.0.0"
+    },
+    {
+      "id": "webdav-music",
+      "path": "webdav-music",
+      "repo": "https://github.com/oneday5799/EchoMusicPlugins",
+      "homepage": "https://github.com/oneday5799/EchoMusicPlugins/tree/main/webdav-music",
+      "tags": [
+        "audio-source",
+        "webdav",
+        "cloud-music"
+      ]
+    },
+    {
+      "id": "echomusic-vinyl-rotation",
+      "path": "echomusic-vinyl-rotation",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/echomusic-vinyl-rotation",
+      "tags": [
+        "appearance",
+        "lyrics",
+        "cover"
+      ],
+      "name": "黑胶唱片",
+      "description": "旋转的黑胶与落下的唱针，是网易云音乐最具仪式感的灵魂符号",
+      "author": "吴彦祖",
+      "version": "1.2.2"
+    },
+    {
+      "id": "Lyrics-bridge",
+      "path": "",
+      "repo": "https://github.com/EchoMusic-org/Lyrics-bridge",
+      "homepage": "https://github.com/EchoMusic-org/Lyrics-bridge",
+      "tags": [
+        "WinIsland",
+        "lyrics",
+        "server"
+      ]
+    },
+    {
+      "id": "echo-miuix-plugin",
+      "name": "Echo Miuix",
+      "description": "将 EchoMusic 界面改为MIUIX(小米澎湃)风格",
+      "author": "天影大侠",
+      "path": "",
+      "repo": "https://github.com/SkyShadowHero/echo-miuix-plugin",
+      "homepage": "https://github.com/SkyShadowHero/echo-miuix-plugin",
+      "tags": [
+        "appearance",
+        "miuix",
+        "theme"
+      ]
+    },
+    {
+      "id": "echo-liquid-glass",
+      "name": "Echo液态折射",
+      "description": "为底部音乐控件添加液态折射效果，可调整参数至ios或鸿蒙的效果。需要配合 echo-miuix-plugin 使用(沉浸式底栏支持)",
+      "author": "天影大侠",
+      "path": "",
+      "repo": "https://github.com/SkyShadowHero/echo-liquid-glass",
+      "homepage": "https://github.com/SkyShadowHero/echo-liquid-glass",
+      "tags": [
+        "appearance",
+        "liquidglass",
+        "theme"
+      ]
+    },
+    {
+      "id": "taskbar-lyric",
+      "name": "任务栏歌词",
+      "description": "在任务栏上方显示当前歌词和专辑封面的透明浮窗,自动检测任务栏位置并贴靠",
+      "author": "yaoyaoprincess",
+      "path": "",
+      "repo": "https://github.com/yaoyaoprincess/taskbar-lyric",
+      "homepage": "https://github.com/yaoyaoprincess/taskbar-lyric",
+      "tags": [
+        "floating-window",
+        "lyrics",
+        "lyric-effects"
+      ]
+    },
+    {
+      "id": "plugin-panel",
+      "name": "插件面板",
+      "description": "在侧边栏添加插件面板快捷入口，一键跳转",
+      "author": "yaoyaoprincess",
+      "path": "",
+      "repo": "https://github.com/yaoyaoprincess/plugin-panel",
+      "homepage": "https://github.com/yaoyaoprincess/plugin-panel",
+      "tags": [
+        "plugin-panel"
+      ]
+    },
+    {
+      "id": "cover-color-lyric",
+      "name": "取色歌词",
+      "description": "桌面歌词颜色自动跟随歌曲封面主色调，算法与主程序 color.ts 完全一致；支持深浅色归一化、频谱律动、一键恢复默认设置",
+      "author": "小栀",
+      "path": "",
+      "repo": "https://github.com/rinnki-L/cover-color-lyric",
+      "homepage": "https://github.com/rinnki-L/cover-color-lyric",
+      "tags": [
+        "appearance",
+        "lyrics",
+        "lyric-effects",
+        "cover"
+      ]
+    },
+    {
+      "id": "custom-icon",
+      "name": "自定义图标",
+      "description": "允许用户自定义托盘图标、窗口标题栏图标、任务栏图标、桌面快捷方式图标以及启动画面。",
+      "author": "Oneday5799",
+      "path": "custom-icon",
+      "repo": "https://github.com/oneday5799/EchoMusicPlugins",
+      "homepage": "https://github.com/oneday5799/EchoMusicPlugins/tree/main/custom-icon",
+      "tags": [
+        "appearance",
+        "icons",
+        "splash-screen"
+      ]
+    },
+    {
+      "id": "echo_music-blue_archive-theme",
+      "name": "Venti1112的主题包",
+      "description": "本意是想做一个蔚蓝档案主题包，结果发现貌似挺大众化的，反正你自己调一下设置吧（",
+      "author": "venti1112",
+      "path": "",
+      "repo": "https://github.com/venti1112/echo_music-blue_archive-theme",
+      "homepage": "https://github.com/venti1112/echo_music-blue_archive-theme",
+      "tags": [
+        "theme",
+        "beautify"
+      ]
+    },
+    {
+      "id": "echo-local-simple",
+      "name": "简单本地音乐",
+      "description": "简单实现的本地音乐播放",
+      "author": "天影大侠",
+      "path": "",
+      "repo": "https://github.com/SkyShadowHero/echo-local-simple",
+      "homepage": "https://github.com/SkyShadowHero/echo-local-simple",
+      "tags": [
+        "local"
+      ]
+    },
+    {
+      "id": "Record-player",
+      "name": "唱片播放器",
+      "description": "仿酷狗唱片播放器",
+      "author": "xiaotian2333",
+      "path": "",
+      "repo": "https://github.com/EchoMusic-org/Record-player",
+      "homepage": "https://github.com/EchoMusic-org/Record-player",
+      "tags": [
+        "beautify"
+      ]
+    },
+    {
+      "id": "channel-wander",
+      "name": "频道漫游",
+      "description": "频道漫游，无限发现音乐",
+      "author": "xiaotian2333",
+      "path": "",
+      "repo": "https://github.com/EchoMusic-org/channel-wander",
+      "homepage": "https://github.com/EchoMusic-org/channel-wander",
+      "tags": [
+        "wander"
+      ]
+    },
+    {
+      "id": "player-frontend",
+      "name": "3D歌词",
+      "description": "仿Mineradio歌词页",
+      "author": "xiaotian2333",
+      "path": "",
+      "repo": "https://github.com/EchoMusic-org/player-frontend",
+      "homepage": "https://github.com/EchoMusic-org/player-frontend",
+      "tags": [
+        "player",
+        "lyrics"
+      ]
+    },
+    {
+      "id": "old-xiami-lyric-styles",
+      "name": "旧版虾米歌词风格",
+      "description": "将页面歌词替换为旧版虾米风格：当前行高亮放大带辉光、上下行渐隐、平滑滚动跟随。",
+      "author": "Oneday5799",
+      "path": "old-xiami-lyric-styles",
+      "repo": "https://github.com/oneday5799/EchoMusicPlugins",
+      "homepage": "https://github.com/oneday5799/EchoMusicPlugins/tree/main/old-xiami-lyric-styles",
+      "tags": [
+        "appearance",
+        "lyrics",
+        "lyric-effects"
+      ]
+    },
+    {
+      "id": "vertical-lyric-scroll",
+      "path": "vertical-lyric-scroll",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/vertical-lyric-scroll",
+      "tags": [
+        "lyrics",
+        "floating-window",
+        "appearance"
+      ],
+      "name": "竖幅歌词",
+      "description": "竖排文字桌面歌词浮窗",
+      "author": "小栀",
+      "version": "1.0.0"
+    },
+    {
+      "id": "folia-style",
+      "name": "Folia 歌词",
+      "description": "基于 Folia 的播放页，拥有多种绚丽的歌词动画效果。",
+      "author": "Oneday5799",
+      "path": "",
+      "repo": "https://github.com/EchoMusic-org/folia-style",
+      "homepage": "https://github.com/EchoMusic-org/folia-style",
+      "tags": [
+        "player",
+        "lyrics",
+        "lyric-effects",
+        "folia"
+      ]
+    },
+    {
+      "id": "apple-music-style",
+      "name": "Apple Music 风格播放页",
+      "description": "将播放页面替换为 Apple Music 风格的双栏布局，使用 AMLL 渲染歌词。",
+      "author": "Oneday5799",
+      "path": "apple-music-style",
+      "repo": "https://github.com/oneday5799/EchoMusicPlugins",
+      "homepage": "https://github.com/oneday5799/EchoMusicPlugins/tree/main/apple-music-style",
+      "tags": [
+        "player",
+        "lyrics",
+        "lyric-effects",
+        "appearance"
+      ]
+    },
+    {
+      "id": "cloud-priority",
+      "name": "云盘优先",
+      "description": "当播放歌曲时，如果这首歌存在于云盘文件，则优先播放云盘文件。",
+      "author": "Oneday5799",
+      "path": "cloud-priority",
+      "repo": "https://github.com/oneday5799/EchoMusicPlugins",
+      "homepage": "https://github.com/oneday5799/EchoMusicPlugins/tree/main/cloud-priority",
+      "tags": [
+        "player",
+        "now-playing"
+      ]
+    },
+    {
+      "id": "tingfm-radio",
+      "name": "听FM网络电台",
+      "description": "接入听FM海量网络电台直播源，支持搜索添加全国各地电台",
+      "author": "xiaotian2333",
+      "path": "",
+      "repo": "https://github.com/EchoMusic-org/tingfm-radio",
+      "homepage": "https://github.com/EchoMusic-org/tingfm-radio",
+      "tags": [
+        "radio",
+        "fm"
+      ]
+    },
+    {
+      "id": "echo-remote",
+      "name": "局域网远程遥控",
+      "description": "通过局域网 WebUI 遥控 EchoMusic:播放控制、进度拖拽、切歌、音量、歌曲信息与封面显示,支持局域网搜索点歌与播放列表查看(自动定位当前播放)",
+      "author": "yuanqian, lm379",
+      "path": "",
+      "repo": "https://github.com/yuanqian108/echo-remote",
+      "homepage": "https://github.com/yuanqian108/echo-remote",
+      "tags": [
+        "remote-control",
+        "webui"
+      ]
+    },
+    {
+      "id": "taskbar-lyric-with-spectrum-visualizer",
+      "name": "任务栏歌词+频谱",
+      "description": "在任务栏上方显示当前歌词和专辑封面的透明浮窗,自动检测任务栏位置并贴靠,实现了频谱功能,使用前请先安装频谱可视化",
+      "author": "etn",
+      "path": "taskbar-lyric-with-spectrum-visualizer",
+      "repo": "https://github.com/easy-to-notice/Scripts",
+      "homepage": "https://github.com/easy-to-notice/Scripts/tree/main/taskbar-lyric-with-spectrum-visualizer",
+      "tags": [
+        "floating-window",
+        "lyrics",
+        "lyric-effects",
+        "audio",
+        "spectrum",
+        "player-bar",
+        "mini-player",
+        "lyrics"
+      ]
+    },
+    {
+      "id": "auto-team-vip",
+      "name": "自动组队领VIP",
+      "description": "自动参加概念版官方活动「组队瓜分酷狗概念版畅听VIP」并自动组队，活动详情请自行查看官方说明。",
+      "author": "Oneday5799",
+      "path": "auto-team-vip",
+      "repo": "https://github.com/oneday5799/EchoMusicPlugins",
+      "homepage": "https://github.com/oneday5799/EchoMusicPlugins/tree/main/auto-team-vip",
+      "tags": [
+        "auto",
+        "claim",
+        "team",
+        "vip"
+      ]
+    },
+    {
+      "id": "settings-simplifier",
+      "name": "设置简化器",
+      "description": "简化主应用设置页，通过开关控制每个设置分组及其子项的显示与隐藏。",
+      "author": "Oneday5799",
+      "path": "settings-simplifier",
+      "repo": "https://github.com/oneday5799/EchoMusicPlugins",
+      "homepage": "https://github.com/oneday5799/EchoMusicPlugins/tree/main/settings-simplifier",
+      "tags": [
+        "settings",
+        "simplify",
+        "ui",
+        "appearance"
+      ]
+    },
+    {
+      "id": "mouse-gesture",
+      "name": "鼠标手势控制",
+      "description": "使用鼠标手势控制软件的播放、导航和滚动等操作。",
+      "author": "Oneday5799",
+      "path": "mouse-gesture",
+      "repo": "https://github.com/oneday5799/EchoMusicPlugins",
+      "homepage": "https://github.com/oneday5799/EchoMusicPlugins/tree/main/mouse-gesture",
+      "tags": [
+        "gesture",
+        "mouse",
+        "productivity",
+        "player"
+      ]
+    },
+    {
+      "id": "github-accelerator",
+      "name": "GitHub 加速源",
+      "description": "为 EchoMusic 更新与插件下载提供 GitHub 公益加速源选择、测速与一键应用（移植自 XIU2 Github Enhancement，GPL-3.0）。",
+      "author": "T-T2333",
+      "path": "",
+      "repo": "https://github.com/T-T2333/github-accelerator",
+      "homepage": "https://github.com/T-T2333/github-accelerator",
+      "tags": [
+        "network",
+        "accelerator",
+        "update",
+        "plugin-marketplace"
+      ]
+    },
+    {
+      "id": "music-card-share",
+      "name": "歌曲卡片分享",
+      "description": "优雅的歌曲卡片分享",
+      "author": "xiaotian2333",
+      "path": "",
+      "repo": "https://github.com/EchoMusic-org/music-card-share",
+      "homepage": "https://github.com/EchoMusic-org/music-card-share",
+      "tags": [
+        "share"
+      ]
+    },
+    {
+      "id": "theme-static",
+      "path": "theme-static",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/theme-static",
+      "tags": [
+        "appearance",
+        "theme",
+        "static"
+      ],
+      "name": "静态主题",
+      "description": "包含恋空、哈尼粉。",
+      "author": "EchoMusic",
+      "version": "1.0.0"
+    },
+    {
+      "id": "theme-dynamic",
+      "path": "theme-dynamic",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/theme-dynamic",
+      "tags": [
+        "appearance",
+        "theme",
+        "dynamic"
+      ],
+      "name": "动态主题",
+      "description": "包含秋日枫叶、幻彩、金丝带、杨柳依依、旋转摩天轮。",
+      "author": "EchoMusic",
+      "version": "1.0.0"
+    },
+    {
+      "id": "taskbar-lyrics",
+      "path": "taskbar-lyrics",
+      "repo": "https://github.com/CarsonGame/EchoMusic-TaskbarLyrics",
+      "homepage": "https://github.com/CarsonGame/EchoMusic-TaskbarLyrics",
+      "tags": [
+        "lyrics",
+        "taskbar",
+        "windows"
+      ]
+    },
+    {
+      "id": "comment-badges",
+      "path": "comment-badges",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/comment-badges",
+      "tags": [
+        "appearance",
+        "comment",
+        "badge"
+      ],
+      "name": "会员徽章样式优化",
+      "description": "优化会员徽章，采用酷狗官方图标样式",
+      "author": "stinaCN",
+      "version": "0.0.8"
+    },
+    {
+      "id": "local-music",
+      "path": "local-music",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/local-music",
+      "tags": [
+        "local",
+        "library",
+        "player"
+      ],
+      "name": "本地音乐",
+      "description": "播放本地文件夹中的音乐。",
+      "author": "stinaCN",
+      "version": "0.1.6"
+    },
+    {
+      "id": "volume-wheel",
+      "path": "",
+      "repo": "https://github.com/EchoMusic-org/volume-wheel",
+      "homepage": "https://github.com/EchoMusic-org/volume-wheel",
+      "tags": [
+        "volume"
+      ]
+    },
+    {
+      "id": "echo-smartisan-plugin",
+      "name": "Echo Smartisan",
+      "description": "将 EchoMusic 界面改为Smartisan(锤子拟物)风格",
+      "author": "天影大侠",
+      "path": "",
+      "repo": "https://github.com/SkyShadowHero/echo-smartisan-plugin",
+      "homepage": "https://github.com/SkyShadowHero/echo-smartisan-plugin",
+      "tags": [
+        "appearance",
+        "smartisan",
+        "theme"
+      ]
+    },
+    {
+      "id": "echo-menu-lyrics",
+      "repo": "https://github.com/whuyfk/echo-menu-lyrics",
+      "path": "packages/echo-menu-lyrics",
+      "homepage": "https://github.com/whuyfk/echo-menu-lyrics",
+      "tags": [
+        "lyrics",
+        "macos",
+        "menu-bar",
+        "now-playing"
+      ]
+    },
+    {
+      "id": "echo-boot-guard",
+      "path": "echo-boot-guard",
+      "homepage": "https://github.com/hoowhoami/EchoMusicPlugins/tree/main/echo-boot-guard",
+      "tags": [
+        "autostart",
+        "startup",
+        "tray",
+        "automation"
+      ],
+      "name": "开机自启管家",
+      "description": "本周期已签到，开机自启后自动退出应用，配合「自动组队领VIP」使用。启用插件即默认开启开机自启动与启动后后台运行。",
+      "author": "C.H.I.N.A",
+      "version": "1.8.0"
+    },
+    {
+      "id": "concept-version-style",
+      "name": "概念版风格",
+      "description": "修复了酷狗概念版没有pc端的bug（）",
+      "author": "尹东安",
+      "path": "",
+      "repo": "https://github.com/yda0412/concept-version-style",
+      "homepage": "https://github.com/yda0412/concept-version-style",
+      "tags": [
+        "appearance",
+        "theme",
+        "player",
+        "lyrics"
+      ]
+    },
+    {
+      "id": "threaded-comments",
+      "name": "评论区树状显示",
+      "description": "把歌曲评论的楼层回复按回复关系缩进成树，带连线引导与分支折叠，新回复按加载先后排列。",
+      "author": "susulqx",
+      "path": "",
+      "repo": "https://github.com/susulqx/EchoMusic-Threaded-comments",
+      "homepage": "https://github.com/susulqx/EchoMusic-Threaded-comments",
+      "tags": [
+        "comment",
+        "appearance",
+        "ui"
+      ]
+    },
+    {
+      "id": "ximalaya-fm",
+      "name": "喜马拉雅FM",
+      "description": "接入喜马拉雅FM海量网络电台直播源",
+      "author": "xiaotian2333",
+      "path": "",
+      "repo": "https://github.com/EchoMusic-org/ximalaya-fm",
+      "homepage": "https://github.com/EchoMusic-org/ximalaya-fm",
+      "tags": [
+        "radio",
+        "fm"
+      ]
+    },
+    {
+      "id": "video-wallpaper",
+      "path": "",
+      "repo": "https://github.com/Wy12aa/EchoMusic-video-wallpaper",
+      "homepage": "https://github.com/Wy12aa/EchoMusic-video-wallpaper",
+      "tags": [
+        "appearance",
+        "theme",
+        "dynamic",
+        "wallpaper",
+        "video"
+      ]
+    },
+    {
+      "id": "sidebar-card-style",
+      "name": "侧边栏方块样式",
+      "description": "将侧边栏常用功能恢复为旧版双列方块卡片",
+      "author": "xiaotian2333",
+      "path": "",
+      "repo": "https://github.com/EchoMusic-org/sidebar-card-style",
+      "homepage": "https://github.com/EchoMusic-org/sidebar-card-style",
+      "tags": [
+        "ui",
+        "sidebar"
+      ]
+    },
+    {
+      "id": "floating-lyrics",
+      "name": "竖屏桌面歌词",
+      "description": "竖屏桌面歌词：多行滚动、逐字卡拉OK填色、翻译/音译、悬停控制栏、锁定鼠标穿透。",
+      "author": "HungryFisher9",
+      "path": "floating-lyrics",
+      "repo": "https://github.com/HungryFisher9/EchoMusicPlugins",
+      "homepage": "https://github.com/HungryFisher9/EchoMusicPlugins/tree/main/floating-lyrics",
+      "tags": [
+        "lyrics",
+        "floating-window",
+        "desktop-lyrics",
+        "portrait",
+        "karaoke"
+      ],
+      "version": "1.4.0"
+    }
+  ]
+}

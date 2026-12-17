@@ -1,0 +1,570 @@
+package com.hoowhoami.echomusic.mobile
+
+import android.content.*
+import android.os.*
+import android.widget.Toast
+import androidx.activity.*
+import androidx.activity.compose.*
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.vector.*
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.*
+import androidx.core.view.WindowCompat
+import coil.compose.AsyncImage
+import kotlinx.coroutines.*
+import org.json.JSONObject
+
+class MainActivity : ComponentActivity(), ServiceConnection {
+    private var service by mutableStateOf<PlaybackService?>(null)
+    private var bound = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val icons = JSONObject(assets.open("icons.json").bufferedReader().use { it.readText() })
+        bound =
+            bindService(
+                Intent(this, PlaybackService::class.java).setAction("echo.local"),
+                this,
+                BIND_AUTO_CREATE,
+            )
+        setContent {
+            val player = service
+            if (player == null)
+                Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+            else CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(player) }
+        }
+    }
+
+    override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+        service = (binder as PlaybackService.Connection).service
+    }
+
+    override fun onServiceDisconnected(name: ComponentName) {
+        service = null
+    }
+
+    override fun onDestroy() {
+        if (bound) unbindService(this)
+        super.onDestroy()
+    }
+}
+
+val LocalIcons = staticCompositionLocalOf { JSONObject() }
+val ink: Color
+    @Composable get() = MaterialTheme.colorScheme.onBackground
+val muted: Color
+    @Composable get() = ink.copy(alpha = .61f)
+val tint: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
+val tile: Color
+    @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+val accents = listOf(0xffb65b1e, 0xff0071e3, 0xff15815e, 0xffa94766, 0xff7452bd).map { Color(it) }
+val modes = listOf("列表循环", "单曲循环", "随机播放", "顺序播放")
+val modeIcons = listOf("repeat", "repeat-once", "arrows-shuffle", "sort-ascending")
+
+@Composable
+fun Glyph(name: String, size: Int = 22, color: Color = ink, label: String? = null) {
+    val icons = LocalIcons.current
+    val vector =
+        remember(name, icons) {
+            val filled = name.endsWith("-filled")
+            ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
+                .apply {
+                    addPath(
+                        PathParser()
+                            .parsePathString(icons.optString(name, icons.optString("music")))
+                            .toNodes(),
+                        fill = if (filled) SolidColor(Color.Black) else null,
+                        stroke = if (!filled) SolidColor(Color.Black) else null,
+                        strokeLineWidth = 1.75f,
+                        strokeLineCap = StrokeCap.Round,
+                        strokeLineJoin = StrokeJoin.Round,
+                    )
+                }
+                .build()
+        }
+    Icon(vector, label, Modifier.size(size.dp), tint = color)
+}
+
+@Composable
+fun Action(
+    name: String,
+    label: String,
+    color: Color = ink,
+    size: Int = 22,
+    bg: Color = Color.Transparent,
+    touch: Int = 46,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier.size(touch.dp).clip(CircleShape).background(bg).clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Glyph(name, size, color, label)
+    }
+}
+
+@Composable
+fun Label(
+    s: String,
+    size: Int = 14,
+    color: Color = ink,
+    bold: Boolean = false,
+    modifier: Modifier = Modifier,
+    lines: Int = 1,
+) {
+    Text(
+        s,
+        modifier = modifier,
+        fontSize = size.sp,
+        lineHeight = (size * 1.38).sp,
+        color = color,
+        fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
+        maxLines = lines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+fun Cover(
+    url: String,
+    size: Int,
+    radius: Int = 10,
+    color: Color = tint,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier
+            .size(size.dp)
+            .clip(RoundedCornerShape(radius.dp))
+            .background(
+                Brush.linearGradient(listOf(color.copy(alpha = .12f), color.copy(alpha = .3f)))
+            ),
+        Alignment.Center,
+    ) {
+        Glyph("disc", (size * .53f).toInt(), color)
+        if (url.isNotEmpty())
+            AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+}
+
+@Composable
+fun Pill(title: String, icon: String = "", active: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(10.dp))
+            .background(if (active) tint.copy(alpha = .13f) else tile)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (icon.isNotEmpty()) Glyph(icon, 16, if (active) tint else muted)
+        Label(title, 13, if (active) tint else ink, active)
+    }
+}
+
+@Composable
+fun Heading(title: String, more: String = "", click: () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 54.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Label(title, 18, bold = true, modifier = Modifier.weight(1f))
+        if (more.isNotEmpty()) Pill(more, if (more == "播放全部") "player-play" else "", true, click)
+    }
+}
+
+@Composable
+fun Option(icon: String, title: String, sub: String = "", action: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .heightIn(min = 54.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = action)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Glyph(icon, 21, tint)
+        Spacer(Modifier.width(13.dp))
+        Label(title, 15, modifier = Modifier.weight(1f))
+        if (sub.isNotEmpty()) Label(sub, 13, muted, modifier = Modifier.widthIn(max = 170.dp))
+        Glyph("chevron-right", 17, muted)
+    }
+}
+
+class Navigation(val p: PlaybackService) {
+    val library
+        get() = p.library
+
+    var pluginDetail by mutableStateOf<org.json.JSONObject?>(null)
+    var tab by mutableIntStateOf(0)
+    val stack = mutableStateListOf<Entry>()
+    val page
+        get() = stack.lastOrNull()
+
+    var full by mutableStateOf(false)
+    var lyrics by mutableStateOf(false)
+    var sheet by mutableStateOf("")
+    var actionSong by mutableStateOf<Song?>(null)
+    var dialog by mutableStateOf("")
+    var searchText by mutableStateOf("")
+    var searchFor by mutableStateOf("")
+    var searchType by mutableStateOf("song")
+    var retry by mutableIntStateOf(0)
+    var importing by mutableStateOf(false)
+    var lyricRevision by mutableIntStateOf(0)
+    var pickMusic: () -> Unit = {}
+    var pickLyric: () -> Unit = {}
+
+    private val playerReturns = mutableSetOf<Int>()
+
+    fun open(e: Entry) {
+        if (full && e.kind == "comments") playerReturns.add(stack.size)
+        full = false
+        sheet = ""
+        stack.add(e)
+    }
+
+    fun go(title: String, kind: String, id: String = "") = open(Entry(title, kind, id))
+
+    fun back() {
+        when {
+            sheet.isNotEmpty() -> sheet = ""
+            full -> full = false
+            page?.kind == "extensions" && pluginDetail != null -> pluginDetail = null
+            stack.isNotEmpty() -> {
+                stack.removeAt(stack.lastIndex)
+                if (playerReturns.remove(stack.size) && p.current != null) full = true
+            }
+            else -> tab = 0
+        }
+    }
+
+    fun editSearch(text: String) {
+        searchText = text
+        searchFor = ""
+        if (text.isBlank()) searchType = "song"
+    }
+
+    fun search(term: String) {
+        searchText = term.trim()
+        searchFor = searchText
+        if (searchFor.isNotEmpty()) library.search(searchFor)
+        else searchType = "song"
+    }
+
+    fun more(s: Song) {
+        actionSong = s
+        sheet = "song"
+    }
+
+    fun playTrack(songs: List<Song>, i: Int) {
+        if (!library.insertSingle) return play(songs, i)
+        val song = songs[i]
+        when {
+            p.queue.isEmpty() -> p.play(listOf(song))
+            p.current?.id == song.id -> p.select(p.index)
+            else -> {
+                if (p.queue.getOrNull(p.index + 1)?.id != song.id) p.enqueue(song, true, announce = false)
+                p.select(p.index + 1)
+            }
+        }
+        full = true
+        lyrics = false
+    }
+
+    fun play(songs: List<Song>, i: Int = 0, ms: Long = 0) {
+        p.play(songs, i, ms, origin = page?.resumeKey(library.shelf.owner))
+        if (songs.isNotEmpty()) {
+            full = true
+            lyrics = false
+        }
+    }
+}
+
+@Composable
+fun EchoMusic(p: PlaybackService) {
+    val nav = remember(p) { Navigation(p) }
+    val pages = key(p.library.shelf) {
+        val scope = rememberCoroutineScope()
+        remember { PageCache(scope, p.library.api, p.library.prefs) }
+    }
+    CompositionLocalProvider(LocalPages provides pages) { EchoContent(nav) }
+}
+
+@Composable
+private fun EchoContent(nav: Navigation) {
+    val p = nav.p
+    val pages = LocalPages.current
+    val lib = p.library
+    val scope = rememberCoroutineScope()
+    val shelf = lib.shelf
+    if (shelf.owner.isNotEmpty()) {
+        androidx.lifecycle.compose.LifecycleResumeEffect(shelf) {
+            val task = scope.launch {
+                while (isActive) {
+                    shelf.refreshVip(lib.api)
+                    repeat(30) {
+                        val now = System.currentTimeMillis()
+                        val next = shelf.terms.mapNotNull { it.expires }.filter { it > now }.minOrNull()
+                        delay(if (next == null) 10000L else minOf(10000L, next - now))
+                        shelf.now = System.currentTimeMillis()
+                    }
+                }
+            }
+            onPauseOrDispose { task.cancel() }
+        }
+    }
+    LaunchedEffect(shelf, shelf.revision) {
+        shelf.load(lib.api)
+        if (shelf.error.isEmpty()) pages.syncLikes(shelf.lists.likedEntry())
+    }
+    val context = LocalContext.current
+    val picker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            if (uris.isNotEmpty())
+                scope.launch {
+                    nav.importing = true
+                    try {
+                        val songs = lib.import(uris)
+                        p.message = "已导入 ${songs.size} 首，跳过 ${uris.size-songs.size} 首"
+                        if (songs.isNotEmpty() && nav.page?.kind != "local") nav.go("本地音乐", "local")
+                    } finally {
+                        nav.importing = false
+                    }
+                }
+        }
+    var target by remember { mutableStateOf<Song?>(null) }
+    val textPicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val s = target
+            if (uri != null && s != null)
+                scope.launch {
+                    p.message =
+                        runCatching {
+                                withContext(Dispatchers.IO) {
+                                    val data =
+                                        context.contentResolver
+                                            .openInputStream(uri)!!
+                                            .bufferedReader()
+                                            .use {
+                                                val buf = CharArray(512 * 1024)
+                                                val count = it.read(buf)
+                                                buildString {
+                                                    if (count > 0) append(buf, 0, count)
+                                                    while (length < buf.size) {
+                                                        val n = it.read(buf)
+                                                        if (n < 0) break
+                                                        append(buf, 0, n)
+                                                    }
+                                                }
+                                            }
+                                    require(
+                                        data.length < 512 * 1024 && Lyrics.parse(data).isNotEmpty()
+                                    )
+                                    lib.lyricsFile(s).writeText(data)
+                                    lib.prefs.edit().remove("lyricsMode:" + s.id).apply()
+                                }
+                                nav.lyricRevision++
+                                "已导入歌词"
+                            }
+                            .getOrDefault("请选择带时间轴的 UTF-8 歌词文件")
+                }
+        }
+    nav.pickMusic = { if (!nav.importing) picker.launch(arrayOf("audio/*", "application/ogg")) }
+    nav.pickLyric = {
+        target = p.current
+        textPicker.launch(arrayOf("*/*"))
+    }
+    val dark =
+        when (lib.theme) {
+            1 -> false
+            2 -> true
+            else -> isSystemInDarkTheme()
+        }
+    val skin = p.plugins.active(STATIC)
+    val pink = p.plugins.theme == 1
+    val accent =
+        if (skin) (if (pink) Color(0xffe10b65) else Color(0xff0165ab)) else accents[lib.accent]
+    val primary = if (dark) lerp(accent, Color.White, .43f) else accent
+    val bg = if (dark) Color(0xff19191b) else Color(0xfffafafa)
+    val colors =
+        if (dark)
+            darkColorScheme(
+                primary = primary,
+                background = bg,
+                surface = Color(0xff242428),
+                surfaceVariant = Color.White.copy(.073f),
+                onBackground = Color(0xfff8f5f3),
+            )
+        else
+            lightColorScheme(
+                primary = primary,
+                background = bg,
+                surface = Color(0xfffdfbf9),
+                surfaceVariant = Color.Black.copy(.052f),
+                onBackground = Color(0xff201e1d),
+            )
+    val view = LocalView.current
+    SideEffect {
+        val window = (context as? ComponentActivity)?.window
+        if (window != null)
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = !dark && !nav.full
+                isAppearanceLightNavigationBars = !dark && !nav.full
+            }
+    }
+    LaunchedEffect(p.message) {
+        if (p.message.isNotEmpty()) {
+            Toast.makeText(context, p.message, Toast.LENGTH_SHORT).show()
+            p.message = ""
+        }
+    }
+    BackHandler(nav.full || nav.page != null || nav.tab != 0) { nav.back() }
+    MaterialTheme(colorScheme = colors) {
+        val wash =
+            lerp(
+                bg,
+                if (skin) (if (pink) Color(0xffeb8fa2) else Color(0xff80e3e5))
+                else if (lib.accent == 0) Color(0xffff9955) else accent,
+                if (skin) (if (dark) .23f else .52f) else if (dark) .12f else .18f,
+            )
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to wash, .54f to bg))) {
+            Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().widthIn(max = 940.dp)) {
+                val page = nav.page
+                val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    holder.SaveableStateProvider(
+                        "${shelf.owner}:${nav.tab}:${nav.stack.size}:${page?.kind}:${page?.id}"
+                    ) {
+                        Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
+                            if (page != null && page.kind != "search") {
+                                Row(
+                                    Modifier.height(57.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Action("arrow-left", "返回") { nav.back() }
+                                    Label(
+                                        if (page.kind == "extensions" && nav.pluginDetail != null) "插件详情" else page.title,
+                                        19,
+                                        bold = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    page.shareLink()?.let { link ->
+                                        Action("share", "分享") {
+                                            val send =
+                                                Intent(Intent.ACTION_SEND)
+                                                    .setType("text/plain")
+                                                    .putExtra(
+                                                        Intent.EXTRA_TEXT,
+                                                        page.title + "\n" + link,
+                                                    )
+                                            context.startActivity(Intent.createChooser(send, "分享"))
+                                        }
+                                    }
+                                    if (page.kind == "playlistLocal")
+                                        Action("trash", "删除歌单") { nav.dialog = "delete" }
+                                    else if (
+                                        page.kind !in
+                                            setOf(
+                                                "settings",
+                                                "extensions",
+                                                "login",
+                                                "recognize",
+                                                "import",
+                                                "about",
+                                                "local",
+                                                "history",
+                                                "licenses",
+                                            )
+                                    )
+                                        Action("refresh", "刷新") {
+                                            nav.retry++
+                                        }
+                                }
+                            }
+                            if (page == null)
+                                when (nav.tab) {
+                                    0 -> Home(nav)
+                                    1 -> Explore(nav)
+                                    else -> Mine(nav)
+                                }
+                            else Page(nav, page)
+                        }
+                    }
+                }
+                if (nav.page?.kind != "mv") {
+                    if (p.current != null) MiniPlayer(nav)
+                    if (page == null)
+                        Row(Modifier.fillMaxWidth().height(65.dp)) {
+                            listOf("首页" to "home", "发现" to "compass", "我的" to "music")
+                                .forEachIndexed { i, (title, icon) ->
+                                    val active = nav.tab == i
+                                    Column(
+                                        Modifier.weight(1f).fillMaxHeight().clickable {
+                                            nav.tab = i
+                                        },
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center,
+                                    ) {
+                                        Glyph(icon, 23, if (active) tint else muted)
+                                        Label(title, 11, if (active) tint else muted, active)
+                                    }
+                                }
+                        }
+                }
+            }
+            androidx.compose.animation.AnimatedVisibility(
+                nav.full && p.current != null,
+                enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(290)) { it },
+                exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(230)) { it },
+            ) {
+                PlayerScreen(nav)
+            }
+            if (p.plugins.mirrors.open) MirrorPanel(p.plugins.mirrors)
+            else if (nav.sheet.isNotEmpty()) Sheet(nav)
+            if (nav.dialog.isNotEmpty()) LibraryDialog(nav)
+            else if (p.offerCompatibility) {
+                fun decline() {
+                    lib.prefs.edit().putBoolean("declinedHttp", true).apply()
+                    p.offerCompatibility = false
+                }
+                AlertDialog(
+                    onDismissRequest = { decline() },
+                    title = { Text("使用酷狗原始音频线路？") },
+                    text = {
+                        Text(
+                            "部分歌曲只提供 HTTP 地址。开启后仍优先使用酷狗提供的 HTTPS 地址。HTTP 音频和临时播放链接可能被网络中的其他人查看或修改。登录、验证码和账号请求仍使用 HTTPS。可在设置中关闭。"
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                val retry = p.failedSong != null && p.failedSong == p.current?.id
+                                p.enableCompatibility(true)
+                                if (retry) p.resume()
+                            }
+                        ) {
+                            Text(if (p.failedSong == null) "开启" else "开启并重试")
+                        }
+                    },
+                    dismissButton = { TextButton(onClick = { decline() }) { Text("仅用 HTTPS") } },
+                )
+            }
+        }
+    }
+}

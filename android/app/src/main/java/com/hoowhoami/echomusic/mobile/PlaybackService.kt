@@ -1,0 +1,560 @@
+package com.hoowhoami.echomusic.mobile
+
+import android.app.PendingIntent
+import android.content.Intent
+import android.media.audiofx.Equalizer
+import android.net.Uri
+import android.os.Binder
+import android.os.IBinder
+import android.os.SystemClock
+import androidx.compose.runtime.*
+import androidx.media3.common.*
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.*
+import okhttp3.OkHttpClient
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+open class PlaybackService : MediaSessionService(), Player.Listener {
+    inner class Connection : Binder() {
+        val service
+            get() = this@PlaybackService
+    }
+
+    private val binder = Connection()
+
+    override fun onBind(intent: Intent?): IBinder? =
+        if (intent?.action == "echo.local") binder else super.onBind(intent)
+
+    private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    val plugins by lazy { ExtensionHost(this) }
+    lateinit var library: Library
+    lateinit var player: ExoPlayer
+    private lateinit var session: MediaSession
+    private val sources = ConcurrentHashMap<String, Song>()
+    private val urls = ConcurrentHashMap<String, Pair<Long, AudioRoutes>>()
+    var queue by mutableStateOf(emptyList<Song>())
+        private set
+
+    var index by mutableIntStateOf(0)
+    val current
+        get() = queue.getOrNull(index)
+
+    var playing by mutableStateOf(false)
+    var requested by mutableStateOf(false)
+    var waiting by mutableStateOf(false)
+    var position by mutableLongStateOf(0)
+    var duration by mutableLongStateOf(0)
+    var mode by mutableIntStateOf(0)
+    var speed by mutableFloatStateOf(1f)
+    var timer by mutableIntStateOf(0)
+    var message by mutableStateOf("")
+    var offerCompatibility by mutableStateOf(false)
+    var canUseOriginal by mutableStateOf(false)
+    var compatibility by mutableStateOf(false)
+        private set
+
+    var fade by mutableStateOf(false)
+        private set
+
+    var failureText by mutableStateOf("")
+        private set
+
+    var playbackLabel by mutableStateOf("")
+        private set
+    private var notifiedKey: String? = null
+    var failedSong by mutableStateOf<String?>(null)
+    var endAfterSong by mutableStateOf(false)
+    var castDevice by mutableStateOf<Renderer?>(null)
+    var castTitle by mutableStateOf("")
+    var eq by mutableStateOf<Equalizer?>(null)
+    var sessionNumber by mutableIntStateOf(0)
+        private set
+    val enhancements by lazy { Enhancements() }
+    private var until = 0L
+    private var restoring = false
+    private var collection: String? = null
+
+    protected open fun createLibrary() = Library(this)
+
+    override fun onCreate() {
+        super.onCreate()
+        library = createLibrary()
+        compatibility = library.prefs.getBoolean("originalMedia", false)
+        fade = library.prefs.getBoolean("fade", false)
+        // Resolution happens on ExoPlayer's loader thread, including while the activity is gone.
+        // This client has no account headers. Never follow HTTPS to plaintext.
+        val http =
+            OkHttpDataSource.Factory(
+                    OkHttpClient.Builder()
+                        .followSslRedirects(false)
+                        .addNetworkInterceptor { chain ->
+                            val request = chain.request()
+                            if (
+                                !request.url.isHttps &&
+                                    (!library.prefs.getBoolean("originalMedia", false) ||
+                                        !request.url.isOriginalMediaHost() ||
+                                        request.header("Cookie") != null ||
+                                        request.header("Authorization") != null ||
+                                        chain.call().request().url != request.url)
+                            )
+                                throw IOException("拒绝未授权的明文请求")
+                            chain.proceed(request)
+                        }
+                        .connectTimeout(7, TimeUnit.SECONDS)
+                        .readTimeout(14, TimeUnit.SECONDS)
+                        .build()
+                )
+                .setUserAgent("EchoMusic/0.1.12 (Android)")
+                .setContentTypePredicate { type ->
+                    val mime = type.orEmpty().substringBefore(';').lowercase()
+                    !mime.startsWith("text/") &&
+                        mime !in setOf("application/json", "application/xml")
+                }
+        val upstream = DefaultDataSource.Factory(this, http)
+        val resolver =
+            DataSource.Factory {
+                PlaybackSource(upstream.createDataSource()) { uri ->
+                    val song = sources[uri.lastPathSegment] ?: throw MusicError("歌曲已从队列移除")
+                    val quality = library.prefs.getString("quality", "128") ?: "128"
+                    val key = song.id + "|" + quality
+                    val now = SystemClock.elapsedRealtime()
+                    val routes =
+                        urls[key]?.takeIf { it.first > now }?.second
+                            ?: try {
+                                runBlocking { library.api.playbackRoutes(song, quality) }
+                                    .also {
+                                        urls[key] = SystemClock.elapsedRealtime() + 180_000L to it
+                                    }
+                            } catch (e: IOException) {
+                                throw e
+                            } catch (e: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                throw java.io.InterruptedIOException()
+                            } catch (e: Exception) {
+                                throw MusicError("解析播放响应失败，请重试")
+                            }
+                    routes.candidates(library.prefs.getBoolean("originalMedia", false))
+                }
+            }
+        val retry =
+            object : DefaultLoadErrorHandlingPolicy() {
+                override fun getRetryDelayMsFor(
+                    loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo
+                ): Long {
+                    if (loadErrorInfo.exception is MusicError) return C.TIME_UNSET
+                    return super.getRetryDelayMsFor(loadErrorInfo)
+                }
+            }
+        player =
+            ExoPlayer.Builder(this)
+                .setMediaSourceFactory(
+                    DefaultMediaSourceFactory(resolver).setLoadErrorHandlingPolicy(retry)
+                )
+                .setAudioAttributes(AudioAttributes.DEFAULT, true)
+                .setHandleAudioBecomingNoisy(true)
+                .setWakeMode(C.WAKE_MODE_LOCAL)
+                .build()
+        val intent =
+            PendingIntent.getActivity(
+                this,
+                0,
+                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        session = MediaSession.Builder(this, player).setSessionActivity(intent).build()
+        addSession(session)
+        player.addListener(this)
+        player.volume = 1f
+        changeMode(library.prefs.getInt("mode", 0))
+        changeSpeed(library.prefs.getFloat("speed", 1f))
+        val saved = library.load("queue")
+        if (saved.isNotEmpty()) {
+            restoring = true
+            play(
+                saved,
+                library.prefs.getInt("index", 0),
+                library.prefs.getLong("position", 0),
+                false,
+                library.prefs.getString("collection", null),
+            )
+            restoring = false
+        }
+        plugins.start()
+        scope.launch {
+            var ticks = 0
+            while (isActive) {
+                update()
+                if (until > 0) {
+                    timer =
+                        ((until - SystemClock.elapsedRealtime() + 999) / 1000)
+                            .toInt()
+                            .coerceAtLeast(0)
+                    if (timer == 0) {
+                        player.pause()
+                        until = 0
+                    }
+                }
+                if (fade && playing && duration > 3000) {
+                    val factor = minOf(position, duration - position).coerceIn(0L, 900L) / 900f
+                    player.volume = factor
+                }
+                if (playing) plugins.notifyPlayback("timeupdate")
+                if (++ticks % 25 == 0 && playing) save()
+                delay(if (playing && fade) 55 else if (playing) 160 else 650)
+            }
+        }
+    }
+
+    private fun item(song: Song): MediaItem {
+        sources[song.id] = song
+        val uri =
+            if (song.local.isNotEmpty()) Uri.parse(song.local)
+            else Uri.Builder().scheme("echo").authority("music").appendPath(song.id).build()
+        val meta =
+            MediaMetadata.Builder()
+                .setTitle(song.title)
+                .setArtist(song.artist)
+                .setAlbumTitle(song.album)
+                .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
+        if (song.cover.isNotEmpty()) meta.setArtworkUri(Uri.parse(song.cover))
+        return MediaItem.Builder()
+            .setMediaId(song.id)
+            .setUri(uri)
+            .setMediaMetadata(meta.build())
+            .build()
+    }
+
+    fun play(
+        songs: List<Song>,
+        start: Int = 0,
+        ms: Long = 0,
+        autoplay: Boolean = true,
+        origin: String? = null,
+    ) {
+        if (songs.isEmpty()) return
+        if (current != null && !restoring) {
+            update()
+            save()
+        }
+        notifiedKey = null
+        collection = origin
+        failedSong = null
+        offerCompatibility = false
+        val from = start.coerceIn(songs.indices)
+        queue = songs
+        index = from
+        val items = songs.map(::item)
+        sources.keys.retainAll(songs.map { it.id }.toSet())
+        urls.entries.removeIf { it.value.first <= SystemClock.elapsedRealtime() }
+        player.setMediaItems(items, from, ms)
+        if (!restoring) library.save("queue", queue)
+        if (autoplay) resume()
+        update()
+        save()
+    }
+
+    fun resume() {
+        if (current == null) return
+        failedSong = null
+        offerCompatibility = false
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(index, 0)
+        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+        player.play()
+        update()
+    }
+
+    fun toggle() {
+        if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) {
+            player.pause()
+            update()
+        } else resume()
+    }
+
+    fun select(i: Int) {
+        if (i !in queue.indices) return
+        player.seekTo(i, 0)
+        resume()
+    }
+
+    fun seek(ms: Long) {
+        player.seekTo(ms.coerceAtLeast(0))
+        update()
+    }
+
+    fun step(next: Boolean) {
+        if (queue.isEmpty()) return
+        if (next && player.hasNextMediaItem()) player.seekToNextMediaItem()
+        else if (!next && player.hasPreviousMediaItem()) player.seekToPreviousMediaItem()
+        else player.seekTo(if (next) 0 else queue.lastIndex, 0)
+        resume()
+    }
+
+    fun enqueue(s: Song, next: Boolean, announce: Boolean = true) {
+        if (queue.isEmpty()) {
+            play(listOf(s))
+            return
+        }
+        val i = if (next) index + 1 else queue.size
+        queue = queue.toMutableList().apply { add(i, s) }
+        player.addMediaItem(i, item(s))
+        library.save("queue", queue)
+        if (announce) message = if (next) "已设为下一首" else "已添加到播放队列"
+    }
+
+    fun remove(i: Int) {
+        if (i !in queue.indices) return
+        queue = queue.toMutableList().apply { removeAt(i) }
+        player.removeMediaItem(i)
+        if (queue.isEmpty()) player.pause()
+        update()
+        library.save("queue", queue)
+        save()
+    }
+
+    fun enableCompatibility(value: Boolean) {
+        compatibility = value
+        offerCompatibility = false
+        library.prefs.edit().putBoolean("originalMedia", value).remove("declinedHttp").apply()
+        if (!value && current?.local?.isEmpty() == true && player.playWhenReady) {
+            player.stop()
+            resume()
+        }
+    }
+
+    fun useFade(value: Boolean) {
+        fade = value
+        player.volume = 1f
+        library.prefs.edit().putBoolean("fade", value).apply()
+    }
+
+    fun move(from: Int, to: Int) {
+        if (from !in queue.indices || to !in queue.indices || from == to) return
+        queue = queue.toMutableList().apply { add(to, removeAt(from)) }
+        player.moveMediaItem(from, to)
+        update()
+        library.save("queue", queue)
+        save()
+    }
+
+    fun clearQueue() {
+        player.pause()
+        player.clearMediaItems()
+        queue = emptyList()
+        collection = null
+        sources.clear()
+        urls.clear()
+        failedSong = null
+        offerCompatibility = false
+        sleep(0)
+        update()
+        library.save("queue", queue)
+        save()
+    }
+
+    fun changeMode(value: Int) {
+        mode = value
+        player.shuffleModeEnabled = value == 2
+        player.repeatMode =
+            when (value) {
+                1 -> Player.REPEAT_MODE_ONE
+                3 -> Player.REPEAT_MODE_OFF
+                else -> Player.REPEAT_MODE_ALL
+            }
+        library.prefs.edit().putInt("mode", value).apply()
+    }
+
+    fun changeSpeed(value: Float) {
+        speed = value.coerceIn(0.5f, 2f)
+        player.setPlaybackSpeed(speed)
+        library.prefs.edit().putFloat("speed", speed).apply()
+    }
+
+    fun sleep(minutes: Int) {
+        timer = minutes.coerceAtLeast(0) * 60
+        until = if (timer > 0) SystemClock.elapsedRealtime() + timer * 1000L else 0L
+        endAfterSong = minutes == -1
+        player.pauseAtEndOfMediaItems = endAfterSong
+    }
+
+    fun equalizer() {
+        if (player.audioSessionId <= 0) {
+            message = "请先播放音乐"
+            return
+        }
+        if (eq != null) return
+        runCatching {
+                val effect = Equalizer(0, player.audioSessionId)
+                for (i in 0 until effect.numberOfBands.toInt()) {
+                    effect.setBandLevel(i.toShort(), library.prefs.getInt("band$i", 0).toShort())
+                }
+                effect.enabled = library.prefs.getBoolean("eq", false)
+                eq = effect
+            }
+            .onFailure { message = "当前音频设备不支持系统均衡器" }
+    }
+
+    override fun onAudioSessionIdChanged(audioSessionId: Int) {
+        sessionNumber = audioSessionId
+        enhancements.release()
+        eq?.release()
+        eq = null
+        if (audioSessionId > 0) {
+            enhancements.attach(audioSessionId, library.prefs)
+            if (library.prefs.getBoolean("eq", false)) equalizer()
+        }
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        if (
+            !playWhenReady &&
+                endAfterSong &&
+                reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM
+        )
+            sleep(0)
+    }
+
+    override fun onEvents(p: Player, events: Player.Events) {
+        update()
+        if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))
+            plugins.notifyPlayback("trackchange")
+        if (events.contains(Player.EVENT_IS_PLAYING_CHANGED))
+            plugins.notifyPlayback(if (p.isPlaying) "play" else "pause")
+        if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) plugins.notifyPlayback("seek")
+        if (
+            events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
+                p.playbackState == Player.STATE_ENDED
+        )
+            plugins.notifyPlayback("ended")
+        if (events.contains(Player.EVENT_PLAYER_ERROR)) plugins.notifyPlayback("error")
+        if (p.isPlaying) failedSong = null
+        if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
+            player.volume = 1f
+            if (failedSong != current?.id) {
+                offerCompatibility = false
+                failedSong = null
+            }
+        }
+        if (
+            p.isPlaying &&
+                (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION) ||
+                    events.contains(Player.EVENT_IS_PLAYING_CHANGED))
+        )
+            current?.let { song ->
+                if (library.history.firstOrNull()?.id != song.id) library.record(song)
+            }
+        if (
+            !restoring &&
+                (events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
+                    events.contains(Player.EVENT_POSITION_DISCONTINUITY))
+        )
+            save()
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        update()
+        val key = current?.id + "|" + library.quality
+        canUseOriginal =
+            error.errorCode in 2000..2999 && urls[key]?.second?.originalHttp?.isNotEmpty() == true
+        offerCompatibility =
+            canUseOriginal && !compatibility && !library.prefs.getBoolean("declinedHttp", false)
+        if (!offerCompatibility) urls.remove(key)
+        failedSong = current?.id
+        player.pause()
+        failureText = explainPlayback(error, current?.local?.isNotBlank() == true)
+        if (canUseOriginal && !compatibility) failureText = "音频连接失败 · 可尝试原始线路"
+        if (generateSequence<Throwable>(error) { it.cause }.take(12).filterIsInstance<MusicError>().any { it.rights }) {
+            val shelf = library.shelf
+            if (shelf.terms.vipExpired()) failureText = "VIP 已过期，这首歌暂时无法试听"
+            else if (shelf.owner.isNotEmpty()) {
+                val failed = current?.id
+                scope.launch {
+                    if (!shelf.vipLoading) shelf.refreshVip(library.api)
+                    else while (shelf.vipLoading) delay(100)
+                    if (library.shelf === shelf && failedSong == failed && current?.id == failed) {
+                        if (shelf.terms.vipExpired()) failureText = "VIP 已过期，这首歌暂时无法试听"
+                        message = failureText
+                    }
+                }
+                return
+            }
+        }
+        if (!offerCompatibility) message = failureText
+    }
+
+    private fun update() {
+        index = player.currentMediaItemIndex.coerceAtLeast(0)
+        playing = player.isPlaying
+        requested =
+            player.playWhenReady &&
+                player.playbackState != Player.STATE_ENDED &&
+                player.playerError == null &&
+                current != null
+        waiting =
+            requested &&
+                (player.playbackState == Player.STATE_BUFFERING ||
+                    player.playbackState == Player.STATE_IDLE)
+        position = player.currentPosition.coerceAtLeast(0)
+        val key = current?.id + "|" + library.quality
+        val routes = urls[key]?.second
+        playbackLabel = when {
+            routes?.preview == true -> "试听"
+            routes?.standardFallback == true -> "标准音质"
+            else -> ""
+        }
+        if (notifiedKey != key && playing && routes != null) {
+            notifiedKey = key
+            if (playbackLabel.isNotEmpty()) {
+                val prefix = if (library.shelf.terms.vipExpired()) "VIP 已过期，" else ""
+                message = prefix + if (routes.preview) "正在播放试听片段" else "已切换到标准音质"
+            }
+        }
+        duration = player.duration.takeIf { it > 0 } ?: if (routes?.preview == true) 0 else current?.ms ?: 0
+    }
+
+    private fun save() {
+        val editor =
+            library.prefs
+                .edit()
+                .putInt("index", index)
+                .putLong("position", position)
+                .putString("collection", collection)
+        val track = current
+        val key = collection
+        if (key != null && track != null && failedSong == null) {
+            editor.putString(key, "$position|${track.id}")
+        }
+        editor.apply()
+    }
+
+    fun logout() {
+        player.stop()
+        notifiedKey = null
+        urls.clear()
+        library.logout()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onDestroy() {
+        plugins.stop()
+        scope.cancel()
+        save()
+        enhancements.release()
+        eq?.release()
+        player.removeListener(this)
+        session.release()
+        player.release()
+        super.onDestroy()
+    }
+}

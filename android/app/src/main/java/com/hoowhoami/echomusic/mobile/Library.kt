@@ -1,0 +1,340 @@
+package com.hoowhoami.echomusic.mobile
+
+import android.content.Context
+import android.content.Intent
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import androidx.compose.runtime.*
+import java.io.File
+import java.security.KeyStore
+import java.util.*
+import javax.crypto.*
+import javax.crypto.spec.GCMParameterSpec
+import kotlinx.coroutines.*
+import org.json.JSONArray
+import org.json.JSONObject
+
+private object Account {
+    private const val alias = "echo.account"
+
+    private fun key(): SecretKey {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (ks.getKey(alias, null) as? SecretKey)?.let {
+            return it
+        }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
+            init(
+                KeyGenParameterSpec.Builder(
+                        alias,
+                        KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+                    )
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build()
+            )
+            generateKey()
+        }
+    }
+
+    fun seal(data: String): String =
+        Cipher.getInstance("AES/GCM/NoPadding").run {
+            init(Cipher.ENCRYPT_MODE, key())
+            Base64.getEncoder().encodeToString(iv + doFinal(data.toByteArray()))
+        }
+
+    fun open(data: String): JSONObject =
+        Cipher.getInstance("AES/GCM/NoPadding").run {
+            val bytes = Base64.getDecoder().decode(data)
+            init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+            JSONObject(String(doFinal(bytes, 12, bytes.size - 12)))
+        }
+}
+
+class Library(
+    private val context: Context,
+    client: KuGou? = null,
+    private val lyricDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    val prefs = context.getSharedPreferences("echo", Context.MODE_PRIVATE)
+    var nextSmsAt = 0L
+    private val installation =
+        prefs.getString("install", null)
+            ?: UUID.randomUUID().toString().replace("-", "").also {
+                prefs.edit().putString("install", it).apply()
+            }
+
+    @Volatile
+    private var account =
+        runCatching { prefs.getString("account", null)?.let(Account::open) }.getOrNull()
+    val api =
+        client
+            ?: KuGou(
+                { context.assets.open("music-api.js").bufferedReader().use { it.readText() } },
+                installation,
+                { account ?: JSONObject() },
+            )
+    var shelf by mutableStateOf(AccountShelf(account?.text("userid").orEmpty(), prefs))
+        internal set
+
+    var username by mutableStateOf(account?.text("nickname").orEmpty())
+    var avatar by mutableStateOf(account?.text("pic").orEmpty())
+    val signedIn
+        get() = username.isNotBlank()
+
+    suspend fun login(data: JSONObject) {
+        val name = data.text("nickname", "username").ifBlank { "酷狗用户" }
+        val user =
+            obj(
+                "token" to data.text("token"),
+                "userid" to data.text("userid"),
+                "nickname" to name,
+                "pic" to data.text("pic", "avatar").cover(),
+            )
+        if (user.text("token").isBlank() || (user.text("userid").toLongOrNull() ?: 0L) <= 0L)
+            throw MusicError("登录信息不完整，请重新登录")
+        val sealed = withContext(Dispatchers.IO) { Account.seal(user.toString()) }
+        prefs.edit().putString("account", sealed).apply()
+        account = user
+        shelf = AccountShelf(user.text("userid"), prefs)
+        username = name
+        avatar = user.text("pic")
+    }
+
+    fun logout() {
+        prefs.edit().remove("account").apply()
+        account = null
+        shelf = AccountShelf("")
+        username = ""
+        avatar = ""
+    }
+
+    var theme by mutableIntStateOf(prefs.getInt("theme", 0))
+    var accent by mutableIntStateOf(prefs.getInt("accent", 0))
+    var hideDefault by mutableStateOf(prefs.getBoolean("hideDefault", false))
+    val displayedLists get() = if (hideDefault) shelf.lists.filterNot { it.pinned } else shelf.lists
+    var quality by mutableStateOf(prefs.getString("quality", "128") ?: "128")
+    var translation by mutableStateOf(prefs.getBoolean("translation", true))
+    var roma by mutableStateOf(prefs.getBoolean("roma", false))
+    var lyricSize by mutableIntStateOf(prefs.getInt("lyricSize", 25))
+    var coverLyricSize by mutableIntStateOf(prefs.getInt("coverLyricSize", 16).coerceIn(12, 28))
+    var insertSingle by mutableStateOf(prefs.getBoolean("insertSingle", false))
+    var history by mutableStateOf(load("history"))
+    var local by mutableStateOf(load("local"))
+    var searches by mutableStateOf(strings("searches"))
+    var playlists by mutableStateOf(strings("playlists"))
+    var revision by mutableIntStateOf(0)
+
+    private fun strings(key: String): List<String> {
+        val list = JSONArray(prefs.getString(key, "[]"))
+        return List(list.length()) { list.getString(it) }
+    }
+
+    fun saveSettings() {
+        prefs
+            .edit()
+            .putInt("theme", theme)
+            .putBoolean("insertSingle", insertSingle)
+            .putBoolean("hideDefault", hideDefault)
+            .putInt("accent", accent)
+            .putString("quality", quality)
+            .putBoolean("translation", translation)
+            .putBoolean("roma", roma)
+            .putInt("lyricSize", lyricSize)
+            .putInt("coverLyricSize", coverLyricSize)
+            .apply()
+    }
+
+    fun load(key: String) = decodeSongs(prefs.getString(key, "[]"))
+
+    private val localLists = mutableMapOf<String, List<Song>>()
+    fun localPlaylist(name: String) = localLists.getOrPut(name) { load("list:$name") }
+
+    fun save(key: String, list: List<Song>) = prefs.edit().putString(key, list.encode()).apply()
+
+    fun record(song: Song) {
+        history = (listOf(song) + history.filterNot { it.id == song.id }).take(300)
+        save("history", history)
+    }
+
+    fun search(term: String) {
+        searches =
+            if (term.isBlank()) emptyList() else (listOf(term) + searches).distinct().take(12)
+        prefs.edit().putString("searches", JSONArray(searches).toString()).apply()
+    }
+
+    fun changePlaylist(name: String, songs: List<Song>?) {
+        if (songs == null) localLists.remove(name) else localLists[name] = songs
+        playlists = if (songs == null) playlists - name else (playlists + name).distinct()
+        prefs
+            .edit()
+            .putString("playlists", JSONArray(playlists).toString())
+            .putString("list:$name", songs?.encode())
+            .apply()
+        revision++
+    }
+
+    fun add(name: String, s: Song) =
+        changePlaylist(name, (localPlaylist(name) + s).distinctBy { it.id })
+
+    suspend fun import(uris: List<Uri>): List<Song> {
+        val songs =
+            withContext(Dispatchers.IO) {
+                uris.mapNotNull { uri ->
+                    runCatching {
+                            context.contentResolver.takePersistableUriPermission(
+                                uri,
+                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                            )
+                            val name =
+                                context.contentResolver
+                                    .query(
+                                        uri,
+                                        arrayOf(OpenableColumns.DISPLAY_NAME),
+                                        null,
+                                        null,
+                                        null,
+                                    )
+                                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                                    ?: "本地音乐"
+                            val m = MediaMetadataRetriever()
+                            try {
+                                m.setDataSource(context, uri)
+                                fun tag(k: Int) = m.extractMetadata(k).orEmpty()
+                                val image = runCatching { m.embeddedPicture }.getOrNull()
+                                val cover =
+                                    if (image != null && image.size < 6_000_000) {
+                                        val f =
+                                            File(
+                                                context.filesDir,
+                                                "cover-" +
+                                                    UUID.nameUUIDFromBytes(
+                                                        uri.toString().toByteArray()
+                                                    ),
+                                            )
+                                        f.writeBytes(image)
+                                        Uri.fromFile(f).toString()
+                                    } else ""
+                                Song(
+                                    tag(MediaMetadataRetriever.METADATA_KEY_TITLE).ifEmpty {
+                                        name.substringBeforeLast('.')
+                                    },
+                                    tag(MediaMetadataRetriever.METADATA_KEY_ARTIST).ifEmpty {
+                                        "未知歌手"
+                                    },
+                                    album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                                    cover = cover,
+                                    ms =
+                                        tag(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                                            .toLongOrNull() ?: 0,
+                                    local = uri.toString(),
+                                )
+                            } finally {
+                                m.release()
+                            }
+                        }
+                        .getOrNull()
+                }
+            }
+        local = (songs + local).distinctBy { it.id }
+        save("local", local)
+        return songs
+    }
+
+    fun lyricsFile(s: Song) =
+        File(context.filesDir, "lyrics-" + UUID.nameUUIDFromBytes(s.id.toByteArray()))
+
+    fun chosenLyrics(s: Song) = File(context.filesDir, lyricsFile(s).name + ".chosen")
+
+    suspend fun loadLyrics(s: Song) =
+        withContext(lyricDispatcher) {
+            val f = lyricsFile(s)
+            val source =
+                when {
+                    prefs.getString("lyricsMode:" + s.id, "") == "selected" && chosenLyrics(s).exists() -> chosenLyrics(s).readText()
+                    prefs.getString("lyricsMode:" + s.id, "") != "auto" && f.exists() -> f.readText()
+                    s.hash.isNotEmpty() -> api.lyric(s)
+                    else -> ""
+                }
+            val lines = Lyrics.parse(source)
+            val pattern = prefs.getString("lyricFilter", "").orEmpty()
+            if (pattern.isEmpty()) lines else {
+                val regex = com.google.re2j.Pattern.compile(pattern)
+                lines.filterNot { regex.matcher(it.text).find() }
+            }
+        }
+}
+
+// Each login gets its own shelf. A late result can only update the old, detached shelf.
+class AccountShelf(val owner: String, private val preferences: android.content.SharedPreferences? = null) {
+    var terms by mutableStateOf(emptyList<VipTerm>())
+        private set
+    var vipLoading by mutableStateOf(false)
+        private set
+    var vipFailed by mutableStateOf(false)
+        private set
+    var now by mutableLongStateOf(System.currentTimeMillis())
+    suspend fun refreshVip(api: KuGou) {
+        if (owner.isBlank() || vipLoading) return
+        vipLoading = true
+        try {
+            val fresh = api.call("user_vip_detail").vipTerms()
+            val checkedAt = System.currentTimeMillis()
+            // Some responses omit lapsed products. Only carry over a known end
+            // time from this account, never a cached active entitlement.
+            val previousEnds = Membership.entries.mapNotNull { type ->
+                val key = "vipEnd.$owner.${type.name}"
+                val current = fresh.filter { it.type == type }.maxByOrNull { it.expires ?: Long.MAX_VALUE }
+                if (current != null) {
+                    preferences?.edit()?.putLong(key, current.expires ?: 0L)?.apply()
+                    return@mapNotNull null
+                }
+                val end = preferences?.getLong(key, 0L) ?: 0L
+                if (end !in 1..checkedAt) return@mapNotNull null
+                VipTerm(type, "", vipDate(end.toString()), end, false)
+            }
+            terms = fresh + previousEnds
+            vipFailed = false
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            vipFailed = true
+        } finally {
+            now = System.currentTimeMillis()
+            vipLoading = false
+        }
+    }
+
+    var lists by mutableStateOf<List<AccountList>>(emptyList())
+        private set
+
+    var loading by mutableStateOf(false)
+        private set
+
+    var error by mutableStateOf("")
+        private set
+
+    var revision by mutableIntStateOf(0)
+        private set
+
+    fun refresh() {
+        revision++
+    }
+
+    suspend fun load(api: KuGou) {
+        if (owner.isBlank()) return
+        loading = true
+        error = ""
+        try {
+            val result = api.accountPlaylists(owner)
+            currentCoroutineContext().ensureActive()
+            lists = result
+        } catch (ex: Exception) {
+            currentCoroutineContext().ensureActive()
+            error = ex.readable()
+        } finally {
+            loading = false
+        }
+    }
+}

@@ -1,0 +1,8 @@
+{
+  "id":"listening-tools",
+  "name":"随听工具",
+  "description":"在播放页前进或后退 10 秒，在歌曲菜单查看曲名和歌手，记录切换曲目次数。",
+  "author":"EchoMusic Android 移植示例",
+  "version":"1.0.0",
+  "main":"index.js"
+}

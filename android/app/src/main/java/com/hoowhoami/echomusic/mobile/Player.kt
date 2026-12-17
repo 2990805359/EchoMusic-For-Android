@@ -1,0 +1,611 @@
+package com.hoowhoami.echomusic.mobile
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import coil.compose.AsyncImage
+import kotlinx.coroutines.*
+
+private val mist = Color.White.copy(.7f)
+private val red = Color(0xfffa515d)
+
+private val PlaybackService.fraction: Float
+    get() = if (duration <= 0) 0f else (position.toFloat() / duration).coerceIn(0f, 1f)
+
+@Composable
+fun StartButton(p: PlaybackService, full: Boolean) {
+    val active = p.requested || p.playing || p.waiting
+    val color = if (full) Color.White else ink
+    val ring = if (full) Color.White else tint
+    val bg = if (full) Color.White.copy(.14f) else tile
+    val diameter = if (full) 72.dp else 50.dp
+    Box(
+        Modifier.size(diameter).clip(CircleShape).clickable { p.toggle() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(diameter - 6.dp).background(bg, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(
+                if (active) "player-pause-filled" else "player-play",
+                if (full) 32 else 23,
+                color,
+                if (active) "暂停" else "播放",
+            )
+        }
+        if (p.waiting)
+            CircularProgressIndicator(
+                Modifier.fillMaxSize(),
+                color = ring,
+                strokeWidth = 2.dp,
+                trackColor = ring.copy(.13f),
+            )
+        else if (!full && p.duration > 0 && p.position > 0) {
+            Canvas(Modifier.fillMaxSize().padding(1.dp)) {
+                drawArc(
+                    ring,
+                    startAngle = -90f,
+                    sweepAngle = 360f * p.fraction,
+                    useCenter = false,
+                    style =
+                        androidx.compose.ui.graphics.drawscope.Stroke(
+                            2.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MiniPlayer(nav: Navigation) {
+    val p = nav.p
+    val s = p.current ?: return
+    Column(
+        Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            .shadow(
+                9.dp,
+                RoundedCornerShape(18.dp),
+                ambientColor = Color.Black.copy(.18f),
+                spotColor = Color.Black.copy(.15f),
+            )
+            .background(MaterialTheme.colorScheme.surface)
+    ) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            Progress(p, compact = true)
+        }
+        Row(
+            Modifier.fillMaxWidth().clickable { nav.full = true }
+                .padding(start = 10.dp, end = 4.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Cover(s.cover, 46, 10)
+            Column(Modifier.padding(horizontal = 9.dp).weight(1f)) {
+                Label(s.title, 15, bold = true)
+                Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 12, muted)
+            }
+            if (p.plugins.actions.any { it.kind == "player" })
+                Action("puzzle", "插件操作", size = 20, touch = 38) { nav.sheet = "plugins" }
+            StartButton(p, false)
+            Action("player-skip-forward", "下一首", size = 21, touch = 42) { p.step(true) }
+            Action("playlist", "播放队列", touch = 42) { nav.sheet = "queue" }
+        }
+    }
+}
+
+@Composable
+fun PlayerScreen(nav: Navigation) {
+    val p = nav.p
+    val s = p.current ?: return
+    val lib = nav.library
+    val pages = LocalPages.current
+    val liked = pages.liked(s)
+    val coverColor = if (p.plugins.active(COVER_COLOR)) artworkColor(s.cover) else null
+    val lyrics = remember(pages, s.id, nav.lyricRevision) { pages.lyrics(s, nav.lyricRevision, lib) }
+    var previous by remember(pages, s.id) { mutableStateOf<List<Line>?>(null) }
+    val loading = lyrics.loading
+    val failed = lyrics.error.isNotEmpty()
+    val rows = lyrics.data ?: previous ?: if (failed) emptyList() else null
+    LaunchedEffect(lyrics) { lyrics.ensureLoaded() }
+    LaunchedEffect(lyrics.data, failed) {
+        lyrics.data?.let { previous = it }
+        if (failed && !previous.isNullOrEmpty()) p.message = "刷新失败，已保留原歌词"
+    }
+    Box(
+        Modifier.fillMaxSize().clipToBounds()
+            .background(Brush.verticalGradient(listOf(coverColor ?: Color(0xff405b75), if (coverColor != null) Color(0xff10141d) else Color(0xff1e344b))))
+    ) {
+        if (s.cover.isNotBlank() && android.os.Build.VERSION.SDK_INT >= 31) {
+            // Upscale a thumbnail with bilinear filtering instead of blurring a full-screen layer.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val backdrop = remember(context, s.cover) {
+                coil.request.ImageRequest.Builder(context).data(s.cover)
+                    .size(12, 24).precision(coil.size.Precision.EXACT).build()
+            }
+            AsyncImage(
+                backdrop,
+                null,
+                Modifier.fillMaxSize().alpha(.33f),
+                contentScale = ContentScale.Crop,
+            )
+            Box(Modifier.fillMaxSize().background(Color(0xff0b1e2e).copy(.34f)))
+        }
+        Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Action("chevron-down", "收起播放页", Color.White, 26) { nav.full = false }
+                Spacer(Modifier.weight(1f))
+                listOf("封面", "歌词").forEachIndexed { i, t ->
+                    val selected = (i == 1) == nav.lyrics
+                    Label(
+                        t,
+                        15,
+                        if (selected) Color.White else mist,
+                        selected,
+                        Modifier.clip(RoundedCornerShape(9.dp))
+                            .background(if (selected) Color.White.copy(.12f) else Color.Transparent)
+                            .clickable { nav.lyrics = i == 1 }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                if (p.plugins.actions.any { it.kind in setOf("player", "command", "title") })
+                    Action("puzzle", "插件操作", Color.White, 23) { nav.sheet = "plugins" }
+                Action("dots", "歌曲选项", Color.White, 25) { nav.more(s) }
+            }
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                val wide = maxWidth > 540.dp
+                val swipe = if (wide) Modifier else Modifier.pointerInput(nav) {
+                    val threshold = 42.dp.toPx()
+                    var distance = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { distance = 0f },
+                        onHorizontalDrag = { _, delta -> distance += delta },
+                        onDragEnd = {
+                            if (distance > threshold) nav.lyrics = false
+                            else if (distance < -threshold) nav.lyrics = true
+                        },
+                    )
+                }
+                Row(Modifier.fillMaxSize().then(swipe), verticalAlignment = Alignment.CenterVertically) {
+                    if (!nav.lyrics || wide) {
+                        val h = this@BoxWithConstraints.maxHeight.value
+                        val captions = !wide && !rows.isNullOrEmpty() && h > 103
+                        val line = with(LocalDensity.current) { (lib.coverLyricSize * 1.4f).sp.toDp() }
+                        val compact = h < maxOf(240f, line.value * 3 + 144f)
+                        val captionHeight = if (compact) maxOf(38.dp, line + 10.dp)
+                            else maxOf(92.dp, line * 3 + 24.dp)
+                        val reserve = if (captions || (!wide && rows == null && h > 103)) captionHeight.value + 8 else 8f
+                        val size =
+                            minOf(
+                                    (h - reserve) * .94f,
+                                    this@BoxWithConstraints.maxWidth.value *
+                                        (if (wide) .37f else .82f),
+                                    400f,
+                                )
+                                .toInt()
+                                .coerceAtLeast(1)
+                        Column(
+                            Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            AlbumArtwork(nav, s, size)
+                            if (captions) CoverLyrics(nav, s, rows.orEmpty(), compact, captionHeight)
+                        }
+                    }
+                    if (nav.lyrics || wide)
+                        Refreshable(
+                            loading && rows != null,
+                            { nav.lyricRevision++ },
+                            Modifier.weight(if (wide) 1.3f else 1f),
+                            enabled = !loading && s.hash.isNotEmpty(),
+                        ) {
+                            LyricView(nav, s, rows, failed)
+                        }
+                }
+            }
+            if (p.plugins.active(SPECTRUM)) Spectrum(p)
+            Row(
+                Modifier.padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).clickable { nav.more(s) }) {
+                    Label(s.title, 21, Color.White, true)
+                    Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 14, mist)
+                }
+                if (s.mix.isNotEmpty())
+                    Action("message-circle", "评论", Color.White, 23) {
+                        nav.go("歌曲评论", "comments", s.mix)
+                    }
+                Action(
+                    if (liked) "heart-filled" else "heart",
+                    if (liked) "取消喜欢" else "我喜欢",
+                    if (liked) red else Color.White,
+                    26,
+                ) {
+                    pages.toggleLike(nav, s)
+                }
+            }
+            if (p.failedSong == s.id) {
+                val login = !lib.signedIn && s.local.isEmpty()
+                TextButton(
+                    onClick = {
+                        when {
+                            p.canUseOriginal && !p.compatibility -> p.offerCompatibility = true
+                            login -> nav.go("登录酷狗", "login")
+                            else -> p.resume()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Label(
+                        p.failureText + if (login) " · 登录" else " · 重试",
+                        13,
+                        Color.White,
+                        lines = 3,
+                    )
+                }
+            }
+            Progress(p)
+            Row(
+                Modifier.fillMaxWidth().height(74.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                val swapped = p.plugins.active(ORDER) && p.plugins.reverse
+                SideControl(nav, swapped)
+                Action("player-skip-back", "上一首", Color.White, 28) { p.step(false) }
+                StartButton(p, true)
+                Action("player-skip-forward", "下一首", Color.White, 28) { p.step(true) }
+                SideControl(nav, !swapped)
+            }
+            Row(
+                Modifier.fillMaxWidth().height(52.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceAround,
+            ) {
+                Label(
+                    "${p.speed}×",
+                    14,
+                    mist,
+                    true,
+                    Modifier.clickable { nav.sheet = "speed" }.padding(12.dp),
+                )
+                Action("wave-sine", "均衡器", mist) {
+                    p.equalizer()
+                    if (p.eq != null || p.enhancements.available) nav.sheet = "eq"
+                }
+                Action("device-tv", "DLNA 投放", mist) { nav.sheet = "cast" }
+                Action("language", "歌词设置", mist) { nav.sheet = "lyrics" }
+                if (p.timer > 0 || p.endAfterSong)
+                    Label(
+                        if (p.endAfterSong) "本首结束" else time(p.timer * 1000L),
+                        13,
+                        Color.White,
+                        modifier = Modifier.clickable { nav.sheet = "sleep" }.padding(8.dp),
+                    )
+                else Action("moon", "定时停止", mist) { nav.sheet = "sleep" }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun Progress(p: PlaybackService, compact: Boolean = false) {
+    val color = if (compact) tint else Color.White
+    var dragging by remember(p.current?.id) { mutableStateOf<Float?>(null) }
+    val duration = p.duration.coerceAtLeast(1)
+    val value = dragging ?: (p.position.toFloat() / duration).coerceIn(0f, 1f)
+    Column(Modifier.fillMaxWidth()) {
+        Slider(
+            value,
+            { dragging = it },
+            enabled = p.duration > 0,
+            onValueChangeFinished = {
+                dragging?.let { p.seek((it * duration).toLong()) }
+                dragging = null
+            },
+            thumb = {
+                if (compact) Spacer(Modifier.size(10.dp))
+                else Box(Modifier.size(14.dp).background(Color.White, CircleShape))
+            },
+            track = {
+                if (compact) {
+                    val background = tile
+                    // Keep the knob and fill endpoint on the same pixel at every density.
+                    Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+                        val rtl = layoutDirection == LayoutDirection.Rtl
+                        val start = Offset(if (rtl) size.width else 0f, center.y)
+                        val end = Offset(size.width - start.x, center.y)
+                        val knob = start + (end - start) * value
+                        val width = 4.dp.toPx()
+                        drawLine(background, start, end, width, StrokeCap.Round)
+                        drawLine(color, start, knob, width, StrokeCap.Round)
+                        drawCircle(color, 5.dp.toPx(), knob)
+                    }
+                } else Box(
+                    Modifier.fillMaxWidth()
+                        .height(4.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(.28f))
+                ) {
+                    Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(color))
+                }
+            },
+            modifier = if (compact) Modifier.fillMaxWidth().padding(horizontal = 9.dp).height(28.dp)
+                else Modifier.fillMaxWidth(),
+        )
+        if (!compact) Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Label(time((value * duration).toLong()), 12, mist)
+            Label(time(p.duration), 12, mist)
+        }
+    }
+}
+
+@Composable
+fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
+    val lib = nav.library
+    val p = nav.p
+    val lines = rows
+    if (lines.isNullOrEmpty()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Label(
+                when {
+                    lines == null -> "正在加载歌词"
+                    failed -> "歌词加载失败"
+                    else -> "暂无歌词"
+                },
+                18,
+                mist,
+            )
+            if (failed)
+                TextButton(onClick = { nav.lyricRevision++ }) { Label("重试", 15, Color.White) }
+            TextButton(onClick = nav.pickLyric) { Label("导入本地歌词", 15, Color.White) }
+        }
+        return
+    }
+    val offset = remember(s.id, nav.lyricRevision) { lib.prefs.getInt("offset:${s.id}", 0) }
+    val state = rememberLazyListState()
+    val active by
+        remember(lines, offset) {
+            derivedStateOf {
+                lines
+                    .binarySearchBy(p.position + offset) { it.at }
+                    .let { if (it < 0) -it - 2 else it }
+            }
+        }
+    val density = LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val pad = maxHeight * .39f
+        val height = with(density) { pad.roundToPx() }
+        LaunchedEffect(active, height, lines) {
+            if (active >= 0) state.animateScrollToItem(active, -height)
+        }
+        LazyColumn(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            state = state,
+            contentPadding = PaddingValues(vertical = pad),
+        ) {
+            itemsIndexed(lines) { i, line ->
+                val selected = i == active
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clickable { p.seek(line.at - offset) }
+                        .padding(vertical = 13.dp)
+                ) {
+                    val words = buildAnnotatedString {
+                        if (!selected || line.words.isEmpty()) append(line.text)
+                        else
+                            for (w in line.words) withStyle(
+                                SpanStyle(
+                                    color = if (p.position + offset >= w.at) Color.White else mist
+                                )
+                            ) {
+                                append(w.value)
+                            }
+                    }
+                    Text(
+                        words,
+                        fontSize = lib.lyricSize.sp,
+                        lineHeight = (lib.lyricSize * 1.4f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (selected) Color.White else Color.White.copy(.43f),
+                    )
+                    if (lib.translation && line.translation.isNotBlank())
+                        Label(line.translation, 16, mist, lines = 5)
+                    if (lib.roma && line.roma.isNotBlank()) Label(line.roma, 15, mist, lines = 5)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun AlbumArtwork(nav: Navigation, s: Song, size: Int) {
+    val p = nav.p
+    if (!p.plugins.active(VINYL)) {
+        Cover(
+            s.cover,
+            size,
+            16,
+            Color.White,
+            Modifier.shadow(25.dp, RoundedCornerShape(16.dp)).clickable { nav.lyrics = true },
+        )
+        return
+    }
+    var angle by remember(s.id) { mutableFloatStateOf(0f) }
+    val period = p.plugins.period
+    LaunchedEffect(s.id, p.playing, period) {
+        if (p.playing) {
+            var last = withFrameMillis { it }
+            while (isActive) withFrameMillis { now ->
+                angle = (angle + (now - last) * .36f / period) % 360f
+                last = now
+            }
+        }
+    }
+    val arm by animateFloatAsState(if (p.playing) 23f else -6f, tween(430), label = "唱针")
+    Box(
+        Modifier.size(size.dp).clickable { nav.lyrics = true },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxSize().shadow(20.dp, CircleShape)) {
+            val r = this.size.minDimension / 2
+            drawCircle(
+                Brush.sweepGradient(
+                    listOf(
+                        Color(0xff101012),
+                        Color(0xff353537),
+                        Color(0xff090909),
+                        Color(0xff29292a),
+                        Color(0xff101012),
+                    )
+                )
+            )
+            for (i in 1..20) drawCircle(
+                Color.White.copy(.11f),
+                r * (.56f + i * .021f),
+                style = androidx.compose.ui.graphics.drawscope.Stroke(.65f),
+            )
+        }
+        Cover(
+            s.cover,
+            (size * .59f).toInt(),
+            size,
+            Color.White,
+            Modifier.graphicsLayer { rotationZ = angle },
+        )
+        Canvas(
+            Modifier.fillMaxSize().graphicsLayer {
+                transformOrigin = TransformOrigin(.86f, .07f)
+                rotationZ = arm
+            }
+        ) {
+            val w = this.size.width
+            val joint = androidx.compose.ui.geometry.Offset(w * .86f, w * .07f)
+            val tip = androidx.compose.ui.geometry.Offset(w * .83f, w * .39f)
+            drawLine(Color(0xffd9d9dd), joint, tip, w * .019f, StrokeCap.Round)
+            drawLine(
+                Color(0xffaaaab0),
+                tip,
+                tip + androidx.compose.ui.geometry.Offset(-w * .045f, w * .06f),
+                w * .046f,
+                StrokeCap.Round,
+            )
+            drawCircle(Color(0xffd0d0d4), w * .043f, joint)
+            drawCircle(Color(0xff43434a), w * .024f, joint)
+        }
+    }
+}
+
+@Composable
+private fun CoverLyrics(nav: Navigation, s: Song, lines: List<Line>, compact: Boolean, height: Dp) {
+    val offset = remember(s.id, nav.lyricRevision) { nav.library.prefs.getInt("offset:${s.id}", 0) }
+    val active by
+        remember(lines, offset) {
+            derivedStateOf {
+                lines
+                    .binarySearchBy(nav.p.position + offset) { it.at }
+                    .let { if (it < 0) -it - 2 else it }
+            }
+        }
+    val size = nav.library.coverLyricSize
+    Box(
+        Modifier.fillMaxWidth()
+            .height(height)
+            .clickable { nav.lyrics = true }
+            .padding(top = if (compact) 4.dp else 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        key(s.id) {
+            AnimatedContent(
+                targetState = active,
+                transitionSpec = {
+                    val direction = if (targetState >= initialState) 1 else -1
+                    (slideInVertically(tween(310)) { it * direction / 3 } +
+                        fadeIn(tween(290))) togetherWith
+                        (slideOutVertically(tween(290)) { -it * direction / 3 } +
+                            fadeOut(tween(240)))
+                },
+                label = "封面歌词",
+            ) { current ->
+                Column(
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = 12.dp)
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            if (!compact)
+                                drawRect(
+                                    Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        .25f to Color.White,
+                                        .75f to Color.White,
+                                        1f to Color.Transparent,
+                                    ),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    val center = if (compact) current.coerceAtLeast(0) else current
+                    for (i in (if (compact) 0..0 else -1..1)) {
+                        val focused = i == 0
+                        Text(
+                            lines.getOrNull(center + i)?.text.orEmpty(),
+                            color = if (focused) Color.White else Color.White.copy(.63f),
+                            fontSize = if (focused) size.sp else (size * .8125f).sp,
+                            lineHeight = (size * 1.4f).sp,
+                            fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SideControl(nav: Navigation, queue: Boolean) {
+    val p = nav.p
+    if (queue) Action("playlist", "播放队列", Color.White, 25) { nav.sheet = "queue" }
+    else
+        Action(modeIcons[p.mode], modes[p.mode], Color.White, 24) {
+            p.changeMode((p.mode + 1) % 4)
+            p.message = modes[p.mode]
+        }
+}
