@@ -21,6 +21,12 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
     var fail = false
     var expired = false
     var claimCode = 0
+    var listenCode = 0
+    var grantOnReport = false
+    var noGrant = false
+    var musicOnly = false
+    var upgradeCode = 0
+    private var granted = false
     var claimDate = ""
     var liked = false
     val calls = mutableListOf<String>()
@@ -33,12 +39,21 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
         if (module == "get_model") return obj("status" to 1, "data" to JSONArray().put(
             obj("id" to 4, "name" to "音乐厅", "sound" to "http://fs.kugou.com/test.irs")))
         if (module == "playlist_detail") return obj("data" to JSONArray().put(obj("song_count" to 60)))
+        if (module == "youth_day_vip_upgrade") {
+            if (upgradeCode != 0) throw MusicError("升级失败", upgradeCode)
+            musicOnly = false
+            return obj("status" to 1)
+        }
+        if (musicOnly && granted && module in listOf("user_vip_detail", "youth_union_vip"))
+            return obj("data" to obj("busi_vip" to JSONArray().put(
+                obj("product_type" to "tvip", "is_vip" to 1, "vip_end_time" to "2099-01-01 00:00:00"))))
         if (module == "youth_day_vip") {
             claimDate = args.getString("receive_day")
+            if (claimCode == 0 || claimCode == 131001) granted = true
             if (claimCode != 0) throw MusicError("领取失败", claimCode)
             return obj("status" to 1)
         }
-        if (module == "youth_listen_song") return obj("status" to 1)
+        if (module == "youth_listen_song") return obj("status" to 1, "error_code" to listenCode)
         if (module == "rank_list")
             return obj("data" to obj("list" to JSONArray().put(obj("rankid" to 5, "rankname" to "TOP500"))))
         if (module == "top_playlist" && args.has("category_id"))
@@ -71,6 +86,8 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
         }
         if (module == "top_song") pending?.await()
         if (module == "playlist_track_all_new" && fail) throw MusicError("歌单读取失败")
+        if (module == "youth_union_vip" && (noGrant || !granted && !(grantOnReport && "youth_listen_song" in calls)))
+            return obj("data" to obj("busi_vip" to JSONArray()))
         if (module == "youth_union_vip") return obj("data" to obj("busi_vip" to JSONArray().put(
             obj("product_type" to "svip", "is_vip" to 1, "vip_end_time" to "2099-01-01 00:00:00"))))
         if (module == "user_vip_detail")
@@ -817,6 +834,218 @@ class AppTest {
     }
 
     @Test
+    fun rewardOnEntryWithoutPlaybackAndOncePerAccount() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val lib = service.library
+        val api = lib.api as Fixture
+        lib.shelf = AccountShelf("791")
+        api.noGrant = true
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            view = LocalView.current
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.runOnIdle {
+            Assert.assertEquals(rewardDay().toString(), api.claimDate)
+            Assert.assertTrue(service.rewards.pending)
+            Assert.assertFalse(service.rewards.claimed)
+            service.rewards.start()
+            lib.shelf = AccountShelf("791")
+            service.rewards.start()
+            Assert.assertEquals(1, api.calls.count { it == "youth_day_vip" })
+            Assert.assertFalse("youth_listen_song" in api.calls)
+            lib.shelf = AccountShelf("792")
+            service.rewards.configure(claim = false)
+            service.rewards.start()
+            Assert.assertEquals(1, api.calls.count { it == "youth_day_vip" })
+            lib.shelf = AccountShelf("793")
+            service.rewards.start()
+            Assert.assertEquals(2, api.calls.count { it == "youth_day_vip" })
+        }
+    }
+
+    @Test
+    fun rewardEntryUpgradesMusicOnceAndChecksActualProduct() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val api = service.library.api as Fixture
+        compose.runOnIdle {
+            for (code in listOf(0, 297002)) {
+                val owner = "795$code"
+                service.library.shelf = AccountShelf(owner)
+                api.calls.clear()
+                api.musicOnly = true
+                api.upgradeCode = code
+                val rewards = service.rewards
+                rewards.start()
+                Assert.assertTrue(rewards.upgradeRequested)
+                Assert.assertEquals(code == 0, rewards.claimed)
+                service.library.shelf = AccountShelf(owner)
+                service.rewards.start()
+                Assert.assertEquals(listOf("youth_day_vip", "youth_day_vip_upgrade"),
+                    api.calls.filter { it.startsWith("youth_day_vip") })
+                Assert.assertFalse("youth_listen_song" in api.calls)
+            }
+        }
+    }
+
+    @Test
+    fun rewardUpgradeNeedsMusicAndVerifiesConcept() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val api = service.library.api as Fixture
+        compose.runOnIdle {
+            service.library.shelf = AccountShelf("794")
+            val rewards = service.rewards
+            api.musicOnly = true
+            rewards.configure(claim = false)
+            rewards.upgrade()
+            rewards.submit(false)
+            Assert.assertTrue(rewards.musicExtended && rewards.canUpgrade)
+            Assert.assertFalse(rewards.claimed)
+            Assert.assertFalse("youth_day_vip_upgrade" in api.calls)
+            rewards.upgrade()
+            rewards.upgrade()
+            Assert.assertTrue(rewards.claimed)
+            Assert.assertEquals(1, api.calls.count { it == "youth_day_vip_upgrade" })
+        }
+    }
+
+    @Test
+    fun rewardLegacyMarkersDoNotBlockRetryWithoutVip() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val lib = service.library
+        lib.shelf = AccountShelf("754")
+        lib.prefs.edit().putString("reward.754.claim", rewardDay().toString())
+            .putString("reward.754.listen", rewardDay().toString()).apply()
+        val api = lib.api as Fixture
+        compose.runOnIdle {
+            val rewards = service.rewards
+            api.noGrant = true
+            Assert.assertTrue(rewards.pending)
+            Assert.assertFalse(rewards.reported)
+            rewards.configure(listen = true)
+            rewards.completed(Song("歌", "歌手", "hash", "76543"))
+            rewards.runPending()
+            Assert.assertFalse(rewards.claimed)
+            Assert.assertTrue(rewards.pending)
+            rewards.completed(Song("歌", "歌手", "hash", "76543"))
+            Assert.assertEquals(1, api.calls.count { it == "youth_day_vip" })
+            api.claimCode = 131001
+            rewards.submit(false)
+            Assert.assertFalse(rewards.claimed)
+            api.noGrant = false
+            rewards.runPending()
+            Assert.assertTrue(rewards.claimed)
+            Assert.assertEquals(2, api.calls.count { it == "youth_day_vip" })
+        }
+    }
+
+    @Test
+    fun rewardStopCodesDoNotConfirmVipOrRepeatRequests() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val api = service.library.api as Fixture
+        compose.runOnIdle {
+            api.noGrant = true
+            api.claimCode = 131001
+            for (code in listOf(130012, 130022)) {
+                service.library.shelf = AccountShelf(code.toString())
+                api.listenCode = code
+                api.calls.clear()
+                val rewards = service.rewards
+                rewards.configure(listen = true)
+                repeat(2) { rewards.completed(Song("歌", "歌手", "hash", "76543")) }
+                rewards.runPending()
+                Assert.assertTrue(rewards.dailyClosed && rewards.listenClosed)
+                Assert.assertFalse(rewards.claimed || rewards.reported)
+                Assert.assertEquals(1, api.calls.count { it == "youth_listen_song" })
+                Assert.assertEquals(1, api.calls.count { it == "youth_day_vip" })
+                Assert.assertTrue("user_vip_detail" in api.calls)
+            }
+        }
+    }
+
+    @Test
+    fun rewardLegacyPlaybackSettingsDoNotTriggerClaims() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        service.library.prefs.edit().putBoolean("reward.781.claimAfterListen", true)
+            .putBoolean("reward.781.timedClaim", true).apply()
+        service.library.shelf = AccountShelf("781")
+        val api = service.library.api as Fixture
+        compose.runOnIdle {
+            val rewards = service.rewards
+            Assert.assertFalse(api.calls.any { it == "youth_day_vip" || it == "youth_listen_song" })
+            val song = Song("歌", "歌手", "hash", "123456")
+            rewards.completed(song)
+            Assert.assertFalse(rewards.reported)
+            rewards.configure(listen = true)
+            repeat(2) { rewards.completed(song) }
+            Assert.assertEquals(1, api.calls.count { it == "youth_listen_song" })
+            Assert.assertFalse("youth_day_vip" in api.calls)
+        }
+    }
+
+    @Test
+    fun rewardGrantedByReportSkipsExtraClaim() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        service.library.shelf = AccountShelf("753")
+        val api = service.library.api as Fixture
+        compose.runOnIdle {
+            api.grantOnReport = true
+            service.rewards.configure(listen = true)
+            service.rewards.completed(Song("测试歌曲", "歌手", "hash", "76543"))
+            Assert.assertTrue(service.rewards.claimed)
+            Assert.assertFalse("youth_day_vip" in api.calls)
+        }
+    }
+
+    @Test
+    fun rewardManualClaimAfterPlaybackRequiresSuccessfulReport() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        service.library.shelf = AccountShelf("752")
+        val api = service.library.api as Fixture
+        compose.runOnIdle {
+            val rewards = service.rewards
+            val song = Song("测试歌曲", "歌手", "hash", "76543")
+            rewards.configure(listen = true)
+            rewards.completed(song.copy(mix = "0"))
+            Assert.assertFalse("youth_listen_song" in api.calls)
+            api.listenCode = 20018
+            rewards.completed(song)
+            Assert.assertFalse(rewards.reported)
+            Assert.assertFalse("youth_day_vip" in api.calls)
+            api.listenCode = 0
+            api.claimCode = 20018
+            rewards.completed(song)
+            Assert.assertTrue(rewards.reported)
+            Assert.assertFalse(rewards.claimed)
+            Assert.assertFalse("youth_day_vip" in api.calls)
+            rewards.runPending()
+            Assert.assertEquals(1, api.calls.count { it == "youth_day_vip" })
+            api.claimCode = 0
+            rewards.completed(song)
+            rewards.runPending()
+            Assert.assertTrue(rewards.claimed)
+            Assert.assertEquals(2, api.calls.count { it == "youth_listen_song" })
+            Assert.assertEquals(2, api.calls.count { it == "youth_day_vip" })
+        }
+    }
+
+    @Test
     fun rewardFailuresRetryAndLogsSurviveReopen() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -835,18 +1064,15 @@ class AppTest {
             Assert.assertEquals(rewardDay().toString(), api.claimDate)
             Assert.assertTrue(rewards.claimed)
             Assert.assertFalse(rewards.reported)
-            rewards.advanced("987", 6, 40, 25)
+            rewards.advanced("987", 25)
             Assert.assertEquals(987L, rewards.mix(null))
             Assert.assertEquals(432L, rewards.mix(Song("歌", "歌手", "ABC", "432")))
-            rewards.openedAd()
-            rewards.confirmWatch(true)
             repeat(85) { rewards.log("记录 $it") }
             lib.shelf = AccountShelf("752")
             Assert.assertTrue(service.rewards.logs.isEmpty())
             lib.shelf = AccountShelf("751")
             Assert.assertEquals(80, service.rewards.logs.size)
             Assert.assertTrue(service.rewards.logs.first().endsWith("记录 84"))
-            Assert.assertEquals(1, service.rewards.watched)
             Assert.assertEquals(25, service.rewards.timeout)
             service.rewards.clearLogs()
             Assert.assertTrue(service.rewards.logs.isEmpty())
@@ -861,6 +1087,7 @@ class AppTest {
         val lib = service.library
         lib.shelf = AccountShelf("17")
         lib.username = "测试用户"
+        service.rewards.configure(claim = false)
         val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
         compose.setContent {
             view = LocalView.current

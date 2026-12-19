@@ -452,8 +452,8 @@ private fun EchoContent(nav: Navigation) {
     val scope = rememberCoroutineScope()
     val shelf = lib.shelf
     if (shelf.owner.isNotEmpty()) {
-        LaunchedEffect(shelf) { p.rewards.start() }
         androidx.lifecycle.compose.LifecycleResumeEffect(shelf) {
+            p.rewards.start()
             val task = scope.launch {
                 while (isActive) {
                     shelf.refreshVip(lib.api)

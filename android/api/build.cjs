@@ -7,7 +7,7 @@ const modules = `
  get_model privilege_lite search audio_match search_hot search_suggest top_song top_playlist rank_list rank_audio
  playlist_detail album_songs artist_audios_new playlist_track_all playlist_track_all_new
  everyday_recommend everyday_style_recommend personal_fm recommend_songs
- youth_union_vip youth_day_vip youth_listen_song user_verify song_auth song_url_auth song_url search_lyric lyric
+ youth_union_vip youth_day_vip youth_day_vip_upgrade youth_listen_song user_verify song_auth song_url_auth song_url search_lyric lyric
  user_playlist user_vip_detail user_detail user_grade_info user_history user_cloud user_cloud_url user_cloud_upload import_playlist
  comment_music comment_floor login_qq_qr_create login_qq_qr_check login_wx_check login_qr_key login_qr_check captcha_sent login_cellphone
  longaudio_search longaudio_album_audios video_url
