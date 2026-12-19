@@ -1,0 +1,10 @@
+{
+  "id": "github-accelerator",
+  "name": "GitHub 加速源",
+  "version": "1.2.0-android.1",
+  "main": "index.js",
+  "author": "T-T2333 / X.I.U · EchoMusic Android 适配",
+  "description": "为 GitHub 插件源和下载选择镜像、测速并应用最快线路。需要 EchoMusic Android 0.1.7 或更新版本。",
+  "license": "GPL-3.0",
+  "homepage": "https://github.com/T-T2333/github-accelerator"
+}

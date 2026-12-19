@@ -84,41 +84,51 @@ object Marketplace {
             }
         }
 
-    suspend fun index(url: String): String = String(get(url, 1048576) { _,_ -> }, Charsets.UTF_8)
-    suspend fun metadata(source: String, record: JSONObject): JSONObject {
-        val manifest = JSONObject(String(get(pluginManifest(source, record), 65536) { _,_ -> }, Charsets.UTF_8))
-        require(manifest.text("id") == record.text("id"))
-        return manifest
+    suspend fun index(url: String, mirror: Mirror? = null): String = viaMirror(url, mirror) { link ->
+        String(get(link, 1048576) { _,_ -> }, Charsets.UTF_8).also { parseIndex(it) }
     }
+    suspend fun metadata(source: String, record: JSONObject, mirror: Mirror? = null): JSONObject =
+        viaMirror(pluginManifest(source, record), mirror) { link ->
+            val manifest = JSONObject(String(get(link, 65536) { _,_ -> }, Charsets.UTF_8))
+            require(manifest.text("id") == record.text("id"))
+            manifest
+        }
 
     suspend fun download(source: String, record: JSONObject, manifest: JSONObject?,
         fetch: suspend (String, Int, (Int, Long) -> Unit) -> ByteArray = ::get,
+        mirror: Mirror? = null,
         onBytes: (Int,Long) -> Unit): Extension =
         withContext(Dispatchers.IO) {
             val id = record.text("id")
             val zip = record.text("downloadUrl").ifBlank { manifest?.text("downloadUrl").orEmpty() }
             val checksum = record.text("sha256","checksum").ifBlank { manifest?.text("sha256","checksum").orEmpty() }
-            val pkg = if (zip.isNotEmpty()) {
+            fun validate(pkg: Extension): Extension {
+                if (pkg.id != id) throw MusicError("下载内容与插件 ID 不符")
+                if (!pkg.code.contains("activate") || Regex("""(?m)^\s*import\s+(?:[^;]*?\s+from\s+)?['"]""").containsMatchIn(pkg.code))
+                    throw MusicError("此插件依赖桌面环境或其他模块，暂不能在安卓运行")
+                return pkg
+            }
+            if (zip.isNotEmpty()) {
                 val base = if (record.text("downloadUrl").isNotEmpty()) source else pluginManifest(source, record)
                 val link = checkedUrl(base).resolve(zip)?.toString() ?: throw MusicError("安装包地址无效")
                 checkedUrl(link)
-                val bytes = fetch(link, 1048576, onBytes)
-                if (checksum.isNotBlank()) {
-                    val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-                    if (!actual.equals(checksum.substringAfter(':'), true)) throw MusicError("安装包校验失败")
+                viaMirror(link, mirror) { route ->
+                    val bytes = fetch(route, 1048576, onBytes)
+                    if (checksum.isNotBlank()) {
+                        val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+                        if (!actual.equals(checksum.substringAfter(':'), true)) throw MusicError("安装包校验失败")
+                    }
+                    validate(Extension.readZip(bytes.inputStream()))
                 }
-                Extension.readZip(bytes.inputStream())
             } else {
                 val info = manifest ?: throw MusicError("未获取插件清单，请刷新后重试")
                 if (checksum.isNotEmpty()) throw MusicError("此项目需要可校验的 ZIP 下载地址")
                 val main = info.text("main")
                 if (!main.endsWith(".js") && !main.endsWith(".mjs")) throw MusicError("缺少安卓支持的 JS 入口")
-                val bytes = fetch(under(pluginManifest(source, record), main), 131072, onBytes)
-                Extension.parse(info, String(bytes, Charsets.UTF_8))
+                viaMirror(under(pluginManifest(source, record), main), mirror) { route ->
+                    val bytes = fetch(route, 131072, onBytes)
+                    validate(Extension.parse(info, String(bytes, Charsets.UTF_8)))
+                }
             }
-            if (pkg.id != id) throw MusicError("下载内容与插件 ID 不符")
-            if (!pkg.code.contains("activate") || Regex("""(?m)^\s*import\s+(?:[^;]*?\s+from\s+)?['"]""").containsMatchIn(pkg.code))
-                throw MusicError("此插件依赖桌面环境或其他模块，暂不能在安卓运行")
-            pkg
         }
 }

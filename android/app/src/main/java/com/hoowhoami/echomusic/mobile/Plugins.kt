@@ -63,7 +63,7 @@ fun Plugins(nav: Navigation) {
         issue = ""
         scope.launch {
             try {
-                val raw = Marketplace.index(url)
+                val raw = Marketplace.index(url, host.mirror)
                 val items = withContext(Dispatchers.IO) {
                     val parsed = parseIndex(raw)
                     cached(url).writeText(raw)
@@ -99,6 +99,9 @@ fun Plugins(nav: Navigation) {
                         stream.use { Extension.readZip(it) }
                     }
                 if (
+                    pkg.id == ACCELERATOR && pkg.code != host.acceleratorPackage.code
+                ) status = "请选择与此应用配套的 GitHub 加速源安卓 ZIP"
+                else if (
                     pkg.id in adapters ||
                         pkg.id in host.installed ||
                         pkg.id == TOOLKIT && uri != null
@@ -186,6 +189,10 @@ fun Plugins(nav: Navigation) {
                             }
                         }
                     }
+                    if (host.active(ACCELERATOR)) {
+                        val selected = host.mirror?.base?.removePrefix("https://") ?: "直连"
+                        Label("GitHub · $selected", 13, muted)
+                    }
                     if (adding) {
                         Label("输入 GitHub 仓库地址、作者/仓库名，或 HTTPS 格式的 echo-plugins.json 地址。", 14, muted, lines = 5)
                         OutlinedTextField(input, { input = it.take(1024); issue = "" }, enabled = !refreshing,
@@ -221,7 +228,7 @@ fun Plugins(nav: Navigation) {
                     val id = record.text("id")
                     val cached = if (source == OFFICIAL_INDEX) snapshot.find { it.text("id") == id } else null
                     val title = record.text("name").ifBlank { cached?.text("name").orEmpty().ifBlank { id } }
-                    val compatible = source == OFFICIAL_INDEX && id in adapters
+                    val compatible = source == OFFICIAL_INDEX && (id in adapters || id == ACCELERATOR)
                     Option("puzzle", title, when {
                         id in host.installed -> "已安装"
                         compatible -> "安卓适配"

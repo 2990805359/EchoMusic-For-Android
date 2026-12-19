@@ -24,6 +24,10 @@ for(const key of ['TrackChange','Play','Pause','Seek','TimeUpdate','Ended','Erro
   events['on'+key]=fn=>on(key,fn)
 const ctx = {
   id:'',events,
+  githubAccelerator:{
+    open:mirrors=>push('githubMirrors', mirrors.slice(0,48)),
+    direct:()=>push('githubDirect',true)
+  },
   storage:{get:async key=>store[key],set:async(key,value)=>{store[key]=value},remove:async key=>{delete store[key]}},
   toast:{info:toast,success:toast,error:toast,warning:toast},
   player:{

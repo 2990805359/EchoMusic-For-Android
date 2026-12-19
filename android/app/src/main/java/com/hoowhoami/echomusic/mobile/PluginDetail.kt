@@ -14,7 +14,9 @@ import org.json.JSONObject
 fun PluginDetail(host: ExtensionHost, source: String, item: JSONObject,
                  manage: () -> Unit) {
     val id = item.text("id")
-    val builtin = if (source == OFFICIAL_INDEX) builtins[id] else null
+    val accelerator = id == ACCELERATOR && source == OFFICIAL_INDEX
+    val builtin = if (accelerator) host.acceleratorPackage.let { it.name to it.description }
+        else if (source == OFFICIAL_INDEX) builtins[id] else null
     val scope = rememberCoroutineScope()
     val installed = id in host.installed
     var manifest by remember { mutableStateOf<JSONObject?>(null) }
@@ -30,7 +32,7 @@ fun PluginDetail(host: ExtensionHost, source: String, item: JSONObject,
             fetching = true
             problem = ""
             try {
-                manifest = Marketplace.metadata(source, item)
+                manifest = Marketplace.metadata(source, item, host.mirror)
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 problem = "未能读取插件清单，请检查网络和仓库配置"
@@ -41,7 +43,7 @@ fun PluginDetail(host: ExtensionHost, source: String, item: JSONObject,
     val title = field("name").ifBlank { builtin?.first ?: id }
     val version = field("version").ifBlank { if (builtin != null) "内置版" else "未提供" }
     val author = field("author").ifBlank { manifest?.child("author")?.text("name").orEmpty().ifBlank { "未提供" } }
-    val reserved = builtin == null && (id in adapters || id == TOOLKIT)
+    val reserved = builtin == null && (id in adapters || id == TOOLKIT || id == ACCELERATOR)
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -81,6 +83,7 @@ fun PluginDetail(host: ExtensionHost, source: String, item: JSONObject,
                         installed -> manage()
                         job != null -> job?.cancel()
                         host.installed.size >= 20 -> problem = "最多安装 20 个插件，请先卸载部分插件"
+                        accelerator -> host.install(id, host.acceleratorPackage)
                         builtin != null -> host.install(id)
                         manifest == null && !direct -> attempt++
                         else -> {
@@ -89,7 +92,7 @@ fun PluginDetail(host: ExtensionHost, source: String, item: JSONObject,
                             problem = ""
                             job = scope.launch(start = CoroutineStart.LAZY) {
                                 try {
-                                    val pkg = Marketplace.download(source, item, manifest) { n, size ->
+                                    val pkg = Marketplace.download(source, item, manifest, mirror = host.mirror) { n, size ->
                                         received = n
                                         total = size
                                     }

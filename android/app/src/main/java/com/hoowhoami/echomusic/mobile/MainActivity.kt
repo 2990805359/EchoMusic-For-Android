@@ -491,7 +491,8 @@ fun EchoMusic(p: PlaybackService) {
             ) {
                 PlayerScreen(nav)
             }
-            if (nav.sheet.isNotEmpty()) Sheet(nav)
+            if (p.plugins.mirrors.open) MirrorPanel(p.plugins.mirrors)
+            else if (nav.sheet.isNotEmpty()) Sheet(nav)
             if (nav.dialog.isNotEmpty()) LibraryDialog(nav)
             else if (p.offerCompatibility) {
                 fun decline() {

@@ -218,6 +218,26 @@ class AppTest {
     }
 
     @Test
+    fun acceleratorImportAndSettings() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val host = service.plugins
+        host.install(ACCELERATOR, host.acceleratorPackage)
+        Assert.assertFalse(host.active(ACCELERATOR))
+        val settings = host.mirrors
+        val choice = Mirror("https://fast.example.org", "测试")
+        settings.show(listOf(choice))
+        settings.choose(choice)
+        Assert.assertEquals(choice, settings.current)
+        Assert.assertNull(host.mirror)
+        host.uninstall(ACCELERATOR)
+        Assert.assertFalse(settings.open)
+        Assert.assertNull(settings.current)
+        Assert.assertNull(host.read(ACCELERATOR))
+    }
+
+    @Test
     fun sourceDetailsAndCustomRepository() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
