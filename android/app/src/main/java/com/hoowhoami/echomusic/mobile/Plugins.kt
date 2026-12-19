@@ -22,6 +22,8 @@ private val builtins =
     linkedMapOf(
         VINYL to ("黑胶唱片" to "封面变成随音乐旋转的黑胶唱片，可调整转速。"),
         STATIC to ("静态主题" to "使用「恋空」或「哈尼粉」的主题色和渐变背景。"),
+        COVER_COLOR to ("取色歌词" to "从封面提取色调，生成播放页和歌词页的渐变背景。"),
+        SPECTRUM to ("频谱可视化" to "显示当前播放会话的实时频谱。需在播放页授权录音权限。"),
         ORDER to ("界面与播放控件" to "互换播放页两侧的播放模式和队列按钮。"),
     )
 private const val TOOLKIT = "listening-tools"

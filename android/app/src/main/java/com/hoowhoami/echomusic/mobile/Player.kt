@@ -120,6 +120,7 @@ fun PlayerScreen(nav: Navigation) {
     val s = p.current ?: return
     val lib = nav.library
     val liked = lib.liked(s)
+    val coverColor = if (p.plugins.active(COVER_COLOR)) artworkColor(s.cover) else null
     var rows by remember(s.id, nav.lyricRevision) { mutableStateOf<List<Line>?>(null) }
     var failed by remember(s.id, nav.lyricRevision) { mutableStateOf(false) }
     LaunchedEffect(s.id, nav.lyricRevision) {
@@ -133,7 +134,7 @@ fun PlayerScreen(nav: Navigation) {
     }
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xff405b75), Color(0xff1e344b))))
+            .background(Brush.verticalGradient(listOf(coverColor ?: Color(0xff405b75), if (coverColor != null) Color(0xff10141d) else Color(0xff1e344b))))
     ) {
         if (s.cover.isNotBlank() && android.os.Build.VERSION.SDK_INT >= 31) {
             AsyncImage(
@@ -200,6 +201,7 @@ fun PlayerScreen(nav: Navigation) {
                         }
                 }
             }
+            if (p.plugins.active(SPECTRUM)) Spectrum(p)
             Row(
                 Modifier.padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -268,8 +270,9 @@ fun PlayerScreen(nav: Navigation) {
                 )
                 Action("wave-sine", "均衡器", mist) {
                     p.equalizer()
-                    if (p.eq != null) nav.sheet = "eq"
+                    if (p.eq != null || p.enhancements.available) nav.sheet = "eq"
                 }
+                Action("device-tv", "DLNA 投放", mist) { nav.sheet = "cast" }
                 Action("language", "歌词设置", mist) { nav.sheet = "lyrics" }
                 if (p.timer > 0 || p.endAfterSong)
                     Label(

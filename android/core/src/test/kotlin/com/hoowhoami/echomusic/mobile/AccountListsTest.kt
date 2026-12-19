@@ -11,6 +11,30 @@ class AccountListsTest {
             override suspend fun call(module: String, args: JSONObject) = block(module, args)
         }
 
+    @Test fun guardAccountOperations() {
+        val log = mutableListOf<Pair<String, JSONObject>>()
+        val api = fixture { name, args -> log.add(name to args); obj("status" to 1) }
+        val list = obj("name" to "收藏", "listid" to 94, "list_create_gid" to "collection_3_11_22_1")
+            .accountList("33")!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { api.manageList(list.copy(pinned = true), null) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { api.manageList(list, "改名") }
+        }
+        assertTrue(log.isEmpty())
+        runBlocking {
+            api.manageList(list, null)
+            api.savePublicList(list.entry, "33")
+            api.manageList(list.copy(group = ShelfGroup.OWN, intro = "简介"), " 新名字 ")
+        }
+        assertEquals(listOf("playlist_del", "playlist_add", "playlist_update"), log.map { it.first })
+        assertEquals(94L, log[0].second.getLong("listid"))
+        assertEquals(22L, log[1].second.getLong("list_create_listid"))
+        assertEquals("新名字", log[2].second.getString("name"))
+        assertEquals("简介", log[2].second.getString("intro"))
+    }
+
     @Test
     fun allPagesWithDifferentIdentifiers() = runBlocking {
         val requests = mutableListOf<Int>()

@@ -113,6 +113,8 @@ class Library(
 
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))
     var accent by mutableIntStateOf(prefs.getInt("accent", 0))
+    var hideDefault by mutableStateOf(prefs.getBoolean("hideDefault", false))
+    val displayedLists get() = if (hideDefault) shelf.lists.filterNot { it.pinned } else shelf.lists
     var quality by mutableStateOf(prefs.getString("quality", "128") ?: "128")
     var translation by mutableStateOf(prefs.getBoolean("translation", true))
     var roma by mutableStateOf(prefs.getBoolean("roma", false))
@@ -133,6 +135,7 @@ class Library(
         prefs
             .edit()
             .putInt("theme", theme)
+              .putBoolean("hideDefault", hideDefault)
             .putInt("accent", accent)
             .putString("quality", quality)
             .putBoolean("translation", translation)
@@ -244,16 +247,24 @@ class Library(
     fun lyricsFile(s: Song) =
         File(context.filesDir, "lyrics-" + UUID.nameUUIDFromBytes(s.id.toByteArray()))
 
+    fun chosenLyrics(s: Song) = File(context.filesDir, lyricsFile(s).name + ".chosen")
+
     suspend fun loadLyrics(s: Song) =
         withContext(lyricDispatcher) {
             val f = lyricsFile(s)
             val source =
                 when {
-                    f.exists() -> f.readText()
+                    prefs.getString("lyricsMode:" + s.id, "") == "selected" && chosenLyrics(s).exists() -> chosenLyrics(s).readText()
+                    prefs.getString("lyricsMode:" + s.id, "") != "auto" && f.exists() -> f.readText()
                     s.hash.isNotEmpty() -> api.lyric(s)
                     else -> ""
                 }
-            Lyrics.parse(source)
+            val lines = Lyrics.parse(source)
+            val pattern = prefs.getString("lyricFilter", "").orEmpty()
+            if (pattern.isEmpty()) lines else {
+                val regex = com.google.re2j.Pattern.compile(pattern)
+                lines.filterNot { regex.matcher(it.text).find() }
+            }
         }
 }
 

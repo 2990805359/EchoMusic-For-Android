@@ -350,16 +350,22 @@ fun JSONObject.entry(kind: String): Entry? {
     )
 }
 
-suspend fun KuGou.lyric(song: Song): String {
+suspend fun KuGou.lyricChoices(song: Song): List<JSONObject> {
     val res =
         call(
             "search_lyric",
             obj("hash" to song.hash, "duration" to song.ms, "album_audio_id" to song.mix),
         )
-    val c =
-        listOf(res, res.child("data"))
+    return listOf(res, res.child("data"))
             .flatMap { (it.optJSONArray("candidates") ?: it.optJSONArray("info")).objects() }
-            .firstOrNull() ?: return ""
+            .filter { it.text("id").isNotBlank() }
+            .distinctBy { it.text("id") }
+}
+
+suspend fun KuGou.lyric(song: Song): String =
+    lyricChoices(song).firstOrNull()?.let { fetchLyric(it) }.orEmpty()
+
+suspend fun KuGou.fetchLyric(c: JSONObject): String {
     val lrc =
         call(
             "lyric",

@@ -75,7 +75,12 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
 
     var failedSong by mutableStateOf<String?>(null)
     var endAfterSong by mutableStateOf(false)
+    var castDevice by mutableStateOf<Renderer?>(null)
+    var castTitle by mutableStateOf("")
     var eq by mutableStateOf<Equalizer?>(null)
+    var sessionNumber by mutableIntStateOf(0)
+        private set
+    val enhancements by lazy { Enhancements() }
     private var until = 0L
     private var restoring = false
     private var collection: String? = null
@@ -389,6 +394,10 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     fun equalizer() {
+        if (player.audioSessionId <= 0) {
+            message = "请先播放音乐"
+            return
+        }
         if (eq != null) return
         runCatching {
                 val effect = Equalizer(0, player.audioSessionId)
@@ -402,9 +411,14 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     override fun onAudioSessionIdChanged(audioSessionId: Int) {
+        sessionNumber = audioSessionId
+        enhancements.release()
         eq?.release()
         eq = null
-        if (library.prefs.getBoolean("eq", false)) equalizer()
+        if (audioSessionId > 0) {
+            enhancements.attach(audioSessionId, library.prefs)
+            if (library.prefs.getBoolean("eq", false)) equalizer()
+        }
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -511,6 +525,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         plugins.stop()
         scope.cancel()
         save()
+        enhancements.release()
         eq?.release()
         player.removeListener(this)
         session.release()

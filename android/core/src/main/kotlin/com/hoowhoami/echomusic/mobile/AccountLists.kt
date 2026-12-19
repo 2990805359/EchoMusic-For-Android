@@ -15,6 +15,10 @@ data class AccountList(
     val group: ShelfGroup,
     val pinned: Boolean,
     val order: Int,
+    val accountId: Long = 0,
+    val version: Long = 0,
+    val tags: String = "",
+    val intro: String = "",
 )
 
 private val collectionId = Regex("collection_3_([0-9]+)_([0-9]+)_[0-9]+")
@@ -76,6 +80,10 @@ fun JSONObject.accountList(owner: String): AccountList? {
         group,
         pinned,
         optInt("sort", Int.MAX_VALUE),
+        listId.toLongOrNull() ?: 0,
+        optLong("total_ver"),
+        text("tags"),
+        text("intro"),
     )
 }
 
@@ -102,7 +110,9 @@ suspend fun KuGou.accountPlaylists(owner: String): List<AccountList> {
         )
             throw MusicError("未能读取账号歌单，请刷新或重新登录")
         val before = lists.size
-        for (row in rows) row.accountList(owner)?.let { lists[it.entry.kind to it.entry.id] = it }
+        for (row in rows) row.accountList(owner)?.let {
+            lists[it.entry.kind to it.entry.id] = it.copy(version = data.optLong("total_ver", it.version))
+        }
         seen += rows.size
         val total = data.optInt("total", response.optInt("total"))
         if (
@@ -133,4 +143,27 @@ suspend fun KuGou.createAccountPlaylist(owner: String, title: String, privateLis
             ),
         )
     if (response.optInt("status") != 1) throw MusicError("未确认创建成功，请先刷新歌单")
+}
+
+suspend fun KuGou.manageList(list: AccountList, newName: String?) {
+    require(list.accountId > 0 && !list.pinned)
+    val args = obj("listid" to list.accountId)
+    val response = if (newName == null) {
+        call("playlist_del", args)
+    } else {
+        require(list.group == ShelfGroup.OWN && newName.trim().length in 1..40)
+        call("playlist_update", args.put("name", newName.trim()).put("total_ver", list.version)
+            .put("type", 0).put("sort", list.order.takeUnless { it == Int.MAX_VALUE } ?: 0)
+            .put("intro", list.intro).put("tags", list.tags))
+    }
+    if (response.optInt("status") != 1) throw MusicError("未确认操作成功，请刷新歌单核对")
+}
+
+suspend fun KuGou.savePublicList(entry: Entry, owner: String) {
+    val parts = collectionId.matchEntire(entry.id)?.groupValues ?: throw MusicError("缺少公开歌单编号")
+    require(owner.isNotBlank() && parts[1] != owner)
+    val response = call("playlist_add", obj("name" to entry.title, "type" to 1, "source" to 1,
+        "list_create_userid" to parts[1].toLong(), "list_create_listid" to parts[2].toLong(),
+        "list_create_gid" to entry.id))
+    if (response.optInt("status") != 1) throw MusicError("未确认收藏成功，请刷新歌单核对")
 }

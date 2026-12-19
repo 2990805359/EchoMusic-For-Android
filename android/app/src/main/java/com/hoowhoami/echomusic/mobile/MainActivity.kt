@@ -318,6 +318,7 @@ fun EchoMusic(p: PlaybackService) {
                                         data.length < 512 * 1024 && Lyrics.parse(data).isNotEmpty()
                                     )
                                     lib.lyricsFile(s).writeText(data)
+                                    lib.prefs.edit().remove("lyricsMode:" + s.id).apply()
                                 }
                                 nav.lyricRevision++
                                 "已导入歌词"

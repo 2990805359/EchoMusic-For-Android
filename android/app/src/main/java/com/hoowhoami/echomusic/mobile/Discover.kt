@@ -262,10 +262,10 @@ fun Home(nav: Navigation) {
                 }
             }
             Spacer(Modifier.height(16.dp))
-            if (lib.shelf.lists.isNotEmpty()) {
+            if (lib.displayedLists.isNotEmpty()) {
                 Heading("我的歌单", "全部") { nav.tab = 2 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(lib.shelf.lists) { list ->
+                    items(lib.displayedLists) { list ->
                         val entry = list.entry
                         Column(
                             Modifier.width(90.dp).clip(RoundedCornerShape(10.dp)).clickable {
@@ -550,8 +550,11 @@ fun Catalogue(nav: Navigation, e: Entry) {
         remember(res.data) {
             if (category != "song") rows.mapNotNull { it.entry(category) } else emptyList()
         }
+    Column(Modifier.fillMaxSize()) {
+        if (e.kind == "cloud" && nav.library.signedIn) CloudUpload(nav)
     key(number) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+            if (e.kind == "album") item { AccountActions(nav, e) }
             if (e.cover.isNotBlank())
                 item {
                     Row(
@@ -587,6 +590,7 @@ fun Catalogue(nav: Navigation, e: Entry) {
                     }
                 }
         }
+    }
     }
 }
 
@@ -641,6 +645,7 @@ private fun PlaylistTracks(nav: Navigation, e: Entry) {
                             query = ""
                         }
                 }
+                AccountActions(nav, e)
                 if (search)
                     OutlinedTextField(
                         query,

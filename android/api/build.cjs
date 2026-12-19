@@ -8,10 +8,10 @@ const modules = `
  album_songs artist_audios_new playlist_track_all playlist_track_all_new
  everyday_recommend everyday_style_recommend personal_fm recommend_songs
  user_verify song_auth song_url_auth search_lyric lyric
- user_playlist user_vip_detail user_detail user_history user_cloud user_cloud_url
+ user_playlist user_vip_detail user_detail user_history user_cloud user_cloud_url user_cloud_upload import_playlist
  comment_music comment_floor login_qr_key login_qr_check captcha_sent login_cellphone
  longaudio_search longaudio_album_audios video_url
- playlist_tracks_add playlist_tracks_del playlist_add
+ playlist_tracks_add playlist_tracks_del playlist_add playlist_update playlist_del
 `.trim().split(/\s+/)
 const base = path.resolve(__dirname, '../../server')
 const out = path.resolve(__dirname, '../app/src/main/assets')
@@ -40,13 +40,27 @@ globalThis.invoke = async () => {
     cookie.KUGOU_API_MAC = "02:00:00:00:00:00"
   }
   if (module === "audio_match") args.data = Buffer.from(args.data,"base64")
+  // Only byte ranges cross the JS boundary. The host reads the selected file.
+  if (module === 'user_cloud_upload') {
+    args.data = {length:args.size, slice(start,end){return {nativePart:true,start,end}}}
+  }
   try {
     // captcha_sent passes mid under a short name. Normalize it for the shared client.
     const request = module === "captcha_sent"
       ? options => createRequest({...options, baseURL: "https://login-user.kugou.com",
           cookie: {KUGOU_API_MID:cookie.KUGOU_API_MID}})
       : createRequest
-    const res = await api[module]({...args, cookie}, request)
+    let saved
+    const res = await api[module]({...args, cookie}, module !== 'user_cloud_upload' ? request : async options => {
+      const response = await request(options)
+      // createRequest already parses plaintext JSON. Preserve it before the upload
+      // module attempts to decode the binary response.
+      if (options.url === '/v1/add_files' && !Buffer.isBuffer(response.body)) saved = response.body?.status
+      return response
+    })
+    if (module === 'user_cloud_upload') {
+      return JSON.stringify({body:{status:Number(saved ?? res.body?.status) || 0}})
+    }
     if (res.headers?.['ssa-code']) throw Error('需在酷狗完成安全验证')
     return JSON.stringify({body:res.body})
   } catch (e) {
@@ -68,6 +82,8 @@ globalThis.invoke = async () => {
     if (["user_verify", "song_auth", "song_url_auth", "user_cloud_url"].includes(module)) {
       return JSON.stringify({error:"酷狗未返回可播放的音频", code})
     }
+    if (module === "playlist_update" || module === "playlist_del" || module === "import_playlist" || module === "user_cloud_upload")
+      return JSON.stringify({error:"酷狗未接受该操作" + (code ? "（"+code+"）" : ""), code})
     const reason = e?.body?.errmsg || e?.body?.error_msg || e?.body?.error || e?.body?.msg || e?.message
     return JSON.stringify({error: typeof reason === 'string' ? reason.slice(0,120) : '服务暂不可用，请稍后重试'})
   }
@@ -86,6 +102,11 @@ async function build(){
       build.onLoad({filter:/.*/,namespace:'native'}, ({path})=>{
         const contents = path==='axios' ? `
           module.exports = async options=>{
+            if (options.data?.nativePart) {
+              options.partStart = options.data.start
+              options.partEnd = options.data.end
+              delete options.data
+            }
             if (options.data && typeof options.data === "object" && !Buffer.isBuffer(options.data)) options.data = JSON.stringify(options.data)
             const result = JSON.parse(http(ascii(JSON.stringify(options))))
             if (result.error) throw result.error
@@ -96,7 +117,7 @@ async function build(){
           'module.exports = {}'
         return {contents}
       })
-      build.onLoad({filter:/util\/config\.json$/}, ({path})=>{
+      build.onLoad({filter:/util[\\/]config\.json$/}, ({path})=>{
         const config = JSON.parse(fs.readFileSync(path))
         return {loader:'json', contents:JSON.stringify(Object.fromEntries(
             ['apiver','appid','liteAppid','clientver','liteClientver','srcappid'].map(k=>[k,config[k]])
@@ -120,6 +141,6 @@ async function build(){
     if (!license) throw Error(n)
     return n+'\n'+fs.readFileSync(dir+'/'+license,'utf8')
   })
-  fs.writeFileSync(path.join(out,'notices.txt'), 'KuGouMusicApi\n'+fs.readFileSync(base+'/LICENSE','utf8')+'\n'+notices.join('\n'))
+  fs.writeFileSync(path.join(out,'notices.txt'), 'KuGouMusicApi\n'+fs.readFileSync(base+'/LICENSE','utf8')+'\n'+notices.join('\n')+'\nRE2/J 1.8\n'+fs.readFileSync('re2j-LICENSE.txt','utf8'))
 }
 build().catch(e=>{console.error(e);process.exitCode=1})

@@ -8,7 +8,9 @@ import org.json.JSONObject
 const val VINYL = "echomusic-vinyl-rotation"
 const val STATIC = "theme-static"
 const val ORDER = "playback-control-order"
-val adapters = setOf(VINYL, STATIC, ORDER)
+const val SPECTRUM = "spectrum-visualizer"
+const val COVER_COLOR = "cover-color-lyric"
+val adapters = setOf(VINYL, STATIC, ORDER, SPECTRUM, COVER_COLOR)
 
 data class ToolAction(val owner: String, val kind: String, val id: String, val label: String)
 

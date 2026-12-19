@@ -92,6 +92,7 @@ fun Sheet(nav: Navigation) {
                         .padding(bottom = 30.dp)
                 ) {
                     when (nav.sheet) {
+                        "cast" -> CastControls(p)
                         "plugins" -> {
                             Heading("插件操作")
                             p.plugins.actions
@@ -338,6 +339,7 @@ fun Sheet(nav: Navigation) {
                         }
                         "lyrics" -> {
                             Heading("歌词设置")
+                            LyricOptions(nav)
                             Option("language", "显示翻译", if (lib.translation) "开" else "关") {
                                 lib.translation = !lib.translation
                                 lib.saveSettings()
@@ -374,8 +376,9 @@ fun Sheet(nav: Navigation) {
                                 }
                             }
                         }
-                        "eq" ->
-                            p.eq?.let { effect ->
+                        "eq" -> {
+                            EnhancementControls(p)
+                            p.eq?.let { effect -> key(effect) {
                                 var enabled by remember { mutableStateOf(effect.enabled) }
                                 Heading("系统均衡器", if (enabled) "关闭" else "开启") {
                                     effect.enabled = !enabled
@@ -406,7 +409,8 @@ fun Sheet(nav: Navigation) {
                                         },
                                     )
                                 }
-                            }
+                            } }
+                        }
                     }
                 }
             }

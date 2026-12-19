@@ -27,7 +27,7 @@ fun Mine(nav: Navigation) {
     val loggedIn = shelf.owner.isNotBlank()
     var creating by remember(shelf) { mutableStateOf(false) }
     fun ShelfGroup.filterName() = if (this == ShelfGroup.ALBUM) "专辑" else label.take(2)
-    val groups = remember(shelf.lists) { shelf.lists.groupBy { it.group } }
+    val groups = remember(shelf.lists, lib.hideDefault) { lib.displayedLists.groupBy { it.group } }
     var filter by androidx.compose.runtime.saveable.rememberSaveable(shelf) { mutableStateOf("全部") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -72,7 +72,7 @@ fun Mine(nav: Navigation) {
                 Option("history", "播放历史", "${lib.history.size} 首") { nav.go("播放历史", "history") }
                 Option("folder", "本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
                 Option("cloud", "音乐云盘") { nav.go("登录酷狗", "login") }
-                Option("download", "导入歌单", "酷狗 / EchoMusic") { nav.go("导入歌单", "import") }
+                Option("download", "导入歌单", "本机 / 跨平台") { nav.go("导入歌单", "import") }
             } else {
                 if (creating) NewAccountPlaylist(nav) { creating = false }
                 Horizontal {
@@ -248,6 +248,10 @@ fun Settings(nav: Navigation) {
             nav.go("插件管理", "extensions")
         }
         Heading("外观")
+        Option("playlist", "隐藏默认歌单", if (lib.hideDefault) "开" else "关") {
+            lib.hideDefault = !lib.hideDefault
+            lib.saveSettings()
+        }
         Horizontal {
             listOf("跟随系统", "浅色", "深色").forEachIndexed { i, title ->
                 Pill(title, active = lib.theme == i) {
@@ -292,9 +296,9 @@ fun Settings(nav: Navigation) {
         Label("下次加载歌曲时生效，可用音质取决于账号权限。", 12, muted, lines = 2)
         Option("player-play", "播放速度", "${p.speed}×") { nav.sheet = "speed" }
         Option("repeat", "播放模式", modes[p.mode]) { nav.sheet = "mode" }
-        Option("wave-sine", "系统均衡器") {
+        Option("wave-sine", "播放音效", "低音 / 响度 / 均衡器") {
             p.equalizer()
-            if (p.eq != null) nav.sheet = "eq"
+            if (p.eq != null || p.enhancements.available) nav.sheet = "eq"
         }
         Option("language", "歌词设置") { nav.sheet = "lyrics" }
         Option(
@@ -309,7 +313,7 @@ fun Settings(nav: Navigation) {
             nav.sheet = "sleep"
         }
         Heading("关于")
-        Label("EchoMusic · Android 0.1.4", 15, bold = true)
+        Label("EchoMusic · Android 0.1.5", 15, bold = true)
         Label(
             "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
             13,
@@ -444,7 +448,7 @@ fun ImportList(nav: Navigation) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Label(
-            "粘贴 EchoMusic 歌单分享链接或含有 gid 的酷狗歌单链接，也可直接填写酷狗歌单的全局 ID。仅保存歌曲信息到本机。",
+            "酷狗、EchoMusic 链接或全局 ID 可导入本机。网易云、QQ 音乐、酷我、汽水、Spotify 和 Apple Music 请粘贴完整歌单链接，由酷狗匹配。",
             14,
             muted,
             lines = 5,
@@ -456,6 +460,9 @@ fun ImportList(nav: Navigation) {
             modifier = Modifier.fillMaxWidth(),
             maxLines = 3,
         )
+        val platform = platformName(input)
+        ExternalImport(nav, platform, input)
+        if (platform == null) {
         OutlinedTextField(
             title,
             { title = it.take(40) },
@@ -496,6 +503,7 @@ fun ImportList(nav: Navigation) {
             Text(if (loading) "导入中…" else "导入到本机")
         }
         Label(result, 14, muted, lines = 3)
+        }
     }
 }
 
