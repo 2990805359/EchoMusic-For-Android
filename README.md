@@ -1,159 +1,85 @@
-<div align="center">
+# EchoMusic · Android
 
-<img src="docs/icon.png" width="128" height="128" alt="EchoMusic For Android">
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.4，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
 
-# EchoMusic For Android
+## 0.1.4 更新
 
-**让 EchoMusic 在 Android 上自然运行。**
+- 「我的」在昵称下展示会员徽章，点钻石查看超级、豪华、概念、畅听会员状态和起止时间。依据桌面版 accountVip.ts、Profile.vue 和 badges.css 判定级别、图案和颜色。会员查询失败与未开通分开提示。
+- 播放条在发出播放请求时显示暂停，缓冲时外圈旋转。正常播放进度以主题色圆环显示，和下面的线条同步。封面下方显示随时间轴淡入淡出的歌词，点歌词可查看全文。屏幕较矮时缩减为单行，宽屏则左右排列。
+- 「我的 → 设置 → 插件管理」提供本地 ZIP、官方目录、安卓适配、启停、卸载和安全模式。支持部分单文件 JS 插件，详见 [插件指南](PLUGINS.md)。
+- 「我的 → 登录酷狗 → QQ 登录」使用 QQ 已关联的酷狗账号。先在另一台设备通过 QQ 登录酷狗，选择「已用 QQ 登录酷狗，显示授权码」，用该设备的酷狗客户端扫码并确认。二维码由酷狗生成，不支持直接用 QQ 扫描。本应用没有独立的 QQ 互联一键授权。
+- 本次测试使用模拟会员和示例曲目，未在真实账号上验证会员状态、QQ 关联登录或会员歌曲播放。未在实体设备上验证插件进程间通信。
 
-基于 EchoMusic 桌面版的非官方 Android 原生移植。
-使用 Kotlin 与 Jetpack Compose 构建界面，以 Media3 负责播放。
+## 0.1.3 更新
 
-[下载最新版](../../releases/latest) · [全部版本](../../releases) · [更新日志](docs/versions.md) · [功能对照](android/PARITY.md)
+- 登录或从设备恢复登录后自动读取账号歌单。首页封面和「我的」里的自建歌单、收藏歌单及收藏专辑均可直接打开。页面上方提供刷新、筛选和新建酷狗歌单，默认新建私密歌单。本机歌单单独列出。
+- 歌单按页读完再播放，支持歌单内搜索。新增队列上移、下移、定位当前曲目、确认清空、播放音量和首尾淡入淡出。自建歌单的续播记录按账号区分。
+- 修正原先把所有音频地址强制改为 HTTPS 的问题。默认仅使用 HTTPS，先尝试服务端直接提供的安全地址。若读取失败且存在符合条件的酷狗原始 HTTP 音频地址，应用会询问是否允许使用。选择「开启并重试」会在本机记住该选择。可在「我的 → 设置 → 原始音频线路」关闭或重新选择。
+- HTTP 音频和临时地址可能被网络中的其他人读取或修改。授权、账号、验证码与云盘播放仍使用 HTTPS。应用不会把服务端只提供 HTTPS 的地址改成 HTTP，也不会关闭证书校验。
+- 见 [桌面版功能对照与验收说明](PARITY.md)。本版本未在真实酷狗账号上验证歌单内容、收取验证码或歌曲播放。
 
-[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](android/app/build.gradle)
-[![Version](https://img.shields.io/badge/version-0.1.12-4C8DFF)](../../releases/tag/v0.1.12)
-[![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white)](android/build.gradle)
-[![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
-[![Status](https://img.shields.io/badge/status-%E6%B5%8B%E8%AF%95%E7%89%88-orange)](../../releases)
+## 0.1.2 更新
 
-</div>
+- 短信验证码请求使用扫码页同一 HTTPS 域名。发送请求不自动重放。域名解析、HTTPS 连接、超时与业务错误分别提示。
+- 在线播放分步处理账号授权、歌曲授权、音频地址和读取。未授权时终止。播放页保留错误信息，便于查看失败步骤和编号。反馈时只需提供这行文字，无需提供验证码、登录凭据或音频链接。
+- Media3 通过单独的 OkHttp 客户端读取音频。主地址无法打开或连接中断时，依次尝试酷狗本次授权返回的同一文件的 HTTPS 备用地址。读取中断后，按已交付的字节数继续请求。音频请求不附带登录接口的请求头。
+- 测试命令 `./gradlew :app:testDebugUnitTest -PmediaLive` 会访问 Google ExoPlayer 的公开 MP3 测试文件。备用线路测试用内存响应模拟 HTTP 503 和后续读取中断。它们都不能证明某个酷狗账号具备特定歌曲的播放权限。
 
-> [!IMPORTANT]
-> 本项目处于测试阶段。当前 APK 使用**调试签名**，不用于正式商店分发。登录、会员内容、设备兼容性和部分播放能力仍需真实账号与实体设备验证。
+## 使用
 
-## ✨ 为移动端而做
+- 支持 Android 8.0（API 26）及以上系统。测试 APK 采用调试签名，应用 ID 为 com.hoowhoami.echomusic.mobile。请勿用作正式商店分发。
+- 首页提供每日推荐、排行榜、风格推荐与歌单。发现页提供私人 FM、新歌速递与分类。搜索框可找单曲、歌手、专辑、歌单、有声和 MV。网络、地区和账号权限会影响结果。
+- 在「我的 → 登录酷狗」选择「验证码登录」或「扫码登录」。
+- 手机登录支持中国大陆 +86 手机号。点击「获取验证码」，收到短信后输入验证码并点「登录酷狗账号」。如该号码绑定多个账号，请选择要登录的账号。发送成功后需等待 60 秒才能重发。应用不读取短信，不将号码和验证码保存到本机偏好设置。切换到扫码页会清空输入。
+- 扫码登录请使用另一台设备上的酷狗客户端扫码并确认。0.1.1 修复了旧版因缺少应用安装标识导致首次查询返回 20006 的问题。临时网络错误会保留二维码并重试。二维码过期或等待超过 150 秒可重新获取。切换页面自动停止查询。如果出现安全验证要求，请在酷狗客户端完成验证。
+- 匿名测试中酷狗播放授权接口返回 35002，未取得实际音频流。登录成功也不保证特定歌曲可播放。仅使用已获授权的内容。
+- 「我的 → 本地音乐 → 从设备导入音乐」支持多选。保留系统授予的读取权限，不复制音频。源文件被移动或权限被撤回时需重新选择。支持的编码取决于 Android 和 Media3。
+- 点歌曲打开播放页，点封面切换歌词，点歌词跳到对应进度。歌词菜单可导入带时间轴的 UTF-8 LRC、YRC 或已解码 KRC，支持调节字号和单曲偏移。在线歌词可显示翻译和音译，取决于原始数据。
+- 「我的 → 导入歌单」可输入酷狗歌单全局 ID、含 gid 或 global_collection_id 的酷狗链接，或 EchoMusic 歌单分享链接。导入生成独立的本机歌单，不会订阅后续改动。
+- 歌单、专辑、歌手、榜单和本机曲库可分别记住上次播放位置。曲目在当前列表页时会出现「接着听」。公开歌单、歌手和专辑可在详情页分享 EchoMusic 链接。
+- 歌曲菜单支持下一首播放、添加到队列、本机歌单、歌曲信息、分享、评论和相关专辑等。爱心保存到本机。登录后在「添加到歌单」中选中账号自建歌单才会请求向该歌单添加歌曲。
+- 设置中可选深浅色模式、主题色、音质、播放模式、倍速、均衡器、歌词和定时停止。均衡器频段数量取决于系统音效实现。
+- 听歌识曲只在点击开始并授权后录制 8 秒，发送至酷狗匹配。录音保留在内存中，离开录音页面会取消采集。应用不请求全盘存储、通讯录或定位权限。
 
-- **原生播放体验**：Media3 ExoPlayer、音频焦点、媒体通知、锁屏与耳机控制。
-- **完整音乐浏览**：推荐、排行榜、歌单、歌手、专辑、有声内容、MV 与多维搜索。
-- **账号与歌单**：验证码或扫码登录，支持自建歌单、收藏、「我喜欢」和音乐云盘。
-- **本地音乐**：通过系统文件选择器导入，保留系统授权的读取方式。
-- **沉浸式播放页**：封面与歌词切换、逐字/逐行歌词、翻译与音译、进度和播放模式控制。
-- **音效与扩展**：均衡器、低音和响度增强，以及独立进程运行的本地插件。
-- **跨设备播放**：在可信局域网内发现兼容的 DLNA 接收设备。
-- **持续加载**：搜索、榜单、歌单、评论等在线列表支持滚动分页与失败重试。
+## 工程
 
-## 📥 下载与安装
+用 Android Studio 打开本目录。需要 JDK 17 或 21、Android SDK Platform 36 和 Build Tools 35.0.1。Gradle Wrapper 使用 8.13，Android Gradle Plugin 使用 8.13.2。普通构建直接使用已打包接口资源，无需安装 Electron、Node.js 或 Rust。
 
-前往 **[Releases](../../releases)** 获取已整理的 **0.1.4–0.1.12** 版本。最新版为 **v0.1.12**。
-
-| 安装包 | 应用 ID | 适用场景 |
-| --- | --- | --- |
-| **standard** | `com.hoowhoami.echomusic.mobile` | 标准版本，更新同一安装来源的标准版 |
-| **preview** | `com.hoowhoami.echomusic.mobile.preview` | 与标准版并存；登录、设置及本地数据相互独立 |
-
-1. 下载对应版本的 APK，允许系统安装来自当前来源的应用。
-2. 更新时选择与已安装应用相同的 **standard / preview** 版本。
-3. 若提示签名冲突，请先备份数据，不要为安装另一版本而直接卸载旧版。
-4. 每个 Release 都附有完整源码 ZIP 和 SHA-256，可用于核对文件完整性。
-
-**系统要求：** Android 8.0（API 26）及以上。
-
-## 🚀 快速使用
-
-- 在「我的 → 登录酷狗」中选择验证码登录或扫码登录。
-- 在首页、发现和搜索中浏览内容；点击歌曲进入播放页。
-- 通过歌曲菜单管理播放队列、本机歌单、评论和分享。
-- 在「我的 → 本地音乐」导入设备中的音频。
-- 在「设置」中调整外观、音质、播放行为、歌词和音效。
-
-账号权限、地区和网络状况会影响在线内容。应用不附带歌曲文件或登录凭据，请仅使用已获授权的内容。
-
-## 🧩 GitHub 加速源插件
-
-从 **0.1.7** 起提供配套插件，支持同步镜像列表、一键测速、选择加速源和恢复直连。
-
-可在应用内插件源安装，或在 Release 下载 `github-accelerator-1.2.0-android.1.zip` 后通过「导入本地插件」安装。它只处理插件市场的公开 GitHub 请求，镜像失败时重试原地址。
-
-详见 [插件指南](android/PLUGINS.md)。
-
-## 🛠️ 从源码构建
-
-### 环境
-
-- JDK 17 或 21
-- Android SDK Platform 36
-- Android Build Tools 35.0.1
-- 普通构建不需要 Electron、Node.js 或 Rust；接口资源已打包
-
-### 构建标准版
-
-```bash
+```sh
 cd android
 ./gradlew :app:assembleDebug
+./gradlew :core:test :app:testDebugUnitTest :app:lintDebug
 ```
 
-Windows 使用：
+输出为 app/build/outputs/apk/debug/app-debug.apk。Windows 请用 gradlew.bat。仓库也提供手动运行的 Android 工作流，生成可下载的测试 APK。首次构建及 Robolectric 首次运行需要下载依赖。正式发行前使用自己的签名创建 release 构建。请妥善保管正式签名，不要提交密钥。
 
-```bash
-cd android
-gradlew.bat :app:assembleDebug
-```
+- **app** 包含 Kotlin、Jetpack Compose、Media3 ExoPlayer、MediaSessionService 以及系统文件选择器。Android 会话负责音频焦点、媒体通知、锁屏和耳机控制。界面与音频播放均在原生层运行。
+- **core** 保存 Kotlin 数据模型、歌词解析、OkHttp 传输和接口适配。Android 源集与 JVM 测试模块编译相同源码。通过 Android Keystore 加密本机登录信息。设置、收藏、歌单、播放历史及续播状态保存在应用私有目录。
+- **api** 将原项目 server 子模块中用到的接口打包为随 APK 发布的固定资源。QuickJS 执行接口逻辑，platform 为 lite。Kotlin 限制 API 主机并发送 HTTPS 请求。插件引擎在独立进程执行用户本地安装的代码，详见插件指南。安全验证和权限拒绝不会被跳过。只在构建接口资源时需要 Node.js。
 
-构建并存预览版：
+如需重建接口资源，在仓库根目录确保 server 子模块已就绪，再执行以下命令。源码压缩包中包含对应的子模块文件。
 
-```bash
-cd android
-gradlew.bat :app:assembleDebug -PparallelInstall
-```
-
-输出位于 `android/app/build/outputs/apk/debug/app-debug.apk`。
-
-### 测试与检查
-
-```bash
-cd android
-gradlew.bat :core:test :app:testDebugUnitTest :app:lintDebug
-```
-
-首次构建和 Robolectric 首次运行需要下载依赖。正式发行前请配置自己的 release 签名，不要提交签名密钥。
-
-### 工程结构
-
-```text
-android/
-├── app/          Compose 界面、Media3 播放与系统服务
-├── core/         数据模型、接口适配、传输和 JVM 测试
-├── api/          接口资源构建脚本
-└── examples/     随包插件示例
-```
-
-桌面版基线源码也保留在仓库中；`server/` 已展开为普通源码目录，不再要求初始化 Git 子模块。只有重新构建接口资源时才需要 Node.js：
-
-```bash
+```sh
 cd android/api
 npm ci
 npm run build
+cd ..
+./gradlew :core:test :app:assembleDebug
 ```
 
-## 📚 文档
+可通过 `./gradlew :core:test -Plive` 运行只读联网测试，实际访问酷狗公开曲库，不发送登录请求或修改账号。普通测试使用本地数据，不发送短信。可另用 `./gradlew :core:test --tests "*QrWaitingTest" -PqrLive` 获取测试二维码并查询两次等待状态，不展示二维码或登录账号。原生界面测试由 Robolectric 运行，测试截图位于 app/build/test-snapshots，曲目为测试数据。
 
-- [完整版本记录](docs/versions.md)
-- [功能对照与验收说明](android/PARITY.md)
-- [插件使用指南](android/PLUGINS.md)
-- [原桌面版说明](docs/desktop.md)
-- [第三方声明](THIRD_PARTY_NOTICES.md)
+## 功能边界
 
-## ⚠️ 项目边界
+当前版本覆盖主要浏览、搜索、播放、收藏、歌单与歌词操作。尚未完成与桌面版的全部功能对齐。
 
-当前版本覆盖主要浏览、搜索、播放、收藏、歌单和歌词功能，尚未与桌面版完全对齐。真实账号读写、会员歌曲、短信流程、实体设备投放和部分音效仍有未完成的验证。
+| 范围 | 现状 |
+| --- | --- |
+| 登录与在线播放 | 已接入手机号验证码、扫码、账号授权、音质选择和流地址解析。已实测未扫码状态查询。短信流程只使用模拟数据，未验证实际收信、账号登录、登录后播放、会员音质及账号数据读写。 |
+| 本地播放与系统控制 | 已接入 Media3。需真机验证不同音频编码、锁屏后台、蓝牙耳机、多厂商省电策略及音效。 |
+| 账号内容 | 已接入酷狗歌单浏览、新建及添加歌曲、云盘曲目列表与播放入口。缺少完整双向同步、云盘上传和其他登录方式。 |
+| 扩展功能 | 已接入麦克风识曲、MV、评论及楼层浏览，仍需设备和网络验证。尚无系统内录识曲、评论发布、一起听、网易云等其他平台的歌单导入、播放设备投送或完整桌面插件 API。 |
+| 歌词与音效 | 支持应用内逐字、整行和双语歌词。未移植悬浮桌面歌词、动态壁纸、原桌面音频引擎、LUFS、卷积音效或独占输出。 |
+| 桌面集成 | 用移动端底栏、全屏播放、媒体会话和通知承接常用操作。桌面托盘、多窗口、任务栏、全局快捷键、桌面自动更新不适用于本构建。 |
 
-原桌面版的 Electron、Rust 音频引擎、桌面歌词、多窗口、托盘、任务栏及全局快捷键不属于 Android 原生构建。本项目与酷狗无官方隶属关系。
-
-## 🙏 致谢
-
-衷心感谢 **[hoowhoami](https://github.com/hoowhoami)** 开发并开源 **[EchoMusic 桌面版](https://github.com/hoowhoami/EchoMusic)**。本项目建立在原作者的项目设计、功能实现、接口适配和视觉资源之上；没有桌面版，就没有这次 Android 原生移植。
-
-同时感谢：
-
-- **[MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)**：接口逻辑来源。
-- EchoMusic 所使用及保留的开源依赖、字体、图标和资源作者。
-- 各测试版本的使用者与反馈者。
-
-原桌面版基线为 `b23bf3130e2af496af6dd4e477ec44ed3728d0a2`，接口基线为 `795b67b58a050c4411bc12dd746118f5031ebf4c`。原作者与本项目的发布决定无关。
-
-## 📄 许可证
-
-本项目沿用 **[GPL-3.0-only](LICENSE)**。分发修改版或二进制文件时，请同时遵守许可证、原项目版权及 [第三方声明](THIRD_PARTY_NOTICES.md)。
-
-各 Release 的 `source.zip` 是对应版本的完整源码快照，随 APK 一并提供。
+原仓库及本次移植的许可见根目录 LICENSE。接口与图标等资源的声明随 APK 放在 assets/notices.txt 中。应用不附带歌曲文件，不提供登录凭据。

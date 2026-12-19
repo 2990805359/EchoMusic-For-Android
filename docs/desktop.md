@@ -1,5 +1,7 @@
 # EchoMusic
 
+> [Android 原生移植版](android/README.md) 使用 Kotlin、Jetpack Compose 和 Media3。功能范围、构建和测试方法见单独说明。以下是原桌面版文档。
+
 <p align="center">
   <img src="build/icons/icon.png" width="128" height="128" alt="EchoMusic Logo">
 </p>

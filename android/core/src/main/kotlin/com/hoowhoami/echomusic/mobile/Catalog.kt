@@ -174,8 +174,7 @@ data class Song(
                 dur,
                 mv = field("MVHash", "mvhash", "video_hash", "mv_hash"),
                 cloud = cloud,
-                file = if (cloud) field("fileid", "file_id", "audio_id")
-                    else raw.text("fileid", "file_id").ifBlank { field("fileid", "file_id") },
+                file = field("fileid", "file_id", "audio_id"),
                 singerId =
                     persons.firstOrNull()?.text("id", "author_id", "singerid").orEmpty().ifEmpty {
                         field("author_id", "singerid", "SingerId")
@@ -257,7 +256,8 @@ fun Entry.resumeKey(owner: String = ""): String? =
         "playlistLocal",
         "mine",
         "rank",
-        "local" ->
+        "local",
+        "likes" ->
             if (kind == "mine" && owner.isNotBlank()) "resume:mine:$owner:$id"
             else "resume:$kind:$id"
         else -> null
@@ -350,22 +350,16 @@ fun JSONObject.entry(kind: String): Entry? {
     )
 }
 
-suspend fun KuGou.lyricChoices(song: Song): List<JSONObject> {
+suspend fun KuGou.lyric(song: Song): String {
     val res =
         call(
             "search_lyric",
             obj("hash" to song.hash, "duration" to song.ms, "album_audio_id" to song.mix),
         )
-    return listOf(res, res.child("data"))
+    val c =
+        listOf(res, res.child("data"))
             .flatMap { (it.optJSONArray("candidates") ?: it.optJSONArray("info")).objects() }
-            .filter { it.text("id").isNotBlank() }
-            .distinctBy { it.text("id") }
-}
-
-suspend fun KuGou.lyric(song: Song): String =
-    lyricChoices(song).firstOrNull()?.let { fetchLyric(it) }.orEmpty()
-
-suspend fun KuGou.fetchLyric(c: JSONObject): String {
+            .firstOrNull() ?: return ""
     val lrc =
         call(
             "lyric",
@@ -491,22 +485,20 @@ object Lyrics {
 }
 
 // A search shard can return songs while its album index is unavailable.
-suspend fun KuGou.albums(query: String, page: Int, size: Int = 50): JSONObject {
-    val params = obj("keywords" to query, "page" to page, "pagesize" to size)
+suspend fun KuGou.albums(query: String, page: Int): JSONObject {
+    val params = obj("keywords" to query, "page" to page, "pagesize" to 50)
     try {
         val result = call("search", params.put("type", "album").put("category", "1"))
         if (result.rows().any { it.entry("album") != null }) return result
     } catch (_: MusicError) {
         /* Derive album cards from public song metadata below. */
     }
-    val source = call("search", params.put("type", "song"))
     val matches =
-        source.tracks()
+        call("search", params.put("type", "song"))
+            .tracks()
             .filter { it.album.isNotBlank() && it.albumId.isNotBlank() && it.albumId != "0" }
             .distinctBy { it.albumId }
     return obj(
-        // Derived album cards can collapse many songs. Advance by the source page length.
-        "sourceRowCount" to source.rows().size,
         "data" to
             JSONArray(
                 matches.map {

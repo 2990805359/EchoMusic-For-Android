@@ -210,7 +210,6 @@ class Navigation(val p: PlaybackService) {
     val library
         get() = p.library
 
-    var pluginDetail by mutableStateOf<org.json.JSONObject?>(null)
     var tab by mutableIntStateOf(0)
     val stack = mutableStateListOf<Entry>()
     val page
@@ -230,10 +229,7 @@ class Navigation(val p: PlaybackService) {
     var pickMusic: () -> Unit = {}
     var pickLyric: () -> Unit = {}
 
-    private val playerReturns = mutableSetOf<Int>()
-
     fun open(e: Entry) {
-        if (full && e.kind == "comments") playerReturns.add(stack.size)
         full = false
         sheet = ""
         stack.add(e)
@@ -245,46 +241,21 @@ class Navigation(val p: PlaybackService) {
         when {
             sheet.isNotEmpty() -> sheet = ""
             full -> full = false
-            page?.kind == "extensions" && pluginDetail != null -> pluginDetail = null
-            stack.isNotEmpty() -> {
-                stack.removeAt(stack.lastIndex)
-                if (playerReturns.remove(stack.size) && p.current != null) full = true
-            }
+            stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
             else -> tab = 0
         }
-    }
-
-    fun editSearch(text: String) {
-        searchText = text
-        searchFor = ""
-        if (text.isBlank()) searchType = "song"
     }
 
     fun search(term: String) {
         searchText = term.trim()
         searchFor = searchText
         if (searchFor.isNotEmpty()) library.search(searchFor)
-        else searchType = "song"
+        retry++
     }
 
     fun more(s: Song) {
         actionSong = s
         sheet = "song"
-    }
-
-    fun playTrack(songs: List<Song>, i: Int) {
-        if (!library.insertSingle) return play(songs, i)
-        val song = songs[i]
-        when {
-            p.queue.isEmpty() -> p.play(listOf(song))
-            p.current?.id == song.id -> p.select(p.index)
-            else -> {
-                if (p.queue.getOrNull(p.index + 1)?.id != song.id) p.enqueue(song, true, announce = false)
-                p.select(p.index + 1)
-            }
-        }
-        full = true
-        lyrics = false
     }
 
     fun play(songs: List<Song>, i: Int = 0, ms: Long = 0) {
@@ -299,41 +270,11 @@ class Navigation(val p: PlaybackService) {
 @Composable
 fun EchoMusic(p: PlaybackService) {
     val nav = remember(p) { Navigation(p) }
-    val pages = key(p.library.shelf) {
-        val scope = rememberCoroutineScope()
-        remember { PageCache(scope, p.library.api, p.library.prefs) }
-    }
-    CompositionLocalProvider(LocalPages provides pages) { EchoContent(nav) }
-}
-
-@Composable
-private fun EchoContent(nav: Navigation) {
-    val p = nav.p
-    val pages = LocalPages.current
     val lib = p.library
-    val scope = rememberCoroutineScope()
     val shelf = lib.shelf
-    if (shelf.owner.isNotEmpty()) {
-        androidx.lifecycle.compose.LifecycleResumeEffect(shelf) {
-            val task = scope.launch {
-                while (isActive) {
-                    shelf.refreshVip(lib.api)
-                    repeat(30) {
-                        val now = System.currentTimeMillis()
-                        val next = shelf.terms.mapNotNull { it.expires }.filter { it > now }.minOrNull()
-                        delay(if (next == null) 10000L else minOf(10000L, next - now))
-                        shelf.now = System.currentTimeMillis()
-                    }
-                }
-            }
-            onPauseOrDispose { task.cancel() }
-        }
-    }
-    LaunchedEffect(shelf, shelf.revision) {
-        shelf.load(lib.api)
-        if (shelf.error.isEmpty()) pages.syncLikes(shelf.lists.likedEntry())
-    }
+    LaunchedEffect(shelf, shelf.revision) { shelf.load(lib.api) }
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty())
@@ -377,7 +318,6 @@ private fun EchoContent(nav: Navigation) {
                                         data.length < 512 * 1024 && Lyrics.parse(data).isNotEmpty()
                                     )
                                     lib.lyricsFile(s).writeText(data)
-                                    lib.prefs.edit().remove("lyricsMode:" + s.id).apply()
                                 }
                                 nav.lyricRevision++
                                 "已导入歌词"
@@ -459,7 +399,7 @@ private fun EchoContent(nav: Navigation) {
                                 ) {
                                     Action("arrow-left", "返回") { nav.back() }
                                     Label(
-                                        if (page.kind == "extensions" && nav.pluginDetail != null) "插件详情" else page.title,
+                                        page.title,
                                         19,
                                         bold = true,
                                         modifier = Modifier.weight(1f),
@@ -484,17 +424,14 @@ private fun EchoContent(nav: Navigation) {
                                                 "settings",
                                                 "extensions",
                                                 "login",
-                                                "recognize",
-                                                "import",
                                                 "about",
                                                 "local",
+                                                "likes",
                                                 "history",
                                                 "licenses",
                                             )
                                     )
-                                        Action("refresh", "刷新") {
-                                            nav.retry++
-                                        }
+                                        Action("refresh", "刷新") { nav.retry++ }
                                 }
                             }
                             if (page == null)
@@ -530,13 +467,12 @@ private fun EchoContent(nav: Navigation) {
             }
             androidx.compose.animation.AnimatedVisibility(
                 nav.full && p.current != null,
-                enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(290)) { it },
-                exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(230)) { it },
+                enter = androidx.compose.animation.slideInVertically { it },
+                exit = androidx.compose.animation.slideOutVertically { it },
             ) {
                 PlayerScreen(nav)
             }
-            if (p.plugins.mirrors.open) MirrorPanel(p.plugins.mirrors)
-            else if (nav.sheet.isNotEmpty()) Sheet(nav)
+            if (nav.sheet.isNotEmpty()) Sheet(nav)
             if (nav.dialog.isNotEmpty()) LibraryDialog(nav)
             else if (p.offerCompatibility) {
                 fun decline() {

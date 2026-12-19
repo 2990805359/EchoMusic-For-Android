@@ -3,7 +3,6 @@ package com.hoowhoami.echomusic.mobile
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -11,9 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.*
@@ -76,7 +73,6 @@ fun StartButton(p: PlaybackService, full: Boolean) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MiniPlayer(nav: Navigation) {
     val p = nav.p
@@ -90,19 +86,16 @@ fun MiniPlayer(nav: Navigation) {
                 spotColor = Color.Black.copy(.15f),
             )
             .background(MaterialTheme.colorScheme.surface)
+            .clickable { nav.full = true }
     ) {
-        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-            Progress(p, compact = true)
-        }
         Row(
-            Modifier.fillMaxWidth().clickable { nav.full = true }
-                .padding(start = 10.dp, end = 4.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 9.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Cover(s.cover, 46, 10)
             Column(Modifier.padding(horizontal = 9.dp).weight(1f)) {
                 Label(s.title, 15, bold = true)
-                Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 12, muted)
+                Label(s.artist, 12, muted)
             }
             if (p.plugins.actions.any { it.kind == "player" })
                 Action("puzzle", "插件操作", size = 20, touch = 38) { nav.sheet = "plugins" }
@@ -110,6 +103,14 @@ fun MiniPlayer(nav: Navigation) {
             Action("player-skip-forward", "下一首", size = 21, touch = 42) { p.step(true) }
             Action("playlist", "播放队列", touch = 42) { nav.sheet = "queue" }
         }
+        LinearProgressIndicator(
+            progress = { p.fraction },
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            color = tint,
+            trackColor = tile,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
+        )
     }
 }
 
@@ -118,34 +119,27 @@ fun PlayerScreen(nav: Navigation) {
     val p = nav.p
     val s = p.current ?: return
     val lib = nav.library
-    val pages = LocalPages.current
-    val liked = pages.liked(s)
-    val coverColor = if (p.plugins.active(COVER_COLOR)) artworkColor(s.cover) else null
-    val lyrics = remember(pages, s.id, nav.lyricRevision) { pages.lyrics(s, nav.lyricRevision, lib) }
-    var previous by remember(pages, s.id) { mutableStateOf<List<Line>?>(null) }
-    val loading = lyrics.loading
-    val failed = lyrics.error.isNotEmpty()
-    val rows = lyrics.data ?: previous ?: if (failed) emptyList() else null
-    LaunchedEffect(lyrics) { lyrics.ensureLoaded() }
-    LaunchedEffect(lyrics.data, failed) {
-        lyrics.data?.let { previous = it }
-        if (failed && !previous.isNullOrEmpty()) p.message = "刷新失败，已保留原歌词"
+    val liked = lib.liked(s)
+    var rows by remember(s.id, nav.lyricRevision) { mutableStateOf<List<Line>?>(null) }
+    var failed by remember(s.id, nav.lyricRevision) { mutableStateOf(false) }
+    LaunchedEffect(s.id, nav.lyricRevision) {
+        try {
+            rows = lib.loadLyrics(s)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            failed = true
+            rows = emptyList()
+        }
     }
     Box(
-        Modifier.fillMaxSize().clipToBounds()
-            .background(Brush.verticalGradient(listOf(coverColor ?: Color(0xff405b75), if (coverColor != null) Color(0xff10141d) else Color(0xff1e344b))))
+        Modifier.fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xff405b75), Color(0xff1e344b))))
     ) {
         if (s.cover.isNotBlank() && android.os.Build.VERSION.SDK_INT >= 31) {
-            // Upscale a thumbnail with bilinear filtering instead of blurring a full-screen layer.
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val backdrop = remember(context, s.cover) {
-                coil.request.ImageRequest.Builder(context).data(s.cover)
-                    .size(12, 24).precision(coil.size.Precision.EXACT).build()
-            }
             AsyncImage(
-                backdrop,
+                s.cover,
                 null,
-                Modifier.fillMaxSize().alpha(.33f),
+                Modifier.fillMaxSize().scale(1.35f).blur(72.dp).alpha(.33f),
                 contentScale = ContentScale.Crop,
             )
             Box(Modifier.fillMaxSize().background(Color(0xff0b1e2e).copy(.34f)))
@@ -177,27 +171,12 @@ fun PlayerScreen(nav: Navigation) {
                 contentAlignment = Alignment.Center,
             ) {
                 val wide = maxWidth > 540.dp
-                val swipe = if (wide) Modifier else Modifier.pointerInput(nav) {
-                    val threshold = 42.dp.toPx()
-                    var distance = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { distance = 0f },
-                        onHorizontalDrag = { _, delta -> distance += delta },
-                        onDragEnd = {
-                            if (distance > threshold) nav.lyrics = false
-                            else if (distance < -threshold) nav.lyrics = true
-                        },
-                    )
-                }
-                Row(Modifier.fillMaxSize().then(swipe), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
                     if (!nav.lyrics || wide) {
                         val h = this@BoxWithConstraints.maxHeight.value
                         val captions = !wide && !rows.isNullOrEmpty() && h > 103
-                        val line = with(LocalDensity.current) { (lib.coverLyricSize * 1.4f).sp.toDp() }
-                        val compact = h < maxOf(240f, line.value * 3 + 144f)
-                        val captionHeight = if (compact) maxOf(38.dp, line + 10.dp)
-                            else maxOf(92.dp, line * 3 + 24.dp)
-                        val reserve = if (captions || (!wide && rows == null && h > 103)) captionHeight.value + 8 else 8f
+                        val compact = h < 240
+                        val reserve = if (captions) (if (compact) 44 else 100) else 8
                         val size =
                             minOf(
                                     (h - reserve) * .94f,
@@ -212,28 +191,22 @@ fun PlayerScreen(nav: Navigation) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             AlbumArtwork(nav, s, size)
-                            if (captions) CoverLyrics(nav, s, rows.orEmpty(), compact, captionHeight)
+                            if (captions) CoverLyrics(nav, s, rows.orEmpty(), compact)
                         }
                     }
                     if (nav.lyrics || wide)
-                        Refreshable(
-                            loading && rows != null,
-                            { nav.lyricRevision++ },
-                            Modifier.weight(if (wide) 1.3f else 1f),
-                            enabled = !loading && s.hash.isNotEmpty(),
-                        ) {
+                        Box(Modifier.weight(if (wide) 1.3f else 1f)) {
                             LyricView(nav, s, rows, failed)
                         }
                 }
             }
-            if (p.plugins.active(SPECTRUM)) Spectrum(p)
             Row(
                 Modifier.padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).clickable { nav.more(s) }) {
                     Label(s.title, 21, Color.White, true)
-                    Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 14, mist)
+                    Label(s.artist, 14, mist)
                 }
                 if (s.mix.isNotEmpty())
                     Action("message-circle", "评论", Color.White, 23) {
@@ -245,7 +218,7 @@ fun PlayerScreen(nav: Navigation) {
                     if (liked) red else Color.White,
                     26,
                 ) {
-                    pages.toggleLike(nav, s)
+                    lib.favorite(s)
                 }
             }
             if (p.failedSong == s.id) {
@@ -295,9 +268,8 @@ fun PlayerScreen(nav: Navigation) {
                 )
                 Action("wave-sine", "均衡器", mist) {
                     p.equalizer()
-                    if (p.eq != null || p.enhancements.available) nav.sheet = "eq"
+                    if (p.eq != null) nav.sheet = "eq"
                 }
-                Action("device-tv", "DLNA 投放", mist) { nav.sheet = "cast" }
                 Action("language", "歌词设置", mist) { nav.sheet = "lyrics" }
                 if (p.timer > 0 || p.endAfterSong)
                     Label(
@@ -314,8 +286,7 @@ fun PlayerScreen(nav: Navigation) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Progress(p: PlaybackService, compact: Boolean = false) {
-    val color = if (compact) tint else Color.White
+fun Progress(p: PlaybackService) {
     var dragging by remember(p.current?.id) { mutableStateOf<Float?>(null) }
     val duration = p.duration.coerceAtLeast(1)
     val value = dragging ?: (p.position.toFloat() / duration).coerceIn(0f, 1f)
@@ -323,42 +294,24 @@ fun Progress(p: PlaybackService, compact: Boolean = false) {
         Slider(
             value,
             { dragging = it },
-            enabled = p.duration > 0,
             onValueChangeFinished = {
                 dragging?.let { p.seek((it * duration).toLong()) }
                 dragging = null
             },
-            thumb = {
-                if (compact) Spacer(Modifier.size(10.dp))
-                else Box(Modifier.size(14.dp).background(Color.White, CircleShape))
-            },
+            thumb = { Box(Modifier.size(14.dp).background(Color.White, CircleShape)) },
             track = {
-                if (compact) {
-                    val background = tile
-                    // Keep the knob and fill endpoint on the same pixel at every density.
-                    Canvas(Modifier.fillMaxWidth().height(10.dp)) {
-                        val rtl = layoutDirection == LayoutDirection.Rtl
-                        val start = Offset(if (rtl) size.width else 0f, center.y)
-                        val end = Offset(size.width - start.x, center.y)
-                        val knob = start + (end - start) * value
-                        val width = 4.dp.toPx()
-                        drawLine(background, start, end, width, StrokeCap.Round)
-                        drawLine(color, start, knob, width, StrokeCap.Round)
-                        drawCircle(color, 5.dp.toPx(), knob)
-                    }
-                } else Box(
+                Box(
                     Modifier.fillMaxWidth()
                         .height(4.dp)
                         .clip(CircleShape)
                         .background(Color.White.copy(.28f))
                 ) {
-                    Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(color))
+                    Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(Color.White))
                 }
             },
-            modifier = if (compact) Modifier.fillMaxWidth().padding(horizontal = 9.dp).height(28.dp)
-                else Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth(),
         )
-        if (!compact) Row(
+        Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -375,7 +328,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
     val lines = rows
     if (lines.isNullOrEmpty()) {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -529,7 +482,7 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int) {
 }
 
 @Composable
-private fun CoverLyrics(nav: Navigation, s: Song, lines: List<Line>, compact: Boolean, height: Dp) {
+private fun CoverLyrics(nav: Navigation, s: Song, lines: List<Line>, compact: Boolean) {
     val offset = remember(s.id, nav.lyricRevision) { nav.library.prefs.getInt("offset:${s.id}", 0) }
     val active by
         remember(lines, offset) {
@@ -539,7 +492,7 @@ private fun CoverLyrics(nav: Navigation, s: Song, lines: List<Line>, compact: Bo
                     .let { if (it < 0) -it - 2 else it }
             }
         }
-    val size = nav.library.coverLyricSize
+    val height = if (compact) 38.dp else 92.dp
     Box(
         Modifier.fillMaxWidth()
             .height(height)
@@ -584,8 +537,7 @@ private fun CoverLyrics(nav: Navigation, s: Song, lines: List<Line>, compact: Bo
                         Text(
                             lines.getOrNull(center + i)?.text.orEmpty(),
                             color = if (focused) Color.White else Color.White.copy(.63f),
-                            fontSize = if (focused) size.sp else (size * .8125f).sp,
-                            lineHeight = (size * 1.4f).sp,
+                            fontSize = if (focused) 16.sp else 13.sp,
                             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
                             textAlign = TextAlign.Center,
                             maxLines = 1,

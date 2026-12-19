@@ -11,51 +11,6 @@ class AccountListsTest {
             override suspend fun call(module: String, args: JSONObject) = block(module, args)
         }
 
-    @Test fun cloudHeartUsesOwnedFlagAndPlaylistFile() {
-        val defaults = obj("name" to "默认收藏", "type" to 0, "is_def" to 1, "listid" to 1).accountList("17")!!
-        val liked = obj("name" to "红心", "is_def" to 2, "listid" to 2).accountList("17")!!
-        val foreign = obj("name" to "我喜欢", "list_create_userid" to 90, "listid" to 3).accountList("17")!!
-        assertNull(listOf(defaults, foreign).likedEntry())
-        val entry = listOf(defaults, foreign, liked).likedEntry()!!
-        assertEquals("2", entry.id)
-        val log = mutableListOf<Pair<String, JSONObject>>()
-        val api = fixture { name, args -> log.add(name to args); obj("status" to 1) }
-        val song = Song("a,b", "c|d", hash = "abc", mix = "78", albumId = "56")
-        val row = Song.parse(obj("fileid" to 55, "song_info" to obj("hash" to "ABC", "songname" to "a,b")))!!
-        assertTrue(row.matchesLiked(song))
-        runBlocking {
-            api.changeTrack(entry, song)
-            api.changeTrack(entry, row, remove = true)
-        }
-        assertEquals(listOf("playlist_tracks_add", "playlist_tracks_del"), log.map { it.first })
-        assertEquals("c｜d - a，b|abc|56|78", log.first().second.getString("data"))
-        assertEquals("55", log.last().second.getString("fileids"))
-    }
-
-    @Test fun guardAccountOperations() {
-        val log = mutableListOf<Pair<String, JSONObject>>()
-        val api = fixture { name, args -> log.add(name to args); obj("status" to 1) }
-        val list = obj("name" to "收藏", "listid" to 94, "list_create_gid" to "collection_3_11_22_1")
-            .accountList("33")!!
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { api.manageList(list.copy(pinned = true), null) }
-        }
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { api.manageList(list, "改名") }
-        }
-        assertTrue(log.isEmpty())
-        runBlocking {
-            api.manageList(list, null)
-            api.savePublicList(list.entry, "33")
-            api.manageList(list.copy(group = ShelfGroup.OWN, intro = "简介"), " 新名字 ")
-        }
-        assertEquals(listOf("playlist_del", "playlist_add", "playlist_update"), log.map { it.first })
-        assertEquals(94L, log[0].second.getLong("listid"))
-        assertEquals(22L, log[1].second.getLong("list_create_listid"))
-        assertEquals("新名字", log[2].second.getString("name"))
-        assertEquals("简介", log[2].second.getString("intro"))
-    }
-
     @Test
     fun allPagesWithDifferentIdentifiers() = runBlocking {
         val requests = mutableListOf<Int>()

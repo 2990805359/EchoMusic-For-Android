@@ -8,21 +8,12 @@ import org.json.JSONObject
 const val VINYL = "echomusic-vinyl-rotation"
 const val STATIC = "theme-static"
 const val ORDER = "playback-control-order"
-const val SPECTRUM = "spectrum-visualizer"
-const val COVER_COLOR = "cover-color-lyric"
-val adapters = setOf(VINYL, STATIC, ORDER, SPECTRUM, COVER_COLOR)
+val adapters = setOf(VINYL, STATIC, ORDER)
 
 data class ToolAction(val owner: String, val kind: String, val id: String, val label: String)
 
 class ExtensionHost(private val p: PlaybackService) : ServiceConnection {
     private val prefs = p.getSharedPreferences("extensions", Context.MODE_PRIVATE)
-    val acceleratorPackage by lazy {
-        p.assets.open("github-accelerator.zip").use { Extension.readZip(it) }
-    }
-    val mirrors = MirrorSettings(prefs)
-    val mirror: Mirror?
-        get() = if (active(ACCELERATOR) && ACCELERATOR in running) mirrors.current else null
-
     var safe by mutableStateOf(prefs.getBoolean("safe", false))
         private set
 
@@ -89,7 +80,6 @@ class ExtensionHost(private val p: PlaybackService) : ServiceConnection {
     }
 
     fun install(id: String, pkg: Extension? = null) {
-        if (id == ACCELERATOR) require(pkg?.code == acceleratorPackage.code)
         require(id !in installed && installed.size < 20)
         require(id in adapters && pkg == null || id !in adapters && pkg?.id == id)
         installed = installed + id
@@ -102,7 +92,6 @@ class ExtensionHost(private val p: PlaybackService) : ServiceConnection {
     }
 
     fun uninstall(id: String) {
-        if (id == ACCELERATOR) mirrors.reset()
         switch(id, false)
         installed = installed - id
         problems = problems - id
@@ -139,7 +128,6 @@ class ExtensionHost(private val p: PlaybackService) : ServiceConnection {
 
     fun switch(id: String, value: Boolean) {
         if (value && (id !in installed || safe)) return
-        if (id == ACCELERATOR && !value) mirrors.open = false
         if (!value && id in running) send(id, "deactivate")
         enabled = if (value) enabled + id else enabled - id
         prefs.edit().putStringSet("enabled", enabled).apply()
@@ -155,7 +143,6 @@ class ExtensionHost(private val p: PlaybackService) : ServiceConnection {
 
     fun stop() {
         if (connected) runCatching { p.unbindService(this) }
-        mirrors.open = false
         connected = false
         channel = null
         generation.keys.toList().forEach { generation[it] = generation.getValue(it) + 1 }
@@ -258,13 +245,6 @@ class ExtensionHost(private val p: PlaybackService) : ServiceConnection {
         if (event != "action") return
         out.optJSONArray("result").objects().take(1).forEach { op ->
             when (op.text("type")) {
-                "githubMirrors" -> if (id == ACCELERATOR && read(id)?.code == acceleratorPackage.code) {
-                    mirrors.show(mirrorList(op.optJSONArray("value")))
-                }
-                "githubDirect" -> if (id == ACCELERATOR) {
-                    mirrors.choose(null)
-                    p.message = "已恢复 GitHub 直连"
-                }
                 "message" -> p.message = "${read(id)?.name} · " + op.text("value").take(128)
                 "seek" -> if (p.duration > 0) p.seek(op.optLong("value").coerceIn(0, p.duration))
                 "toggle" -> p.toggle()

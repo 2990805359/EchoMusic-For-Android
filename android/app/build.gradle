@@ -10,27 +10,16 @@ android {
     buildToolsVersion '35.0.1'
     defaultConfig {
         applicationId 'com.hoowhoami.echomusic.mobile'
-        // A separate install allows testing without replacing a differently signed build.
-        if (project.hasProperty('parallelInstall')) {
-            applicationIdSuffix '.preview'
-            resValue 'string', 'preview_name', 'EchoMusic 预览'
-            manifestPlaceholders = [launcherLabel: '@string/preview_name']
-        } else {
-            manifestPlaceholders = [launcherLabel: '@string/app_name']
-        }
         minSdk 26
         targetSdk 36
-        versionCode 13
-        versionName "0.1.12"
+        versionCode 5
+        versionName "0.1.4"
     }
     sourceSets.main.java.srcDir '../core/src/main/kotlin'
     buildFeatures { compose true }
     testOptions {
         unitTests.includeAndroidResources = true
-        unitTests.all {
-            systemProperty 'mediaLive', project.hasProperty('mediaLive')
-            systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
-        }
+        unitTests.all { systemProperty 'mediaLive', project.hasProperty('mediaLive') }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -57,7 +46,6 @@ dependencies {
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     implementation 'io.github.dokar3:quickjs-kt:1.0.4'
-    implementation 'com.google.re2j:re2j:1.8'
     implementation 'com.google.zxing:core:3.5.3'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.16'

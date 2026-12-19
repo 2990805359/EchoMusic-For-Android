@@ -16,7 +16,6 @@ import kotlinx.coroutines.*
 @Composable
 fun Sheet(nav: Navigation) {
     val p = nav.p
-    val pages = LocalPages.current
     val lib = nav.library
     val ctx = LocalContext.current
     val s = nav.actionSong ?: p.current
@@ -85,9 +84,14 @@ fun Sheet(nav: Navigation) {
             }
         } else
             key(nav.sheet) {
-                SheetBody(nav, s) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .heightIn(max = 580.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 22.dp)
+                        .padding(bottom = 30.dp)
+                ) {
                     when (nav.sheet) {
-                        "cast" -> CastControls(p)
                         "plugins" -> {
                             Heading("插件操作")
                             p.plugins.actions
@@ -108,14 +112,14 @@ fun Sheet(nav: Navigation) {
                                         Label(s.title, 18, bold = true)
                                         Label(s.artist, 14, muted)
                                     }
-                                    val liked = pages.liked(s)
+                                    val liked = lib.liked(s)
                                     Action(
                                         if (liked) "heart-filled" else "heart",
                                         if (liked) "取消喜欢" else "喜欢",
                                         tint,
                                         26,
                                     ) {
-                                        pages.toggleLike(nav, s)
+                                        lib.favorite(s)
                                     }
                                 }
                                 Spacer(Modifier.height(14.dp))
@@ -179,7 +183,7 @@ fun Sheet(nav: Navigation) {
                                         val name = nav.page!!.id
                                         lib.changePlaylist(
                                             name,
-                                            lib.localPlaylist(name).filterNot { it.id == s.id },
+                                            lib.load("list:$name").filterNot { it.id == s.id },
                                         )
                                         close()
                                     }
@@ -224,8 +228,22 @@ fun Sheet(nav: Navigation) {
                                                 scope.launch {
                                                     saving = true
                                                     try {
-                                                        lib.api.changeTrack(entry, s)
-                                                        pages.playlistChanged(entry)
+                                                        val name =
+                                                            "${s.artist} - ${s.title}"
+                                                                .replace(',', '，')
+                                                                .replace('|', '｜')
+                                                        val record =
+                                                            "$name|${s.hash}|${s.albumId}|${s.mix}"
+                                                        val response =
+                                                            lib.api.call(
+                                                                "playlist_tracks_add",
+                                                                obj(
+                                                                    "data" to record,
+                                                                    "listid" to entry.id,
+                                                                ),
+                                                            )
+                                                        if (response.optInt("status") != 1)
+                                                            throw MusicError("未确认添加成功，请先刷新歌单")
                                                         shelf.refresh()
                                                         p.message = "已添加到 ${entry.title}"
                                                         close()
@@ -320,7 +338,6 @@ fun Sheet(nav: Navigation) {
                         }
                         "lyrics" -> {
                             Heading("歌词设置")
-                            LyricOptions(nav)
                             Option("language", "显示翻译", if (lib.translation) "开" else "关") {
                                 lib.translation = !lib.translation
                                 lib.saveSettings()
@@ -334,13 +351,6 @@ fun Sheet(nav: Navigation) {
                                 lib.lyricSize.toFloat(),
                                 { lib.lyricSize = it.roundToInt() },
                                 valueRange = 16f..34f,
-                                onValueChangeFinished = lib::saveSettings,
-                            )
-                            Label("封面页歌词大小调整  ${lib.coverLyricSize}", 15)
-                            Slider(
-                                lib.coverLyricSize.toFloat(),
-                                { lib.coverLyricSize = it.roundToInt() },
-                                valueRange = 12f..28f,
                                 onValueChangeFinished = lib::saveSettings,
                             )
                             p.current?.let { track ->
@@ -364,9 +374,8 @@ fun Sheet(nav: Navigation) {
                                 }
                             }
                         }
-                        "eq" -> {
-                            EnhancementControls(p)
-                            p.eq?.let { effect -> key(effect) {
+                        "eq" ->
+                            p.eq?.let { effect ->
                                 var enabled by remember { mutableStateOf(effect.enabled) }
                                 Heading("系统均衡器", if (enabled) "关闭" else "开启") {
                                     effect.enabled = !enabled
@@ -397,28 +406,10 @@ fun Sheet(nav: Navigation) {
                                         },
                                     )
                                 }
-                            } }
-                        }
+                            }
                     }
                 }
             }
-    }
-}
-
-@Composable
-private fun SheetBody(nav: Navigation, song: Song?, content: @Composable ColumnScope.() -> Unit) {
-    val shelf = nav.library.shelf
-    val addOnline = nav.sheet == "add" && nav.library.signedIn && song != null &&
-        song.hash.isNotEmpty() && !song.cloud && song.local.isEmpty()
-    Refreshable(addOnline && shelf.loading, shelf::refresh, enabled = addOnline && !shelf.loading) {
-        Column(
-            Modifier.fillMaxWidth()
-                .heightIn(max = 580.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp)
-                .padding(bottom = 30.dp),
-            content = content,
-        )
     }
 }
 

@@ -76,7 +76,7 @@ class Library(
                 installation,
                 { account ?: JSONObject() },
             )
-    var shelf by mutableStateOf(AccountShelf(account?.text("userid").orEmpty(), prefs))
+    var shelf by mutableStateOf(AccountShelf(account?.text("userid").orEmpty()))
         internal set
 
     var username by mutableStateOf(account?.text("nickname").orEmpty())
@@ -98,7 +98,7 @@ class Library(
         val sealed = withContext(Dispatchers.IO) { Account.seal(user.toString()) }
         prefs.edit().putString("account", sealed).apply()
         account = user
-        shelf = AccountShelf(user.text("userid"), prefs)
+        shelf = AccountShelf(user.text("userid"))
         username = name
         avatar = user.text("pic")
     }
@@ -113,14 +113,11 @@ class Library(
 
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))
     var accent by mutableIntStateOf(prefs.getInt("accent", 0))
-    var hideDefault by mutableStateOf(prefs.getBoolean("hideDefault", false))
-    val displayedLists get() = if (hideDefault) shelf.lists.filterNot { it.pinned } else shelf.lists
     var quality by mutableStateOf(prefs.getString("quality", "128") ?: "128")
     var translation by mutableStateOf(prefs.getBoolean("translation", true))
     var roma by mutableStateOf(prefs.getBoolean("roma", false))
     var lyricSize by mutableIntStateOf(prefs.getInt("lyricSize", 25))
-    var coverLyricSize by mutableIntStateOf(prefs.getInt("coverLyricSize", 16).coerceIn(12, 28))
-    var insertSingle by mutableStateOf(prefs.getBoolean("insertSingle", false))
+    var favorites by mutableStateOf(load("likes"))
     var history by mutableStateOf(load("history"))
     var local by mutableStateOf(load("local"))
     var searches by mutableStateOf(strings("searches"))
@@ -136,23 +133,25 @@ class Library(
         prefs
             .edit()
             .putInt("theme", theme)
-            .putBoolean("insertSingle", insertSingle)
-            .putBoolean("hideDefault", hideDefault)
             .putInt("accent", accent)
             .putString("quality", quality)
             .putBoolean("translation", translation)
             .putBoolean("roma", roma)
             .putInt("lyricSize", lyricSize)
-            .putInt("coverLyricSize", coverLyricSize)
             .apply()
     }
 
     fun load(key: String) = decodeSongs(prefs.getString(key, "[]"))
 
-    private val localLists = mutableMapOf<String, List<Song>>()
-    fun localPlaylist(name: String) = localLists.getOrPut(name) { load("list:$name") }
-
     fun save(key: String, list: List<Song>) = prefs.edit().putString(key, list.encode()).apply()
+
+    fun liked(song: Song) = favorites.any { it.id == song.id }
+
+    fun favorite(song: Song) {
+        favorites =
+            if (liked(song)) favorites.filterNot { it.id == song.id } else listOf(song) + favorites
+        save("likes", favorites)
+    }
 
     fun record(song: Song) {
         history = (listOf(song) + history.filterNot { it.id == song.id }).take(300)
@@ -166,7 +165,6 @@ class Library(
     }
 
     fun changePlaylist(name: String, songs: List<Song>?) {
-        if (songs == null) localLists.remove(name) else localLists[name] = songs
         playlists = if (songs == null) playlists - name else (playlists + name).distinct()
         prefs
             .edit()
@@ -177,7 +175,7 @@ class Library(
     }
 
     fun add(name: String, s: Song) =
-        changePlaylist(name, (localPlaylist(name) + s).distinctBy { it.id })
+        changePlaylist(name, (load("list:$name") + s).distinctBy { it.id })
 
     suspend fun import(uris: List<Uri>): List<Song> {
         val songs =
@@ -246,66 +244,21 @@ class Library(
     fun lyricsFile(s: Song) =
         File(context.filesDir, "lyrics-" + UUID.nameUUIDFromBytes(s.id.toByteArray()))
 
-    fun chosenLyrics(s: Song) = File(context.filesDir, lyricsFile(s).name + ".chosen")
-
     suspend fun loadLyrics(s: Song) =
         withContext(lyricDispatcher) {
             val f = lyricsFile(s)
             val source =
                 when {
-                    prefs.getString("lyricsMode:" + s.id, "") == "selected" && chosenLyrics(s).exists() -> chosenLyrics(s).readText()
-                    prefs.getString("lyricsMode:" + s.id, "") != "auto" && f.exists() -> f.readText()
+                    f.exists() -> f.readText()
                     s.hash.isNotEmpty() -> api.lyric(s)
                     else -> ""
                 }
-            val lines = Lyrics.parse(source)
-            val pattern = prefs.getString("lyricFilter", "").orEmpty()
-            if (pattern.isEmpty()) lines else {
-                val regex = com.google.re2j.Pattern.compile(pattern)
-                lines.filterNot { regex.matcher(it.text).find() }
-            }
+            Lyrics.parse(source)
         }
 }
 
 // Each login gets its own shelf. A late result can only update the old, detached shelf.
-class AccountShelf(val owner: String, private val preferences: android.content.SharedPreferences? = null) {
-    var terms by mutableStateOf(emptyList<VipTerm>())
-        private set
-    var vipLoading by mutableStateOf(false)
-        private set
-    var vipFailed by mutableStateOf(false)
-        private set
-    var now by mutableLongStateOf(System.currentTimeMillis())
-    suspend fun refreshVip(api: KuGou) {
-        if (owner.isBlank() || vipLoading) return
-        vipLoading = true
-        try {
-            val fresh = api.call("user_vip_detail").vipTerms()
-            val checkedAt = System.currentTimeMillis()
-            // Some responses omit lapsed products. Only carry over a known end
-            // time from this account, never a cached active entitlement.
-            val previousEnds = Membership.entries.mapNotNull { type ->
-                val key = "vipEnd.$owner.${type.name}"
-                val current = fresh.filter { it.type == type }.maxByOrNull { it.expires ?: Long.MAX_VALUE }
-                if (current != null) {
-                    preferences?.edit()?.putLong(key, current.expires ?: 0L)?.apply()
-                    return@mapNotNull null
-                }
-                val end = preferences?.getLong(key, 0L) ?: 0L
-                if (end !in 1..checkedAt) return@mapNotNull null
-                VipTerm(type, "", vipDate(end.toString()), end, false)
-            }
-            terms = fresh + previousEnds
-            vipFailed = false
-        } catch (_: Exception) {
-            currentCoroutineContext().ensureActive()
-            vipFailed = true
-        } finally {
-            now = System.currentTimeMillis()
-            vipLoading = false
-        }
-    }
-
+class AccountShelf(val owner: String) {
     var lists by mutableStateOf<List<AccountList>>(emptyList())
         private set
 

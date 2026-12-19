@@ -12,8 +12,6 @@ data class AudioRoutes(
     val secure: List<String>,
     val originalHttp: List<String>,
     val nativeCount: Int = secure.size,
-    val preview: Boolean = false,
-    val standardFallback: Boolean = false,
 ) {
     fun candidates(compatibility: Boolean) =
         if (compatibility) secure.take(nativeCount) + originalHttp + secure.drop(nativeCount)
@@ -117,11 +115,10 @@ private suspend fun KuGou.playRequest(
         } catch (_: TimeoutCancellationException) {
             throw MusicError("$stage · 请求超时")
         }
-    if (module == "song_url_auth" && response.optInt("status") == 2) return response
     if (response.has("status") && response.optInt("status") !in listOf(1, 200)) {
-        if (response.optInt("status") == 2) throw MusicError("本曲暂未获得播放许可", rights = module != "user_cloud_url")
         val reason =
             when (response.optInt("status")) {
+                2 -> "需在酷狗确认播放权益"
                 3 -> "该账号或地区暂不可播放"
                 else -> "酷狗未许可此次播放"
             }
@@ -144,29 +141,14 @@ suspend fun KuGou.playbackRoutes(s: Song, quality: String): AudioRoutes {
             val grant = playRequest("歌曲授权", "song_auth", args.put("auth", auth)).child("data")
             if (grant.text("auth").isBlank() || grant.text("open_time").isBlank())
                 throw MusicError("酷狗未返回完整歌曲授权")
-            args.put("auth", grant.text("auth")).put("open_time", grant.get("open_time"))
-            val requested = quality.ifBlank { "128" }
-            val first = playRequest("获取音频地址", "song_url_auth", args.put("quality", requested))
-            if (first.optInt("status") != 2) first
-            else {
-                if (requested != "128") {
-                    val standard = playRequest("标准音质", "song_url_auth", args.put("quality", "128"))
-                    if (standard.optInt("status") != 2 && standard.audioUrls().isNotEmpty())
-                        return standard.audioRoutes().copy(standardFallback = true)
-                }
-                // A paywall response is never itself a playable URL. Request only the
-                // service-provided free segment, using the same track and account.
-                val sample = try {
-                    call("song_url", obj("hash" to s.hash, "album_id" to s.albumId,
-                        "album_audio_id" to s.mix, "quality" to "128", "free_part" to true))
-                } catch (e: MusicError) {
-                    if (e.challenge || e.code in listOf(20017, 20018)) throw e
-                    throw MusicError("当前歌曲需要会员，暂时无法获取试听片段", e.code, rights = true)
-                }
-                if (sample.optInt("status") != 1 || sample.audioUrls().isEmpty())
-                    throw MusicError("当前歌曲需要会员，暂无可用试听片段", rights = true)
-                return sample.audioRoutes().copy(preview = true)
-            }
+            playRequest(
+                "获取音频地址",
+                "song_url_auth",
+                args
+                    .put("auth", grant.text("auth"))
+                    .put("open_time", grant.get("open_time"))
+                    .put("quality", quality),
+            )
         }
     val routes = result.audioRoutes()
     if (routes.secure.isEmpty()) throw MusicError("未返回可用的音频地址，请检查歌曲权限和音质")

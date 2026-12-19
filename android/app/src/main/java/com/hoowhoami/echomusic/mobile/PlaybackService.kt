@@ -64,23 +64,18 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     var compatibility by mutableStateOf(false)
         private set
 
+    var volume by mutableFloatStateOf(1f)
+        private set
+
     var fade by mutableStateOf(false)
         private set
 
     var failureText by mutableStateOf("")
         private set
 
-    var playbackLabel by mutableStateOf("")
-        private set
-    private var notifiedKey: String? = null
     var failedSong by mutableStateOf<String?>(null)
     var endAfterSong by mutableStateOf(false)
-    var castDevice by mutableStateOf<Renderer?>(null)
-    var castTitle by mutableStateOf("")
     var eq by mutableStateOf<Equalizer?>(null)
-    var sessionNumber by mutableIntStateOf(0)
-        private set
-    val enhancements by lazy { Enhancements() }
     private var until = 0L
     private var restoring = false
     private var collection: String? = null
@@ -91,6 +86,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         super.onCreate()
         library = createLibrary()
         compatibility = library.prefs.getBoolean("originalMedia", false)
+        volume = library.prefs.getFloat("volume", 1f).coerceIn(0f, 1f)
         fade = library.prefs.getBoolean("fade", false)
         // Resolution happens on ExoPlayer's loader thread, including while the activity is gone.
         // This client has no account headers. Never follow HTTPS to plaintext.
@@ -115,7 +111,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.12 (Android)")
+                .setUserAgent("EchoMusic/0.1.4 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -175,7 +171,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         session = MediaSession.Builder(this, player).setSessionActivity(intent).build()
         addSession(session)
         player.addListener(this)
-        player.volume = 1f
+        player.volume = volume
         changeMode(library.prefs.getInt("mode", 0))
         changeSpeed(library.prefs.getFloat("speed", 1f))
         val saved = library.load("queue")
@@ -207,7 +203,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 }
                 if (fade && playing && duration > 3000) {
                     val factor = minOf(position, duration - position).coerceIn(0L, 900L) / 900f
-                    player.volume = factor
+                    player.volume = volume * factor
                 }
                 if (playing) plugins.notifyPlayback("timeupdate")
                 if (++ticks % 25 == 0 && playing) save()
@@ -247,7 +243,6 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             update()
             save()
         }
-        notifiedKey = null
         collection = origin
         failedSong = null
         offerCompatibility = false
@@ -300,7 +295,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         resume()
     }
 
-    fun enqueue(s: Song, next: Boolean, announce: Boolean = true) {
+    fun enqueue(s: Song, next: Boolean) {
         if (queue.isEmpty()) {
             play(listOf(s))
             return
@@ -309,7 +304,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         queue = queue.toMutableList().apply { add(i, s) }
         player.addMediaItem(i, item(s))
         library.save("queue", queue)
-        if (announce) message = if (next) "已设为下一首" else "已添加到播放队列"
+        message = if (next) "已设为下一首" else "已添加到播放队列"
     }
 
     fun remove(i: Int) {
@@ -332,9 +327,15 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         }
     }
 
+    fun setGain(value: Float) {
+        volume = value.coerceIn(0f, 1f)
+        player.volume = volume
+        library.prefs.edit().putFloat("volume", volume).apply()
+    }
+
     fun useFade(value: Boolean) {
         fade = value
-        player.volume = 1f
+        player.volume = volume
         library.prefs.edit().putBoolean("fade", value).apply()
     }
 
@@ -388,10 +389,6 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     fun equalizer() {
-        if (player.audioSessionId <= 0) {
-            message = "请先播放音乐"
-            return
-        }
         if (eq != null) return
         runCatching {
                 val effect = Equalizer(0, player.audioSessionId)
@@ -405,14 +402,9 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     override fun onAudioSessionIdChanged(audioSessionId: Int) {
-        sessionNumber = audioSessionId
-        enhancements.release()
         eq?.release()
         eq = null
-        if (audioSessionId > 0) {
-            enhancements.attach(audioSessionId, library.prefs)
-            if (library.prefs.getBoolean("eq", false)) equalizer()
-        }
+        if (library.prefs.getBoolean("eq", false)) equalizer()
     }
 
     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -439,7 +431,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         if (events.contains(Player.EVENT_PLAYER_ERROR)) plugins.notifyPlayback("error")
         if (p.isPlaying) failedSong = null
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-            player.volume = 1f
+            player.volume = volume
             if (failedSong != current?.id) {
                 offerCompatibility = false
                 failedSong = null
@@ -473,22 +465,6 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         player.pause()
         failureText = explainPlayback(error, current?.local?.isNotBlank() == true)
         if (canUseOriginal && !compatibility) failureText = "音频连接失败 · 可尝试原始线路"
-        if (generateSequence<Throwable>(error) { it.cause }.take(12).filterIsInstance<MusicError>().any { it.rights }) {
-            val shelf = library.shelf
-            if (shelf.terms.vipExpired()) failureText = "VIP 已过期，这首歌暂时无法试听"
-            else if (shelf.owner.isNotEmpty()) {
-                val failed = current?.id
-                scope.launch {
-                    if (!shelf.vipLoading) shelf.refreshVip(library.api)
-                    else while (shelf.vipLoading) delay(100)
-                    if (library.shelf === shelf && failedSong == failed && current?.id == failed) {
-                        if (shelf.terms.vipExpired()) failureText = "VIP 已过期，这首歌暂时无法试听"
-                        message = failureText
-                    }
-                }
-                return
-            }
-        }
         if (!offerCompatibility) message = failureText
     }
 
@@ -505,21 +481,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 (player.playbackState == Player.STATE_BUFFERING ||
                     player.playbackState == Player.STATE_IDLE)
         position = player.currentPosition.coerceAtLeast(0)
-        val key = current?.id + "|" + library.quality
-        val routes = urls[key]?.second
-        playbackLabel = when {
-            routes?.preview == true -> "试听"
-            routes?.standardFallback == true -> "标准音质"
-            else -> ""
-        }
-        if (notifiedKey != key && playing && routes != null) {
-            notifiedKey = key
-            if (playbackLabel.isNotEmpty()) {
-                val prefix = if (library.shelf.terms.vipExpired()) "VIP 已过期，" else ""
-                message = prefix + if (routes.preview) "正在播放试听片段" else "已切换到标准音质"
-            }
-        }
-        duration = player.duration.takeIf { it > 0 } ?: if (routes?.preview == true) 0 else current?.ms ?: 0
+        duration = player.duration.takeIf { it > 0 } ?: current?.ms ?: 0
     }
 
     private fun save() {
@@ -539,7 +501,6 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
 
     fun logout() {
         player.stop()
-        notifiedKey = null
         urls.clear()
         library.logout()
     }
@@ -550,7 +511,6 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         plugins.stop()
         scope.cancel()
         save()
-        enhancements.release()
         eq?.release()
         player.removeListener(this)
         session.release()

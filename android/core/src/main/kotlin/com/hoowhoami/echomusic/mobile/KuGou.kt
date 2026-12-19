@@ -16,7 +16,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
-class MusicError(message: String, val code: Int = 0, val challenge: Boolean = false, val rights: Boolean = false) :
+class MusicError(message: String, val code: Int = 0, val challenge: Boolean = false) :
     IOException(message)
 
 fun obj(vararg pairs: Pair<String, Any?>) =
@@ -58,9 +58,7 @@ open class KuGou(
         private val smsClient = client.newBuilder().retryOnConnectionFailure(false).build()
         private val random = SecureRandom()
 
-        fun request(options: JSONObject): JSONObject = send(options, null)
-
-        internal fun send(options: JSONObject, chunk: ByteArray?): JSONObject {
+        fun request(options: JSONObject): JSONObject {
             val url =
                 (options.getString("baseURL").trimEnd('/').replaceFirst("http://", "https://") +
                         options.getString("url"))
@@ -79,7 +77,7 @@ open class KuGou(
             if (options.optString("method").equals("POST", true)) {
                 val raw = options.opt("data")
                 val body =
-                    chunk ?: if (raw is JSONObject && raw.optString("type") == "Buffer") {
+                    if (raw is JSONObject && raw.optString("type") == "Buffer") {
                         val data = raw.getJSONArray("data")
                         ByteArray(data.length()) { data.getInt(it).toByte() }
                     } else (raw?.toString() ?: "").toByteArray()
@@ -118,9 +116,6 @@ open class KuGou(
     // All calls use the packaged, read-only API code. Request and response data
     // cross the boundary as JSON, never as dynamically evaluated JavaScript.
     open suspend fun call(module: String, args: JSONObject = JSONObject()): JSONObject =
-        execute(module, args, transport)
-
-    internal suspend fun execute(module: String, args: JSONObject, exchange: (JSONObject) -> JSONObject): JSONObject =
         withContext(Dispatchers.IO) {
             slots.withPermit {
                 val payload =
@@ -134,11 +129,10 @@ open class KuGou(
                                 else profile(),
                         )
                         .toString()
-                val job = currentCoroutineContext()
                 val code = compiled
                 var failure: MusicError? = null
                 val result =
-                    withTimeout(if (module == "user_cloud_upload") 900_000L else 35_000L) {
+                    withTimeout(35_000) {
                         quickJs {
                             memoryLimit = 64L * 1024 * 1024
                             function<String>("input") { payload.wire() }
@@ -151,8 +145,7 @@ open class KuGou(
                             }
                             function<String, String>("http") { raw ->
                                 try {
-                                    job.ensureActive()
-                                    exchange(JSONObject(raw)).toString().wire()
+                                    transport(JSONObject(raw)).toString().wire()
                                 } catch (e: Exception) {
                                     // Only a fixed description crosses into the UI. Never include a
                                     // URL or request body.
