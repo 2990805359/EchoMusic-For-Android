@@ -20,11 +20,23 @@ import org.robolectric.annotation.GraphicsMode
 private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
     var fail = false
     var expired = false
+    var liked = false
     val calls = mutableListOf<String>()
     var pending: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
         calls.add(module)
+        if (module == "playlist_tracks_add" || module == "playlist_tracks_del") {
+            Assert.assertEquals("777", args.getString("listid"))
+            if (module == "playlist_tracks_del") Assert.assertEquals("42", args.getString("fileids"))
+            liked = module == "playlist_tracks_add"
+            return obj("status" to 1)
+        }
+        if (module == "playlist_track_all_new" && args.optString("listid") == "777") {
+            val list = JSONArray()
+            if (liked) list.put(obj("fileid" to 42, "hash" to "ABC", "songname" to "红心测试"))
+            return obj("data" to obj("info" to list))
+        }
         if (module == "top_song") pending?.await()
         if (module == "playlist_track_all_new" && fail) throw MusicError("歌单读取失败")
         if (module == "user_vip_detail")
@@ -387,6 +399,81 @@ class AppTest {
     }
 
     @Test
+    fun cloudHeartAndSeek() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val library = service.library
+        library.shelf = AccountShelf("17")
+        library.username = "Echo"
+        val nav = Navigation(service)
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        val song = Song("红心测试", "歌手", hash = "abc", ms = 200000)
+        service.play(listOf(song), autoplay = false)
+        compose.setContent {
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val pages = androidx.compose.runtime.remember { PageCache(scope, library.api) }
+            androidx.compose.runtime.LaunchedEffect(library.shelf.revision) { pages.syncLikes(Entry("我喜欢", "mine", "777")) }
+            CompositionLocalProvider(LocalIcons provides icons, LocalPages provides pages) {
+                if (nav.full) PlayerScreen(nav) else MiniPlayer(nav)
+            }
+        }
+        val slider = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress)
+        compose.onNode(slider).performTouchInput { swipeRight() }
+        compose.runOnIdle {
+            Assert.assertTrue(service.position > 100000)
+            Assert.assertFalse(nav.full)
+            nav.full = true
+        }
+        compose.onNode(slider).performTouchInput { swipeLeft() }
+        compose.runOnIdle { Assert.assertTrue(service.position < 100000) }
+        compose.onNodeWithContentDescription("我喜欢").performClick()
+        compose.runOnIdle { Assert.assertTrue((library.api as Fixture).liked) }
+        compose.onNodeWithContentDescription("取消喜欢").assertIsDisplayed()
+        compose.onNodeWithContentDescription("取消喜欢").performClick()
+        compose.runOnIdle { Assert.assertFalse((library.api as Fixture).liked) }
+    }
+
+    @Test
+    fun previewQueueAndCommentReturn() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val nav = Navigation(service)
+        val songs = List(38) { Song("歌曲$it", "歌手", local = "content://test/$it") }
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) {
+                androidx.compose.foundation.lazy.LazyColumn { tracks(nav, songs, cards = true, limit = 6) }
+            }
+        }
+        compose.onNodeWithText("歌曲6").assertDoesNotExist()
+        compose.onNodeWithText("歌曲3").performClick()
+        compose.runOnIdle {
+            Assert.assertEquals(songs, service.queue)
+            Assert.assertEquals(songs[3], service.current)
+            nav.go("歌曲评论", "comments", "1")
+            nav.go("回复", "replies", "2")
+            nav.back()
+            Assert.assertFalse(nav.full)
+            nav.back()
+            Assert.assertTrue(nav.full)
+            Assert.assertNull(nav.page)
+            service.library.insertSingle = true
+            service.library.saveSettings()
+            Assert.assertTrue(service.library.prefs.getBoolean("insertSingle", false))
+            val extra = Song("插播", "歌手", local = "content://test/extra")
+            nav.playTrack(listOf(extra), 0)
+            Assert.assertEquals(extra, service.current)
+            Assert.assertEquals(songs.take(4) + extra + songs.drop(4), service.queue)
+            service.step(true)
+            Assert.assertEquals(songs[4], service.current)
+            nav.play(songs)
+            Assert.assertEquals(songs, service.queue)
+        }
+    }
+
+    @Test
     fun navigationAndQueue() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -453,10 +540,10 @@ class AppTest {
             androidx.compose.ui.semantics.SemanticsActions.Dismiss)).performSemanticsAction(
             androidx.compose.ui.semantics.SemanticsActions.Dismiss)
         compose.onNodeWithContentDescription("收起播放页").performClick()
-        compose.onNodeWithText("我最喜爱").performClick()
-        compose.onNodeWithText("共 1 首").assertIsDisplayed()
+        compose.onNodeWithText("我最喜爱").assertDoesNotExist()
+        compose.onNodeWithText("本机喜爱").assertDoesNotExist()
         compose.runOnIdle {
-            Assert.assertTrue(service.library.liked(song))
+            Assert.assertTrue(service.library.load("likes").isEmpty())
             Assert.assertEquals(
                 "76000|${song.id}",
                 service.library.prefs.getString("resume:album:test", null),

@@ -108,14 +108,14 @@ fun Sheet(nav: Navigation) {
                                         Label(s.title, 18, bold = true)
                                         Label(s.artist, 14, muted)
                                     }
-                                    val liked = lib.liked(s)
+                                    val liked = pages.liked(s)
                                     Action(
                                         if (liked) "heart-filled" else "heart",
                                         if (liked) "取消喜欢" else "喜欢",
                                         tint,
                                         26,
                                     ) {
-                                        lib.favorite(s)
+                                        pages.toggleLike(nav, s)
                                     }
                                 }
                                 Spacer(Modifier.height(14.dp))
@@ -224,22 +224,7 @@ fun Sheet(nav: Navigation) {
                                                 scope.launch {
                                                     saving = true
                                                     try {
-                                                        val name =
-                                                            "${s.artist} - ${s.title}"
-                                                                .replace(',', '，')
-                                                                .replace('|', '｜')
-                                                        val record =
-                                                            "$name|${s.hash}|${s.albumId}|${s.mix}"
-                                                        val response =
-                                                            lib.api.call(
-                                                                "playlist_tracks_add",
-                                                                obj(
-                                                                    "data" to record,
-                                                                    "listid" to entry.id,
-                                                                ),
-                                                            )
-                                                        if (response.optInt("status") != 1)
-                                                            throw MusicError("未确认添加成功，请先刷新歌单")
+                                                        lib.api.changeTrack(entry, s)
                                                         pages.playlistChanged(entry)
                                                         shelf.refresh()
                                                         p.message = "已添加到 ${entry.title}"

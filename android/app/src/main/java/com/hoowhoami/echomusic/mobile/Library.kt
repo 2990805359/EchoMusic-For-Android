@@ -120,7 +120,7 @@ class Library(
     var roma by mutableStateOf(prefs.getBoolean("roma", false))
     var lyricSize by mutableIntStateOf(prefs.getInt("lyricSize", 25))
     var coverLyricSize by mutableIntStateOf(prefs.getInt("coverLyricSize", 16).coerceIn(12, 28))
-    var favorites by mutableStateOf(load("likes"))
+    var insertSingle by mutableStateOf(prefs.getBoolean("insertSingle", false))
     var history by mutableStateOf(load("history"))
     var local by mutableStateOf(load("local"))
     var searches by mutableStateOf(strings("searches"))
@@ -136,7 +136,8 @@ class Library(
         prefs
             .edit()
             .putInt("theme", theme)
-              .putBoolean("hideDefault", hideDefault)
+            .putBoolean("insertSingle", insertSingle)
+            .putBoolean("hideDefault", hideDefault)
             .putInt("accent", accent)
             .putString("quality", quality)
             .putBoolean("translation", translation)
@@ -152,14 +153,6 @@ class Library(
     fun localPlaylist(name: String) = localLists.getOrPut(name) { load("list:$name") }
 
     fun save(key: String, list: List<Song>) = prefs.edit().putString(key, list.encode()).apply()
-
-    fun liked(song: Song) = favorites.any { it.id == song.id }
-
-    fun favorite(song: Song) {
-        favorites =
-            if (liked(song)) favorites.filterNot { it.id == song.id } else listOf(song) + favorites
-        save("likes", favorites)
-    }
 
     fun record(song: Song) {
         history = (listOf(song) + history.filterNot { it.id == song.id }).take(300)

@@ -19,6 +19,7 @@ data class AccountList(
     val version: Long = 0,
     val tags: String = "",
     val intro: String = "",
+    val likedList: Boolean = false,
 )
 
 private val collectionId = Regex("collection_3_([0-9]+)_([0-9]+)_[0-9]+")
@@ -37,12 +38,13 @@ fun JSONObject.accountList(owner: String): AccountList? {
     val publicId = identifier("list_create_gid", "global_collection_id", "gid", "specialid")
     val collection = collectionId.matchEntire(publicId)?.groupValues
     val creator = collection?.get(1) ?: identifier("list_create_userid")
-    val own = if (creator.isNotBlank()) creator == owner else optInt("type", -1) == 0
+    val likedList = optInt("is_def") == 2 || optInt("is_default") == 2
+    val own = if (creator.isNotBlank()) creator == owner else likedList || optInt("type", -1) == 0
     val pinned =
         own &&
-            (optInt("is_def") in 1..2 ||
+            (likedList || optInt("is_def") == 1 ||
                 optInt("is_default") == 1 ||
-                name in setOf("默认收藏", "我喜欢", "我最喜爱"))
+                name == "默认收藏" || name in likedNames)
     val listId = identifier("listid")
     val ownId =
         (collection?.get(2) ?: identifier("listid", "list_create_listid")).toLongOrNull()?.takeIf {
@@ -84,6 +86,7 @@ fun JSONObject.accountList(owner: String): AccountList? {
         optLong("total_ver"),
         text("tags"),
         text("intro"),
+        likedList,
     )
 }
 
@@ -166,4 +169,30 @@ suspend fun KuGou.savePublicList(entry: Entry, owner: String) {
         "list_create_userid" to parts[1].toLong(), "list_create_listid" to parts[2].toLong(),
         "list_create_gid" to entry.id))
     if (response.optInt("status") != 1) throw MusicError("未确认收藏成功，请刷新歌单核对")
+}
+
+private val likedNames = setOf("我喜欢", "我喜欢的音乐", "我最喜爱", "我的最爱")
+
+fun List<AccountList>.likedEntry(): Entry? {
+    val owned = filter { it.group == ShelfGroup.OWN && it.entry.kind == "mine" }
+    return (owned.firstOrNull { it.likedList }
+        ?: owned.singleOrNull { it.entry.title in likedNames })?.entry
+}
+
+fun Song.matchesLiked(other: Song): Boolean =
+    if (mix.isNotBlank() && mix != "0" && other.mix.isNotBlank() && other.mix != "0")
+        mix == other.mix
+    else hash.isNotBlank() && hash.equals(other.hash, ignoreCase = true)
+
+suspend fun KuGou.changeTrack(entry: Entry, song: Song, remove: Boolean = false) {
+    require(entry.kind == "mine")
+    val result = if (remove) {
+        if ((song.file.toLongOrNull() ?: 0) <= 0) throw MusicError("缺少歌单歌曲编号，请刷新后重试")
+        call("playlist_tracks_del", obj("listid" to entry.id, "fileids" to song.file))
+    } else {
+        val name = "${song.artist} - ${song.title}".replace(',', '，').replace('|', '｜')
+        val record = "$name|${song.hash}|${song.albumId}|${song.mix}"
+        call("playlist_tracks_add", obj("listid" to entry.id, "data" to record))
+    }
+    if (result.optInt("status") != 1) throw MusicError("酷狗未确认歌单更新，请刷新后重试")
 }

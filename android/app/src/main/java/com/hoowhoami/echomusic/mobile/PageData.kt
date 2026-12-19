@@ -8,6 +8,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 
 class Remote<T>(
@@ -16,7 +17,7 @@ class Remote<T>(
     private val fetch: suspend Remote<T>.() -> T,
 ) {
     var data by mutableStateOf(initial)
-        private set
+        internal set
     var error by mutableStateOf("")
         private set
     var loaded by mutableIntStateOf(0)
@@ -67,6 +68,58 @@ internal class PageCache(private val scope: CoroutineScope, private val api: KuG
     private val styles = LinkedHashMap<String, Remote<JSONObject>>(16, .75f, true)
     private val releases = mutableMapOf<String, Remote<JSONObject>>()
     private val playlists = LinkedHashMap<Pair<String, String>, Remote<List<Song>>>(16, .75f, true)
+    private var likedEntry: Entry? = null
+    private var likedSongs by mutableStateOf<Remote<List<Song>>?>(null)
+    private var savingLike = false
+
+    fun syncLikes(entry: Entry?) {
+        likedSongs = entry?.let { playlist(it) }
+        likedEntry = entry
+        likedSongs?.refresh()
+    }
+
+    fun liked(song: Song) = likedSongs?.data?.any { it.matchesLiked(song) } == true
+
+    fun toggleLike(nav: Navigation, song: Song) {
+        val shelf = nav.library.shelf
+        val entry = likedEntry
+        val songs = likedSongs
+        val remove = liked(song)
+        when {
+            song.local.isNotEmpty() || song.cloud || song.hash.isBlank() ->
+                nav.p.message = "仅支持将酷狗在线歌曲添加到我喜欢"
+            !nav.library.signedIn -> nav.go("登录酷狗", "login")
+            savingLike -> nav.p.message = "正在更新我喜欢…"
+            entry == null || songs == null -> {
+                nav.p.message = if (shelf.loading) "正在读取酷狗歌单…" else "未找到酷狗的我喜欢歌单，请刷新后重试"
+                if (!shelf.loading) shelf.refresh()
+            }
+            else -> scope.launch {
+                savingLike = true
+                try {
+                    if (songs.error.isNotEmpty()) songs.refresh()
+                    snapshotFlow { songs.loading }.first { !it }
+                    if (songs.error.isNotEmpty()) throw MusicError(songs.error)
+                    if (nav.library.shelf !== shelf || entry != likedEntry) return@launch
+                    val existing = songs.data.firstOrNull { it.matchesLiked(song) }
+                    // A refresh may have completed after the tap. Respect the displayed action.
+                    if (remove != (existing != null)) return@launch
+                    api.changeTrack(entry, existing ?: song, remove)
+                    ensureActive()
+                    if (existing == null) songs.data = listOf(song.copy(file = "")) + songs.data
+                    else songs.data = songs.data - existing
+                    nav.p.message = if (existing == null) "已添加到酷狗我喜欢" else "已从酷狗我喜欢移除"
+                    shelf.refresh()
+                } catch (e: Exception) {
+                    ensureActive()
+                    nav.p.message = e.readable()
+                } finally {
+                    savingLike = false
+                }
+            }
+        }
+    }
+
     val initial = Remote(scope, JSONObject()) { api.call("everyday_style_recommend") }
     val albums = Remote(scope, JSONObject()) { api.call("top_playlist", obj("withsong" to 0)) }
 
@@ -80,14 +133,18 @@ internal class PageCache(private val scope: CoroutineScope, private val api: KuG
         Remote(scope, JSONObject()) { api.call("top_song", obj("tab" to tag)) }
     }
 
-    fun playlist(entry: Entry): Remote<List<Song>> = playlists.cached(entry.kind to entry.id) {
-        Remote(scope, emptyList()) {
-            api.playlist(entry.id, entry.kind == "mine") { loaded = it }
+    fun playlist(entry: Entry): Remote<List<Song>> {
+        if (entry.kind == likedEntry?.kind && entry.id == likedEntry?.id) likedSongs?.let { return it }
+        return playlists.cached(entry.kind to entry.id) {
+            Remote(scope, emptyList()) {
+                api.playlist(entry.id, entry.kind == "mine") { loaded = it }
+            }
         }
     }
 
     fun playlistChanged(entry: Entry) {
-        playlists[entry.kind to entry.id]?.refresh(restart = true)
+        if (entry.id != likedEntry?.id || entry.kind != likedEntry?.kind)
+            playlists[entry.kind to entry.id]?.refresh(restart = true)
     }
 
     private fun <K, V> LinkedHashMap<K, V>.cached(key: K, create: () -> V): V =

@@ -75,6 +75,7 @@ fun StartButton(p: PlaybackService, full: Boolean) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MiniPlayer(nav: Navigation) {
     val p = nav.p
@@ -88,10 +89,13 @@ fun MiniPlayer(nav: Navigation) {
                 spotColor = Color.Black.copy(.15f),
             )
             .background(MaterialTheme.colorScheme.surface)
-            .clickable { nav.full = true }
     ) {
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+            Progress(p, compact = true)
+        }
         Row(
-            Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 9.dp, bottom = 8.dp),
+            Modifier.fillMaxWidth().clickable { nav.full = true }
+                .padding(start = 10.dp, end = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Cover(s.cover, 46, 10)
@@ -105,14 +109,6 @@ fun MiniPlayer(nav: Navigation) {
             Action("player-skip-forward", "下一首", size = 21, touch = 42) { p.step(true) }
             Action("playlist", "播放队列", touch = 42) { nav.sheet = "queue" }
         }
-        LinearProgressIndicator(
-            progress = { p.fraction },
-            modifier = Modifier.fillMaxWidth().height(2.dp),
-            color = tint,
-            trackColor = tile,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
-        )
     }
 }
 
@@ -121,7 +117,8 @@ fun PlayerScreen(nav: Navigation) {
     val p = nav.p
     val s = p.current ?: return
     val lib = nav.library
-    val liked = lib.liked(s)
+    val pages = LocalPages.current
+    val liked = pages.liked(s)
     val coverColor = if (p.plugins.active(COVER_COLOR)) artworkColor(s.cover) else null
     var rows by remember(s.id) { mutableStateOf<List<Line>?>(null) }
     var failed by remember(s.id, nav.lyricRevision) { mutableStateOf(false) }
@@ -174,6 +171,7 @@ fun PlayerScreen(nav: Navigation) {
                     Action("puzzle", "插件操作", Color.White, 23) { nav.sheet = "plugins" }
                 Action("dots", "歌曲选项", Color.White, 25) { nav.more(s) }
             }
+            Progress(p)
             BoxWithConstraints(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.Center,
@@ -247,7 +245,7 @@ fun PlayerScreen(nav: Navigation) {
                     if (liked) red else Color.White,
                     26,
                 ) {
-                    lib.favorite(s)
+                    pages.toggleLike(nav, s)
                 }
             }
             if (p.failedSong == s.id) {
@@ -270,7 +268,6 @@ fun PlayerScreen(nav: Navigation) {
                     )
                 }
             }
-            Progress(p)
             Row(
                 Modifier.fillMaxWidth().height(74.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -316,7 +313,8 @@ fun PlayerScreen(nav: Navigation) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Progress(p: PlaybackService) {
+fun Progress(p: PlaybackService, compact: Boolean = false) {
+    val color = if (compact) tint else Color.White
     var dragging by remember(p.current?.id) { mutableStateOf<Float?>(null) }
     val duration = p.duration.coerceAtLeast(1)
     val value = dragging ?: (p.position.toFloat() / duration).coerceIn(0f, 1f)
@@ -324,24 +322,26 @@ fun Progress(p: PlaybackService) {
         Slider(
             value,
             { dragging = it },
+            enabled = p.duration > 0,
             onValueChangeFinished = {
                 dragging?.let { p.seek((it * duration).toLong()) }
                 dragging = null
             },
-            thumb = { Box(Modifier.size(14.dp).background(Color.White, CircleShape)) },
+            thumb = { Box(Modifier.size(if (compact) 10.dp else 14.dp).background(color, CircleShape)) },
             track = {
                 Box(
                     Modifier.fillMaxWidth()
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(.28f))
+                        .background(if (compact) tile else Color.White.copy(.28f))
                 ) {
-                    Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(Color.White))
+                    Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(color))
                 }
             },
-            modifier = Modifier.fillMaxWidth(),
+            modifier = if (compact) Modifier.fillMaxWidth().padding(horizontal = 9.dp).height(28.dp)
+                else Modifier.fillMaxWidth(),
         )
-        Row(
+        if (!compact) Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {

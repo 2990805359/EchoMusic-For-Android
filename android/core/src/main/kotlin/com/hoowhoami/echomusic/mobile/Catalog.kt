@@ -174,7 +174,8 @@ data class Song(
                 dur,
                 mv = field("MVHash", "mvhash", "video_hash", "mv_hash"),
                 cloud = cloud,
-                file = field("fileid", "file_id", "audio_id"),
+                file = if (cloud) field("fileid", "file_id", "audio_id")
+                    else raw.text("fileid", "file_id").ifBlank { field("fileid", "file_id") },
                 singerId =
                     persons.firstOrNull()?.text("id", "author_id", "singerid").orEmpty().ifEmpty {
                         field("author_id", "singerid", "SingerId")
@@ -256,8 +257,7 @@ fun Entry.resumeKey(owner: String = ""): String? =
         "playlistLocal",
         "mine",
         "rank",
-        "local",
-        "likes" ->
+        "local" ->
             if (kind == "mine" && owner.isNotBlank()) "resume:mine:$owner:$id"
             else "resume:$kind:$id"
         else -> null

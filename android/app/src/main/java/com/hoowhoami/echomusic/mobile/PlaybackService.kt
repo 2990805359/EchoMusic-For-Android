@@ -64,9 +64,6 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     var compatibility by mutableStateOf(false)
         private set
 
-    var volume by mutableFloatStateOf(1f)
-        private set
-
     var fade by mutableStateOf(false)
         private set
 
@@ -94,7 +91,6 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         super.onCreate()
         library = createLibrary()
         compatibility = library.prefs.getBoolean("originalMedia", false)
-        volume = library.prefs.getFloat("volume", 1f).coerceIn(0f, 1f)
         fade = library.prefs.getBoolean("fade", false)
         // Resolution happens on ExoPlayer's loader thread, including while the activity is gone.
         // This client has no account headers. Never follow HTTPS to plaintext.
@@ -119,7 +115,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.8 (Android)")
+                .setUserAgent("EchoMusic/0.1.9 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -179,7 +175,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         session = MediaSession.Builder(this, player).setSessionActivity(intent).build()
         addSession(session)
         player.addListener(this)
-        player.volume = volume
+        player.volume = 1f
         changeMode(library.prefs.getInt("mode", 0))
         changeSpeed(library.prefs.getFloat("speed", 1f))
         val saved = library.load("queue")
@@ -211,7 +207,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 }
                 if (fade && playing && duration > 3000) {
                     val factor = minOf(position, duration - position).coerceIn(0L, 900L) / 900f
-                    player.volume = volume * factor
+                    player.volume = factor
                 }
                 if (playing) plugins.notifyPlayback("timeupdate")
                 if (++ticks % 25 == 0 && playing) save()
@@ -304,7 +300,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         resume()
     }
 
-    fun enqueue(s: Song, next: Boolean) {
+    fun enqueue(s: Song, next: Boolean, announce: Boolean = true) {
         if (queue.isEmpty()) {
             play(listOf(s))
             return
@@ -313,7 +309,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         queue = queue.toMutableList().apply { add(i, s) }
         player.addMediaItem(i, item(s))
         library.save("queue", queue)
-        message = if (next) "已设为下一首" else "已添加到播放队列"
+        if (announce) message = if (next) "已设为下一首" else "已添加到播放队列"
     }
 
     fun remove(i: Int) {
@@ -336,15 +332,9 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         }
     }
 
-    fun setGain(value: Float) {
-        volume = value.coerceIn(0f, 1f)
-        player.volume = volume
-        library.prefs.edit().putFloat("volume", volume).apply()
-    }
-
     fun useFade(value: Boolean) {
         fade = value
-        player.volume = volume
+        player.volume = 1f
         library.prefs.edit().putBoolean("fade", value).apply()
     }
 
@@ -449,7 +439,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         if (events.contains(Player.EVENT_PLAYER_ERROR)) plugins.notifyPlayback("error")
         if (p.isPlaying) failedSong = null
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-            player.volume = volume
+            player.volume = 1f
             if (failedSong != current?.id) {
                 offerCompatibility = false
                 failedSong = null

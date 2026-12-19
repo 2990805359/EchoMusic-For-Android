@@ -69,7 +69,6 @@ fun Mine(nav: Navigation) {
                 }
                 if (!loggedIn) {
                     Option("user-circle", "登录酷狗", "手机号或扫码登录") { nav.go("登录酷狗", "login") }
-                    Option("heart", "我最喜爱", "${lib.favorites.size} 首") { nav.go("我最喜爱", "likes") }
                     Option("history", "播放历史", "${lib.history.size} 首") { nav.go("播放历史", "history") }
                     Option("folder", "本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
                     Option("cloud", "音乐云盘") { nav.go("登录酷狗", "login") }
@@ -128,8 +127,6 @@ fun Mine(nav: Navigation) {
                         nav.actionSong = null
                         nav.dialog = "new"
                     }
-                    if (loggedIn)
-                        Option("heart", "本机喜爱", "${lib.favorites.size} 首") { nav.go("本机喜爱", "likes") }
                 }
                 items(lib.playlists) { name ->
                     val songs = remember(name, lib.revision) { lib.localPlaylist(name) }
@@ -189,13 +186,11 @@ fun Page(nav: Navigation, e: Entry) {
         "mv" -> Video(nav, e.id)
         "comments",
         "replies" -> Comments(nav, e)
-        "likes",
         "history",
         "local",
         "playlistLocal" -> {
             val songs =
                 when (e.kind) {
-                    "likes" -> lib.favorites
                     "history" -> lib.history
                     "local" -> lib.local
                     else -> remember(e, lib.revision) { lib.localPlaylist(e.id) }
@@ -215,7 +210,6 @@ fun Page(nav: Navigation, e: Entry) {
                         Label(
                             when (e.kind) {
                                 "local" -> "选择音频文件后，音乐会保留在原位置。"
-                                "likes" -> "轻触播放页的爱心，收藏喜欢的歌。"
                                 "playlistLocal" -> "从歌曲菜单选择「添加到歌单」。"
                                 else -> "还没有听过的歌曲"
                             },
@@ -278,12 +272,20 @@ fun Settings(nav: Navigation) {
                 }
             }
         }
-        Heading("播放")
+        Heading("播放设置")
+        Label("点击歌曲时", 15)
+        Horizontal {
+            listOf("切换到所在列表", "只插入这一首").forEachIndexed { i, title ->
+                Pill(title, active = lib.insertSingle == (i == 1)) {
+                    lib.insertSingle = i == 1
+                    lib.saveSettings()
+                }
+            }
+        }
+        Label(if (lib.insertSingle) "立即播放所选歌曲，结束后继续原队列。" else "用歌曲所在的完整列表替换临时队列。", 12, muted, lines = 2)
         Option("headphones", "原始音频线路", if (p.compatibility) "兼容 HTTP" else "仅 HTTPS") {
             if (p.compatibility) p.enableCompatibility(false) else p.offerCompatibility = true
         }
-        Label("播放器音量  ${(p.volume*100).toInt()}%", 15)
-        Slider(value = p.volume, onValueChange = { p.setGain(it) })
         Option("wave-sine", "曲首曲尾淡入淡出", if (p.fade) "开启" else "关闭") { p.useFade(!p.fade) }
         Label("在线音质", 15)
         Horizontal {
@@ -315,7 +317,7 @@ fun Settings(nav: Navigation) {
             nav.sheet = "sleep"
         }
         Heading("关于")
-        Label("EchoMusic · Android 0.1.8", 15, bold = true)
+        Label("EchoMusic · Android 0.1.9", 15, bold = true)
         Label(
             "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
             13,

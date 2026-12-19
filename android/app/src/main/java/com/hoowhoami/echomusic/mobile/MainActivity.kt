@@ -230,7 +230,10 @@ class Navigation(val p: PlaybackService) {
     var pickMusic: () -> Unit = {}
     var pickLyric: () -> Unit = {}
 
+    private val playerReturns = mutableSetOf<Int>()
+
     fun open(e: Entry) {
+        if (full && e.kind == "comments") playerReturns.add(stack.size)
         full = false
         sheet = ""
         stack.add(e)
@@ -243,7 +246,10 @@ class Navigation(val p: PlaybackService) {
             sheet.isNotEmpty() -> sheet = ""
             full -> full = false
             page?.kind == "extensions" && pluginDetail != null -> pluginDetail = null
-            stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
+            stack.isNotEmpty() -> {
+                stack.removeAt(stack.lastIndex)
+                if (playerReturns.remove(stack.size) && p.current != null) full = true
+            }
             else -> tab = 0
         }
     }
@@ -258,6 +264,21 @@ class Navigation(val p: PlaybackService) {
     fun more(s: Song) {
         actionSong = s
         sheet = "song"
+    }
+
+    fun playTrack(songs: List<Song>, i: Int) {
+        if (!library.insertSingle) return play(songs, i)
+        val song = songs[i]
+        when {
+            p.queue.isEmpty() -> p.play(listOf(song))
+            p.current?.id == song.id -> p.select(p.index)
+            else -> {
+                if (p.queue.getOrNull(p.index + 1)?.id != song.id) p.enqueue(song, true, announce = false)
+                p.select(p.index + 1)
+            }
+        }
+        full = true
+        lyrics = false
     }
 
     fun play(songs: List<Song>, i: Int = 0, ms: Long = 0) {
@@ -302,7 +323,10 @@ private fun EchoContent(nav: Navigation) {
             onPauseOrDispose { task.cancel() }
         }
     }
-    LaunchedEffect(shelf, shelf.revision) { shelf.load(lib.api) }
+    LaunchedEffect(shelf, shelf.revision) {
+        shelf.load(lib.api)
+        if (shelf.error.isEmpty()) pages.syncLikes(shelf.lists.likedEntry())
+    }
     val context = LocalContext.current
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
@@ -458,7 +482,6 @@ private fun EchoContent(nav: Navigation) {
                                                 "import",
                                                 "about",
                                                 "local",
-                                                "likes",
                                                 "history",
                                                 "licenses",
                                             )

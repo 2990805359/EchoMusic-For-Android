@@ -93,12 +93,12 @@ fun Track(nav: Navigation, s: Song, card: Boolean = false, onClick: () -> Unit) 
             Spacer(Modifier.height(3.dp))
             Label(s.artist + if (!card && s.album.isNotEmpty()) " · ${s.album}" else "", 12, muted)
         }
-        if (!card && nav.library.liked(s)) Glyph("heart-filled", 15, Color(0xffee5253))
+        if (!card && LocalPages.current.liked(s)) Glyph("heart-filled", 15, Color(0xffee5253))
         Action("dots", "${s.title} 的更多操作", muted, 21) { nav.more(s) }
     }
 }
 
-fun LazyListScope.tracks(nav: Navigation, songs: List<Song>, cards: Boolean = false) {
+fun LazyListScope.tracks(nav: Navigation, songs: List<Song>, cards: Boolean = false, limit: Int = songs.size) {
     val source = nav.page?.resumeKey(nav.library.shelf.owner)
     if (source != null && songs.isNotEmpty())
         item {
@@ -117,8 +117,8 @@ fun LazyListScope.tracks(nav: Navigation, songs: List<Song>, cards: Boolean = fa
                 }
             }
         }
-    itemsIndexed(songs) { i, s ->
-        Track(nav, s, cards) { nav.play(songs, i) }
+    items(minOf(limit, songs.size)) { i ->
+        Track(nav, songs[i], cards) { nav.playTrack(songs, i) }
         if (cards) Spacer(Modifier.height(7.dp))
     }
 }
@@ -313,14 +313,14 @@ fun Home(nav: Navigation) {
                 }
             }
             if (songs.isEmpty()) item { Status(picks, "暂时没有推荐歌曲", ::refresh) }
-            tracks(nav, songs.take(6), true)
+            tracks(nav, songs, cards = true, limit = 6)
             if (songs.size > 6)
                 item {
                     Option("playlist", "查看全部推荐", "${songs.size} 首") { nav.go("风格推荐", "style", tag) }
                 }
             if (lib.history.isNotEmpty()) {
                 item { Heading("最近播放", "全部") { nav.go("播放历史", "history") } }
-                tracks(nav, lib.history.take(3))
+                tracks(nav, lib.history, limit = 3)
             }
             item {
                 Heading("推荐歌单", "更多") { nav.go("推荐歌单", "playlists") }
@@ -487,7 +487,7 @@ fun Search(nav: Navigation) {
         }
     } else if (type == "local") {
         val songs =
-            (lib.local + lib.favorites + lib.history)
+            (lib.local + lib.history)
                 .distinctBy { it.id }
                 .filter {
                     "${it.title} ${it.artist} ${it.album}".contains(query, ignoreCase = true)
