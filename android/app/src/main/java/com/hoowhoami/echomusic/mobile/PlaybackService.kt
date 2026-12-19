@@ -22,6 +22,8 @@ import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -116,7 +118,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.13 (Android)")
+                .setUserAgent("EchoMusic/0.1.14 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -236,14 +238,91 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             .build()
     }
 
+    // Keep the cursor independent of queue edits and alive when the search screen closes.
+    internal class QueueFeed(val entry: Entry, val shelf: AccountShelf, initial: PagedResults, var included: Int) {
+        val more get() = included < data.songs.size || data.more
+        var data by mutableStateOf(initial)
+        val lock = Mutex()
+        var loading by mutableStateOf(false)
+        var error by mutableStateOf("")
+        var job: Job? = null
+    }
+
+    internal var feed by mutableStateOf<QueueFeed?>(null)
+        private set
+
+    private fun detachFeed() {
+        feed?.job?.cancel()
+        feed = null
+    }
+
+    internal fun extendQueue(retry: Boolean = false) {
+        val source = feed ?: return
+        if (source.shelf !== library.shelf || source.loading || !source.more ||
+            (source.error.isNotEmpty() && !retry)) return
+        source.loading = true
+        source.error = ""
+        source.job = scope.launch {
+            try {
+                do {
+                    if (source.included < source.data.songs.size) acceptPage(source, source.data)
+                    else loadNext(source.entry, source.data)
+                    ensureActive()
+                } while (feed === source && source.shelf === library.shelf && source.more &&
+                    (source.entry.kind in listOf("rank", "album") || queue.lastIndex - index <= 3))
+            } catch (ex: Exception) {
+                ensureActive()
+                source.error = ex.readable()
+                message = "队列续载失败，可在播放队列底部重试"
+            } finally {
+                source.loading = false
+            }
+        }
+    }
+
+    internal suspend fun loadNext(entry: Entry, previous: PagedResults): PagedResults {
+        val source = feed
+        if (source == null || source.entry != entry || source.shelf !== library.shelf)
+            return library.api.nextBatch(entry, previous)
+        return source.lock.withLock {
+            if (source.data.offset > previous.offset) return@withLock source.data
+            val fillCollection = entry.kind == "rank" || entry.kind == "album"
+            val next = library.api.nextBatch(entry, previous, fillCollection)
+            withContext(Dispatchers.Main.immediate) {
+                if (feed === source && source.shelf === library.shelf) acceptPage(source, next)
+            }
+            next
+        }
+    }
+
+    internal fun acceptPage(source: QueueFeed, next: PagedResults) {
+        if (feed !== source || source.shelf !== library.shelf || next.offset < source.data.offset) return
+        val old = source.data.songs
+        if (next.songs.size < old.size || next.songs.subList(0, old.size) != old) return
+        val ids = queue.mapTo(hashSetOf()) { it.id }
+        val until = if (source.entry.kind == "result") minOf(source.included + 10, next.songs.size)
+            else next.songs.size
+        val extra = next.songs.subList(source.included, until).filter { ids.add(it.id) }
+        source.included = until
+        source.data = next
+        source.error = ""
+        if (extra.isEmpty()) return
+        player.addMediaItems(extra.map(::item))
+        queue = queue + extra
+        library.save("queue", queue)
+    }
+
     fun play(
         songs: List<Song>,
         start: Int = 0,
         ms: Long = 0,
         autoplay: Boolean = true,
         origin: String? = null,
+        source: Entry? = null,
+        page: PagedResults? = null,
     ) {
         if (songs.isEmpty()) return
+        detachFeed()
         if (current != null && !restoring) {
             update()
             save()
@@ -253,13 +332,21 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         failedSong = null
         offerCompatibility = false
         val from = start.coerceIn(songs.indices)
-        queue = songs
+        // Cached searches can already contain hundreds of songs. Start with the first
+        // 50, or enough full batches to include the tapped track, then use cached rows first.
+        val count = if (source?.kind == "result" && page != null)
+            maxOf(50, (from / 10 + 1) * 10) else songs.size
+        queue = if (count < songs.size) songs.take(count) else songs
         index = from
-        val items = songs.map(::item)
-        sources.keys.retainAll(songs.map { it.id }.toSet())
+        val items = queue.map(::item)
+        sources.keys.retainAll(queue.map { it.id }.toSet())
         urls.entries.removeIf { it.value.first <= SystemClock.elapsedRealtime() }
         player.setMediaItems(items, from, ms)
         if (!restoring) library.save("queue", queue)
+        if (source != null && page != null && (page.more || count < songs.size) && page.songs == songs) {
+            feed = QueueFeed(source, library.shelf, page, queue.size)
+            if (source.kind in listOf("rank", "album") || queue.lastIndex - from <= 3) extendQueue()
+        }
         if (autoplay) resume()
         update()
         save()
@@ -317,7 +404,10 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         if (i !in queue.indices) return
         queue = queue.toMutableList().apply { removeAt(i) }
         player.removeMediaItem(i)
-        if (queue.isEmpty()) player.pause()
+        if (queue.isEmpty()) {
+            detachFeed()
+            player.pause()
+        }
         update()
         library.save("queue", queue)
         save()
@@ -349,6 +439,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     fun clearQueue() {
+        detachFeed()
         player.pause()
         player.clearMediaItems()
         queue = emptyList()
@@ -427,8 +518,9 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
 
     override fun onEvents(p: Player, events: Player.Events) {
         update()
-        if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))
+        if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
             plugins.notifyPlayback("trackchange")
+        }
         if (events.contains(Player.EVENT_IS_PLAYING_CHANGED))
             plugins.notifyPlayback(if (p.isPlaying) "play" else "pause")
         if (events.contains(Player.EVENT_POSITION_DISCONTINUITY)) plugins.notifyPlayback("seek")
@@ -494,7 +586,9 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     private fun update() {
+        val previousIndex = index
         index = player.currentMediaItemIndex.coerceAtLeast(0)
+        if (index != previousIndex && queue.lastIndex - index <= 3) extendQueue()
         playing = player.isPlaying
         requested =
             player.playWhenReady &&
@@ -539,6 +633,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     fun logout() {
+        detachFeed()
         player.stop()
         notifiedKey = null
         urls.clear()

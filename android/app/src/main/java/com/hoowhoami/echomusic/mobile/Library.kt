@@ -130,6 +130,7 @@ class Library(
         local = (listOf(track) + local).distinctBy { it.id }
         save("local", local)
     }
+    var downloadQuality by mutableStateOf(prefs.getString("downloadQuality", "128") ?: "128")
     var quality by mutableStateOf(prefs.getString("quality", "128") ?: "128")
     var translation by mutableStateOf(prefs.getBoolean("translation", true))
     var roma by mutableStateOf(prefs.getBoolean("roma", false))
@@ -154,6 +155,7 @@ class Library(
             .putBoolean("insertSingle", insertSingle)
             .putInt("accent", accent)
             .putString("quality", quality)
+            .putString("downloadQuality", downloadQuality)
             .putBoolean("translation", translation)
             .putBoolean("roma", roma)
             .putInt("lyricSize", lyricSize)

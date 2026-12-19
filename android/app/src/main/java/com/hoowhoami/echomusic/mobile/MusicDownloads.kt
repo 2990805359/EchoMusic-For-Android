@@ -21,8 +21,21 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
+
+internal val qualityNames = linkedMapOf("128" to "标准", "320" to "高品", "flac" to "无损", "high" to "Hi-Res")
+
+@Composable
+internal fun QualityOptions(title: String, current: String, choose: (String) -> Unit) {
+    Label(title, 15)
+    Horizontal {
+        qualityNames.forEach { (id, label) ->
+            Pill(label, active = current == id) { choose(id) }
+        }
+    }
+}
 
 @Composable
 internal fun DownloadSettings(nav: Navigation) {
@@ -37,6 +50,10 @@ internal fun DownloadSettings(nav: Navigation) {
     val tree = lib.downloadTree?.let(Uri::parse)
     val defaultPath = if (Build.VERSION.SDK_INT >= 29) "Music/EchoMusic" else "应用专属音乐目录"
     Heading("下载设置")
+    QualityOptions("下载音质", lib.downloadQuality) {
+        lib.downloadQuality = it
+        lib.saveSettings()
+    }
     Option("folder", "下载位置") { chooser.launch(tree) }
     Label(tree?.let { DocumentsContract.getTreeDocumentId(it) } ?: defaultPath, 13, muted, lines = 3)
     if (tree != null) Pill("恢复默认位置") { lib.setDownloadLocation(null) }
@@ -60,34 +77,62 @@ class MusicDownloads(
 ) {
     internal val active = mutableStateMapOf<String, Unit>()
 
-    fun start(song: Song) {
-        if (song.local.isNotEmpty() || song.id in active) return
+    private val slots = kotlinx.coroutines.sync.Semaphore(2)
+
+    fun start(song: Song) = start(listOf(song))
+
+    fun start(songs: List<Song>) {
         val lib = service.library
         val tree = lib.downloadTree?.let(Uri::parse)
-        val quality = lib.quality
-        val existing = lib.local.firstOrNull { it.hash.isNotBlank() && it.matchesLiked(song) }
-        active[song.id] = Unit
+        val quality = lib.downloadQuality
+        val targets = songs.distinctBy { it.id }.filter {
+            it.local.isEmpty() && it.hash.isNotBlank() && it.id !in active
+        }
+        if (targets.isEmpty()) {
+            service.message = "没有可新增的下载任务"
+            return
+        }
+        targets.forEach { active[it.id] = Unit }
+        val shelf = lib.shelf
         scope.launch {
-            try {
-                if (existing != null && withContext(Dispatchers.IO) {
-                    runCatching { service.contentResolver.openInputStream(Uri.parse(existing.local))?.use { true } }.getOrNull() == true
-                }) {
-                    service.message = "这首歌已在本地音乐中"
-                    return@launch
+            var saved = 0
+            var failed = 0
+            var skipped = songs.size - targets.size
+            var detail = ""
+            if (songs.size > 1) service.message = "开始下载 ${targets.size} 首 · ${qualityNames[quality]}"
+            for (song in targets) {
+                try {
+                    slots.withPermit {
+                        if (lib.shelf !== shelf) throw MusicError("账号已切换，下载已停止")
+                        val existing = lib.local.firstOrNull { it.hash.isNotBlank() && it.matchesLiked(song) }
+                        if (existing != null && withContext(Dispatchers.IO) {
+                            runCatching { service.contentResolver.openInputStream(Uri.parse(existing.local))?.use { true } }.getOrNull() == true
+                        }) {
+                            skipped++
+                        } else {
+                            val routes = lib.api.playbackRoutes(song, quality, download = true)
+                            val uri = save(song, tree, routes)
+                            lib.addDownload(song, uri)
+                            saved++
+                        }
+                    }
+                } catch (ex: Exception) {
+                    ensureActive()
+                    failed++
+                    detail = when (ex) {
+                        is MusicError -> ex.message.orEmpty()
+                        is SecurityException -> "下载目录权限失效，请在设置中重新选择"
+                        else -> "下载失败，请检查网络、下载位置及剩余空间"
+                    }
+                } finally {
+                    active.remove(song.id)
                 }
-                val routes = lib.api.playbackRoutes(song, quality)
-                val uri = save(song, tree, routes)
-                lib.addDownload(song, uri)
-                service.message = "《${song.title}》已下载到本地音乐"
-            } catch (ex: Exception) {
-                ensureActive()
-                service.message = when (ex) {
-                    is MusicError -> ex.message.orEmpty()
-                    is SecurityException -> "下载目录权限失效，请在设置中重新选择"
-                    else -> "下载失败，请检查网络、下载位置及剩余空间"
-                }
-            } finally {
-                active.remove(song.id)
+            }
+            service.message = when {
+                songs.size > 1 -> "已下载 $saved 首，跳过 $skipped 首，失败 $failed 首"
+                failed > 0 -> detail
+                saved > 0 -> "《${targets.first().title}》已下载到本地音乐"
+                else -> "这首歌已在本地音乐中"
             }
         }
     }
@@ -109,7 +154,7 @@ class MusicDownloads(
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {
-                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.13 (Android)").build()
+                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.14 (Android)").build()
                 client.newCall(request).execute().use { response ->
                     if (response.code != 200) return@use
                     val body = response.body ?: return@use

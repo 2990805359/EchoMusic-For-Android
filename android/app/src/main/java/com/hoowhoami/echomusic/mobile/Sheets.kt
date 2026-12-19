@@ -11,6 +11,26 @@ import androidx.compose.ui.platform.*
 import androidx.compose.ui.unit.*
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
+
+@Composable
+internal fun SelectionBar(nav: Navigation) {
+    val songs = nav.selection.toList()
+    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+        Action("x", "取消多选", touch = 38) { nav.selection.clear() }
+        Label("已选 ${songs.size}", 14, modifier = Modifier.weight(1f))
+        TextButton(onClick = {
+            nav.addSongs = songs
+            nav.actionSong = songs.firstOrNull()
+            nav.sheet = "add"
+        }) { Text("添加到歌单") }
+        if (songs.any { it.local.isEmpty() && it.hash.isNotBlank() })
+            TextButton(onClick = {
+                nav.p.downloads.start(songs)
+                nav.selection.clear()
+            }) { Text("批量下载") }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -35,6 +55,16 @@ fun Sheet(nav: Navigation) {
                     Pill(modes[p.mode], modeIcons[p.mode], true) { p.changeMode((p.mode + 1) % 4) }
                 }
                 val state = rememberLazyListState(p.index.coerceAtLeast(0))
+                val feed = p.feed?.takeIf { it.shelf === lib.shelf }
+                LaunchedEffect(feed, p.queue.size, feed?.loading, feed?.error) {
+                    if (feed != null && feed.more && !feed.loading && feed.error.isEmpty()) {
+                        snapshotFlow {
+                            val last = state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+                            last >= 0 && last >= p.queue.lastIndex - 5
+                        }.first { it }
+                        p.extendQueue()
+                    }
+                }
                 val scope = rememberCoroutineScope()
                 Horizontal {
                     Pill("定位当前", "disc") {
@@ -80,6 +110,11 @@ fun Sheet(nav: Navigation) {
                                 }
                             }
                         }
+                    }
+                    if (feed != null && feed.more) item {
+                        if (feed.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        else if (feed.error.isNotEmpty())
+                            Option("refresh", "重试加载更多歌曲") { p.extendQueue(retry = true) }
                     }
                 }
             }
@@ -135,7 +170,15 @@ fun Sheet(nav: Navigation) {
                                     p.enqueue(s, false)
                                     close()
                                 }
-                                Option("playlist", "添加到歌单") { nav.sheet = "add" }
+                                if (s.local.isEmpty() && s.hash.isNotBlank())
+                                    Option("download", "下载歌曲", qualityNames[lib.downloadQuality].orEmpty()) {
+                                        p.downloads.start(s)
+                                        close()
+                                    }
+                                Option("playlist", "添加到歌单") {
+                                    nav.addSongs = listOf(s)
+                                    nav.sheet = "add"
+                                }
                                 if (s.mix.isNotEmpty() && !s.cloud)
                                     Option("message-circle", "歌曲评论") {
                                         nav.go("歌曲评论", "comments", s.mix)
@@ -192,12 +235,9 @@ fun Sheet(nav: Navigation) {
                             }
                         "add" ->
                             if (s != null) {
-                                if (
-                                    lib.signedIn &&
-                                        s.hash.isNotEmpty() &&
-                                        !s.cloud &&
-                                        s.local.isEmpty()
-                                ) {
+                                val selected = nav.addSongs.ifEmpty { listOf(s) }
+                                if (selected.size > 1) Heading("已选 ${selected.size} 首")
+                                if (lib.signedIn && selected.all { it.hash.isNotEmpty() && !it.cloud && it.local.isEmpty() }) {
                                     val shelf = lib.shelf
                                     val entries =
                                         shelf.lists
@@ -224,7 +264,8 @@ fun Sheet(nav: Navigation) {
                                                 scope.launch {
                                                     saving = true
                                                     try {
-                                                        lib.api.changeTrack(entry, s)
+                                                        lib.api.addTracks(entry, selected)
+                                                        nav.selection.clear()
                                                         pages.playlistChanged(entry)
                                                         shelf.refresh()
                                                         p.message = "已添加到 ${entry.title}"
@@ -245,7 +286,8 @@ fun Sheet(nav: Navigation) {
                                 }
                                 lib.playlists.forEach { name ->
                                     Option("playlist", name) {
-                                        lib.add(name, s)
+                                        lib.changePlaylist(name, (lib.localPlaylist(name) + selected).distinctBy { it.id })
+                                        nav.selection.clear()
                                         close()
                                         p.message = "已添加到 $name"
                                     }
@@ -455,7 +497,10 @@ fun LibraryDialog(nav: Navigation) {
                 enabled = action != "new" || valid,
                 onClick = {
                     when (action) {
-                        "new" -> lib.changePlaylist(name.trim(), listOfNotNull(nav.actionSong))
+                        "new" -> {
+                            lib.changePlaylist(name.trim(), nav.addSongs.ifEmpty { listOfNotNull(nav.actionSong) })
+                            nav.selection.clear()
+                        }
                         "queueClear" -> {
                             nav.p.clearQueue()
                             nav.full = false

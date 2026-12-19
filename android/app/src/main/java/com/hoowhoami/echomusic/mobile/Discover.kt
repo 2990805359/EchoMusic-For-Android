@@ -65,7 +65,10 @@ fun Track(nav: Navigation, s: Song, card: Boolean = false, onClick: () -> Unit) 
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .background(if (card) tile else Color.Transparent)
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onLongClick = { nav.toggleSelection(s) },
+                onClick = { if (nav.selection.isNotEmpty()) nav.toggleSelection(s) else onClick() },
+            )
             .padding(start = if (card) 10.dp else 2.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -98,11 +101,16 @@ fun Track(nav: Navigation, s: Song, card: Boolean = false, onClick: () -> Unit) 
             Label(s.artist + if (!card && s.album.isNotEmpty()) " · ${s.album}" else "", 12, muted)
         }
         if (!card && LocalPages.current.liked(s)) Glyph("heart-filled", 15, Color(0xffee5253))
-        Action("dots", "${s.title} 的更多操作", muted, 21) { nav.more(s) }
+        if (nav.selection.isNotEmpty())
+            Checkbox(checked = nav.selection.any { it.id == s.id }, onCheckedChange = { nav.toggleSelection(s) })
+        else Action("dots", "${s.title} 的更多操作", muted, 21) { nav.more(s) }
     }
 }
 
-fun LazyListScope.tracks(nav: Navigation, songs: List<Song>, cards: Boolean = false, limit: Int = songs.size) {
+fun LazyListScope.tracks(
+    nav: Navigation, songs: List<Song>, cards: Boolean = false, limit: Int = songs.size,
+    playList: ((Int, Long) -> Unit)? = null,
+) {
     val source = nav.page?.resumeKey(nav.library.shelf.owner)
     if (source != null && songs.isNotEmpty())
         item {
@@ -117,12 +125,15 @@ fun LazyListScope.tracks(nav: Navigation, songs: List<Song>, cards: Boolean = fa
                     if (p.current?.id == songs[pos].id && p.queue == songs) {
                         nav.full = true
                         p.resume()
-                    } else nav.play(songs, pos, ms)
+                    } else if (playList != null) playList(pos, ms) else nav.play(songs, pos, ms)
                 }
             }
         }
     items(minOf(limit, songs.size)) { i ->
-        Track(nav, songs[i], cards) { nav.playTrack(songs, i) }
+        Track(nav, songs[i], cards) {
+            if (!nav.library.insertSingle && playList != null) playList(i, 0L)
+            else nav.playTrack(songs, i)
+        }
         if (cards) Spacer(Modifier.height(7.dp))
     }
 }
@@ -367,15 +378,15 @@ fun Explore(nav: Navigation) {
                     Pill("精选歌单", "playlist") { nav.go("精选歌单", "playlists") }
                     Pill("Hi-Res", "headphones") { nav.go("Hi-Res 歌单", "playlists", "11292") }
                 }
-                Heading("新歌速递", if (songs.isNotEmpty()) "播放全部" else "") { nav.play(songs) }
+                Heading("新歌速递", if (songs.isNotEmpty()) "播放全部" else "") { nav.play(songs, source = e, data = res.data) }
                 Horizontal {
                     listOf("全部", "华语", "欧美", "韩国", "日本").forEach { t ->
-                        Pill(t, active = tag == t) { tag = t }
+                        Pill(t, active = tag == t) { nav.selection.clear(); tag = t }
                     }
                 }
             }
             if (songs.isEmpty()) item { Status(res) { res.refresh() } }
-            tracks(nav, songs)
+            tracks(nav, songs) { i, ms -> nav.play(songs, i, ms, e, res.data) }
         }
     }
 }
@@ -425,7 +436,12 @@ fun Search(nav: Navigation) {
             "local" to "本地",
         )
     Horizontal {
-        types.forEach { (key, name) -> Pill(name, active = type == key) { nav.searchType = key } }
+        types.forEach { (key, name) ->
+            Pill(name, active = type == key) {
+                nav.selection.clear()
+                nav.searchType = key
+            }
+        }
     }
     val draft = nav.searchText.trim()
     if (draft.isNotEmpty() && query.isEmpty()) {
@@ -537,7 +553,13 @@ internal fun PagedList(
 ) {
     val data = result.data
     val state = rememberLazyListState()
-    fun next() = result.append { nav.library.api.nextBatch(e, data) }
+    val feed = nav.p.feed?.takeIf { it.entry == e && it.shelf === nav.library.shelf }
+    fun next() = result.append { nav.p.loadNext(e, data) }
+    LaunchedEffect(feed, data) {
+        if (feed != null && data.offset > feed.data.offset) withContext(Dispatchers.Main.immediate) {
+            nav.p.acceptPage(feed, data)
+        }
+    }
     LaunchedEffect(result, data, result.loading, result.error) {
         if (data.more && !result.loading && result.error.isEmpty()) {
             snapshotFlow {
@@ -583,13 +605,13 @@ fun Catalogue(nav: Navigation, e: Entry) {
                 }
             }
             if (data.songs.isNotEmpty())
-                item { Heading("单曲", "播放全部") { nav.play(data.songs) } }
+                item { Heading("单曲", "播放全部") { nav.play(data.songs, source = e, data = data) } }
             if (data.count == 0) item {
                 Status(result, if (e.kind == "result") "没有匹配的结果" else "暂无内容") { result.refresh() }
                 if (!nav.library.signedIn && e.kind in listOf("fm", "daily", "cloud"))
                     Option("login", "登录酷狗") { nav.go("登录酷狗", "login") }
             }
-            tracks(nav, data.songs)
+            tracks(nav, data.songs) { i, ms -> nav.play(data.songs, i, ms, e, data) }
             items(data.entries) { EntryRow(nav, it) }
         }
     }
@@ -603,21 +625,25 @@ private fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResult
     // Scrolling requests only the next batch. Explicit whole-playlist actions need every track.
     fun withFullList(action: (List<Song>) -> Unit) {
         if (completing) return
+        if (!status.data.more && !status.loading && status.data.songs.isNotEmpty()) {
+            action(status.data.songs)
+            return
+        }
         scope.launch {
             completing = true
             try {
                 snapshotFlow { status.loading }.first { !it }
                 if (status.data.more) {
                     status.append {
-                        val all = nav.library.api.playlist(e.id, e.kind == "mine") { loaded = it }
                         withContext(Dispatchers.Default) {
+                            val all = nav.library.api.playlist(e.id, e.kind == "mine") { loaded = it }
                             PagedResults(songs = all, offset = all.size, bytes = all.encode().toByteArray().size.toLong())
                         }
                     }
                     snapshotFlow { status.loading }.first { !it }
                 }
                 if (status.data.more || status.error.isNotEmpty()) nav.p.message = "未能读取完整歌单，请重试"
-                else action(status.data.songs)
+                else withContext(Dispatchers.Main.immediate) { action(status.data.songs) }
             } finally {
                 completing = false
             }
@@ -679,6 +705,13 @@ private fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResult
                 if (search) nav.play(visible) else withFullList { nav.play(it) }
             }
         }
-        tracks(nav, visible)
+        tracks(nav, visible) { i, ms ->
+            val chosen = visible[i]
+            withFullList { all ->
+                val position = all.indexOfFirst { it.id == chosen.id }
+                if (position >= 0) nav.play(all, position, ms)
+                else nav.p.message = "该歌曲已不在歌单中"
+            }
+        }
     }
 }

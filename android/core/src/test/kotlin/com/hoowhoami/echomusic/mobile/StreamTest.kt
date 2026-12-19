@@ -78,6 +78,15 @@ class StreamTest {
         assertEquals(listOf("https://test.example/standard"), route.secure)
     }
 
+    @Test fun downloadsDoNotSilentlyDowngradeOrSaveClips() {
+        assertThrows(MusicError::class.java) {
+            runBlocking { restricted(true, true).playbackRoutes(track, "flac", download = true) }
+        }
+        assertThrows(MusicError::class.java) {
+            runBlocking { restricted(false, true).playbackRoutes(track, "128", download = true) }
+        }
+    }
+
     @Test fun onlyAuthorizedPreview() = runBlocking {
         val route = restricted(false, true).playbackRoutes(track, "128")
         assertTrue(route.preview)

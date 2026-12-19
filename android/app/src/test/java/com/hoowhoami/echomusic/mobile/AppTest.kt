@@ -35,7 +35,8 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
             val page = args.getInt("page")
             if (page == 6 && fail) throw MusicError("续载失败")
             val rows = JSONArray()
-            for (n in (if (page == 1) 1..50 else 51..60))
+            val size = args.getInt("pagesize")
+            for (n in ((page - 1) * size + 1)..minOf(page * size, 60))
                 rows.put(obj("songname" to "曲目$n", "hash" to "h$n"))
             return obj("data" to obj("lists" to rows, "total" to 60))
         }
@@ -128,6 +129,138 @@ class AppTest {
     @After
     fun releaseSession() {
         cleanup()
+    }
+
+    @Test
+    fun longPressAddsMultipleSongsWithoutPlayback() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val lib = service.library
+        lib.changePlaylist("收藏测试", emptyList())
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithText("搜索音乐、歌手、专辑").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("分页")
+        compose.onNodeWithContentDescription("搜索").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("曲目1").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("曲目1").performTouchInput { longClick() }
+        compose.onNodeWithText("曲目2").performClick()
+        compose.onNodeWithText("已选 2").assertIsDisplayed()
+        compose.onNodeWithText("批量下载").assertIsDisplayed()
+        compose.onNodeWithText("添加到歌单").performClick()
+        compose.onNodeWithText("收藏测试").performClick()
+        compose.runOnIdle {
+            Assert.assertEquals(setOf("曲目1", "曲目2"), lib.localPlaylist("收藏测试").map { it.title }.toSet())
+            Assert.assertTrue(service.queue.isEmpty())
+        }
+        compose.onNodeWithContentDescription("曲目2 的更多操作").performClick()
+        compose.onNodeWithText("下载歌曲").assertExists()
+        compose.onNodeWithText("标准").assertExists()
+    }
+
+    @Test
+    fun independentQualitySettings() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val lib = service.library
+        lib.quality = "320"
+        lib.saveSettings()
+        Assert.assertEquals("128", lib.downloadQuality)
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onAllNodesWithText("无损")[0].performScrollTo().performClick()
+        compose.onNodeWithText("播放速度").performScrollTo()
+        compose.onAllNodesWithText("标准")[1].assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            val restored = Library(service, Fixture())
+            Assert.assertEquals("flac", restored.downloadQuality)
+            Assert.assertEquals("128", restored.quality)
+        }
+    }
+
+    @Test
+    fun searchScrollUpdatesQueueWithoutChangingTrack() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val p = controller.get()
+        val icons = JSONObject(p.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(p) }
+        }
+        compose.onNodeWithText("搜索音乐、歌手、专辑").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("分页")
+        compose.onNodeWithContentDescription("搜索").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("曲目2").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("曲目2").performClick()
+        compose.onNodeWithContentDescription("收起播放页").performClick()
+        compose.runOnIdle { Assert.assertEquals(50, p.queue.size) }
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(49)
+        compose.waitUntil(5000) { compose.runOnIdle { p.queue.size == 60 } }
+        compose.runOnIdle {
+            Assert.assertEquals("曲目2", p.current?.title)
+            Assert.assertEquals(60, p.player.mediaItemCount)
+            Assert.assertEquals(2, (p.library.api as Fixture).calls.count { it == "search" })
+        }
+    }
+
+    @Test
+    fun wholePlaylistFromFirstPage() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithText("发现").performClick()
+        compose.onNodeWithText("精选歌单").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("长歌单").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("长歌单").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("曲目2").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("曲目2").performClick()
+        compose.waitUntil(5000) { service.queue.size == 60 }
+        compose.runOnIdle {
+            Assert.assertEquals("曲目2", service.current?.title)
+            Assert.assertEquals("曲目60", service.queue.last().title)
+        }
+    }
+
+    @Test
+    fun queueExtendsNearEndAndRejectsStaleResults() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val p = controller.get()
+        val e = Entry("分页", "result", "song")
+        val first = kotlinx.coroutines.runBlocking { p.library.api.nextBatch(e, PagedResults()) }
+        compose.setContent { }
+        compose.runOnIdle {
+            p.play(first.songs, 0, autoplay = false, source = e, page = first)
+            Assert.assertEquals(50, p.queue.size)
+            p.select(48)
+            Assert.assertEquals(48, p.index)
+        }
+        compose.waitUntil(5000) { compose.runOnIdle { p.queue.size == 60 } }
+        compose.runOnIdle {
+            Assert.assertEquals(60, p.player.mediaItemCount)
+            Assert.assertEquals(48, p.index)
+            Assert.assertEquals(60, p.queue.distinctBy { it.id }.size)
+            val old = p.feed!!
+            p.play(old.data.songs, 0, autoplay = false, source = e, page = old.data)
+            Assert.assertEquals(50, p.queue.size)
+            p.extendQueue()
+            Assert.assertEquals(60, p.queue.size)
+            p.play(first.songs.take(1), autoplay = false)
+            p.acceptPage(old, old.data)
+            Assert.assertEquals(1, p.queue.size)
+            Assert.assertNull(p.feed)
+        }
     }
 
     @Test

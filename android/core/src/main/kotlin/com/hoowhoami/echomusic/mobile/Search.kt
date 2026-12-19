@@ -33,9 +33,9 @@ private fun JSONObject.commentKey() = text("id", "tid", "comment_id").ifBlank {
     listOf(text("user_id", "user_name"), text("addtime", "time"), text("content", "text")).joinToString("|")
 }
 
-suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults): PagedResults {
+suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults, fillCollection: Boolean = false): PagedResults {
     // The first 50 raw rows occupy pages 1–5 at the subsequent page size.
-    val size = if (previous.offset == 0) 50 else 10
+    val size = if (previous.offset == 0 || (fillCollection && previous.offset % 50 == 0)) 50 else 10
     val page = previous.offset / size + 1
     val args = obj("page" to page, "pagesize" to size)
     val id = e.id

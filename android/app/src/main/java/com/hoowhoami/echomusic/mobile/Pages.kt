@@ -125,6 +125,7 @@ fun Mine(nav: Navigation) {
                 item {
                     Heading("本机歌单", "新建") {
                         nav.actionSong = null
+                        nav.addSongs = emptyList()
                         nav.dialog = "new"
                     }
                 }
@@ -297,15 +298,9 @@ fun Settings(nav: Navigation) {
             if (p.compatibility) p.enableCompatibility(false) else p.offerCompatibility = true
         }
         Option("wave-sine", "曲首曲尾淡入淡出", if (p.fade) "开启" else "关闭") { p.useFade(!p.fade) }
-        Label("在线音质", 15)
-        Horizontal {
-            listOf("128" to "标准", "320" to "高品", "flac" to "无损", "high" to "Hi-Res").forEach {
-                (q, t) ->
-                Pill(t, active = lib.quality == q) {
-                    lib.quality = q
-                    lib.saveSettings()
-                }
-            }
+        QualityOptions("播放音质", lib.quality) {
+            lib.quality = it
+            lib.saveSettings()
         }
         Label("下次加载歌曲时生效，可用音质取决于账号权限。", 12, muted, lines = 2)
         Option("player-play", "播放速度", "${p.speed}×") { nav.sheet = "speed" }
@@ -327,7 +322,7 @@ fun Settings(nav: Navigation) {
             nav.sheet = "sleep"
         }
         Heading("关于")
-        Label("EchoMusic · Android 0.1.13", 15, bold = true)
+        Label("EchoMusic · Android 0.1.14", 15, bold = true)
         Label(
             "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
             13,

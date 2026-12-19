@@ -239,6 +239,12 @@ class Navigation(val p: PlaybackService) {
     var full by mutableStateOf(false)
     var lyrics by mutableStateOf(false)
     var sheet by mutableStateOf("")
+    val selection = mutableStateListOf<Song>()
+    var addSongs by mutableStateOf(emptyList<Song>())
+    fun toggleSelection(song: Song) {
+        if (!selection.removeAll { it.id == song.id }) selection.add(song)
+    }
+
     var actionSong by mutableStateOf<Song?>(null)
     var dialog by mutableStateOf("")
     var searchText by mutableStateOf("")
@@ -253,6 +259,7 @@ class Navigation(val p: PlaybackService) {
     private val playerReturns = mutableSetOf<Int>()
 
     fun open(e: Entry) {
+        selection.clear()
         if (full && e.kind == "comments") playerReturns.add(stack.size)
         full = false
         sheet = ""
@@ -265,6 +272,7 @@ class Navigation(val p: PlaybackService) {
         when {
             sheet.isNotEmpty() -> sheet = ""
             full -> full = false
+            selection.isNotEmpty() -> selection.clear()
             page?.kind == "extensions" && pluginDetail != null -> pluginDetail = null
             stack.isNotEmpty() -> {
                 stack.removeAt(stack.lastIndex)
@@ -275,12 +283,14 @@ class Navigation(val p: PlaybackService) {
     }
 
     fun editSearch(text: String) {
+        selection.clear()
         searchText = text
         searchFor = ""
         if (text.isBlank()) searchType = "song"
     }
 
     fun search(term: String) {
+        selection.clear()
         searchText = term.trim()
         searchFor = searchText
         if (searchFor.isNotEmpty()) library.search(searchFor)
@@ -289,6 +299,7 @@ class Navigation(val p: PlaybackService) {
 
     fun more(s: Song) {
         actionSong = s
+        addSongs = listOf(s)
         sheet = "song"
     }
 
@@ -307,8 +318,9 @@ class Navigation(val p: PlaybackService) {
         lyrics = false
     }
 
-    fun play(songs: List<Song>, i: Int = 0, ms: Long = 0) {
-        p.play(songs, i, ms, origin = page?.resumeKey(library.shelf.owner))
+    fun play(songs: List<Song>, i: Int = 0, ms: Long = 0, source: Entry? = null, data: PagedResults? = null) {
+        selection.clear()
+        p.play(songs, i, ms, origin = page?.resumeKey(library.shelf.owner), source = source, page = data)
         if (songs.isNotEmpty()) {
             full = true
             lyrics = false
@@ -454,7 +466,7 @@ private fun EchoContent(nav: Navigation) {
             p.message = ""
         }
     }
-    BackHandler(nav.full || nav.page != null || nav.tab != 0) { nav.back() }
+    BackHandler(nav.selection.isNotEmpty() || nav.full || nav.page != null || nav.tab != 0) { nav.back() }
     MaterialTheme(colorScheme = colors) {
         val wash =
             lerp(
@@ -527,7 +539,8 @@ private fun EchoContent(nav: Navigation) {
                         }
                     }
                 }
-                if (nav.page?.kind != "mv") {
+                if (nav.selection.isNotEmpty()) SelectionBar(nav)
+                else if (nav.page?.kind != "mv") {
                     if (p.current != null) MiniPlayer(nav)
                     if (page == null)
                         Row(Modifier.fillMaxWidth().height(65.dp)) {

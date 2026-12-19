@@ -424,7 +424,20 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pad = maxHeight * .39f
         LazyColumn(
-            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            Modifier.fillMaxSize().padding(horizontal = 16.dp)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithCache {
+                    val fade = minOf(86.dp.toPx() / size.height.coerceAtLeast(1f), .28f)
+                    val mask = Brush.verticalGradient(
+                        0f to Color.Transparent, .08f to Color.White,
+                        (1f - fade) to Color.White, (1f - fade * .45f) to Color.White.copy(.55f),
+                        1f to Color.Transparent,
+                    )
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(mask, blendMode = BlendMode.DstIn)
+                    }
+                },
             state = state,
             contentPadding = PaddingValues(vertical = pad),
         ) {

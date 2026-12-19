@@ -130,7 +130,7 @@ private suspend fun KuGou.playRequest(
     return response
 }
 
-suspend fun KuGou.playbackRoutes(s: Song, quality: String): AudioRoutes {
+suspend fun KuGou.playbackRoutes(s: Song, quality: String, download: Boolean = false): AudioRoutes {
     if (s.local.isNotEmpty()) return AudioRoutes(listOf(s.local), emptyList())
     val args = obj("hash" to s.hash, "album_id" to s.albumId, "album_audio_id" to s.mix)
     val result =
@@ -149,6 +149,7 @@ suspend fun KuGou.playbackRoutes(s: Song, quality: String): AudioRoutes {
             val first = playRequest("获取音频地址", "song_url_auth", args.put("quality", requested))
             if (first.optInt("status") != 2) first
             else {
+                if (download) throw MusicError("当前音质不可下载，请检查权限或调整下载音质", rights = true)
                 if (requested != "128") {
                     val standard = playRequest("标准音质", "song_url_auth", args.put("quality", "128"))
                     if (standard.optInt("status") != 2 && standard.audioUrls().isNotEmpty())

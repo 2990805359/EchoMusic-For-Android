@@ -11,6 +11,18 @@ class AccountListsTest {
             override suspend fun call(module: String, args: JSONObject) = block(module, args)
         }
 
+    @Test fun batchAddPreservesSelectionOrderAndDeduplicates() = runBlocking {
+        val api = fixture { module, args ->
+            assertEquals("playlist_tracks_add", module)
+            assertEquals("42", args.text("listid"))
+            assertEquals("甲 - 歌，名|AA|1|2,乙 - 歌｜名|BB|3|4", args.text("data"))
+            obj("status" to 1)
+        }
+        val first = Song("歌,名", "甲", "AA", mix = "2", albumId = "1")
+        val second = Song("歌|名", "乙", "BB", mix = "4", albumId = "3")
+        api.addTracks(Entry("歌单", "mine", "42"), listOf(first, second, first))
+    }
+
     @Test fun cloudHeartUsesOwnedFlagAndPlaylistFile() {
         val defaults = obj("name" to "默认收藏", "type" to 0, "is_def" to 1, "listid" to 1).accountList("17")!!
         val liked = obj("name" to "红心", "is_def" to 2, "listid" to 2).accountList("17")!!
