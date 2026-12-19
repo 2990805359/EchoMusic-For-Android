@@ -3,6 +3,8 @@ package com.hoowhoami.echomusic.mobile
 import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import java.io.File
@@ -18,8 +20,13 @@ import org.robolectric.annotation.GraphicsMode
 private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
     var fail = false
     var expired = false
+    val calls = mutableListOf<String>()
+    var pending: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
+        calls.add(module)
+        if (module == "top_song") pending?.await()
+        if (module == "playlist_track_all_new" && fail) throw MusicError("歌单读取失败")
         if (module == "user_vip_detail")
             return obj(
                 "status" to 1,
@@ -95,6 +102,74 @@ class AppTest {
     }
 
     @Test
+    fun recommendationsSurviveNavigationAndRefreshIndependently() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val api = service.library.api as Fixture
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        fun requests(module: String) = compose.runOnIdle { api.calls.count { it == module } }
+        compose.onNodeWithText("粤语流行").performClick()
+        compose.onNodeWithText("发现").performClick()
+        compose.onNodeWithText("华语").performClick()
+        compose.onNodeWithText("排行榜").performClick()
+        compose.onNodeWithContentDescription("刷新").performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("首页").performClick()
+        compose.onNodeWithText("发现").performClick()
+        Assert.assertEquals(2, requests("everyday_style_recommend"))
+        Assert.assertEquals(1, requests("top_playlist"))
+        Assert.assertEquals(2, requests("top_song"))
+        Assert.assertEquals(2, requests("rank_list"))
+        val wait = kotlinx.coroutines.CompletableDeferred<Unit>()
+        api.pending = wait
+        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("雪夜")))
+            .performTouchInput { swipeDown() }
+        Assert.assertEquals(3, requests("top_song"))
+        val spinner = SemanticsMatcher.expectValue(
+            SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo.Indeterminate)
+        compose.onNode(spinner).assertIsDisplayed()
+        compose.onNodeWithText("雪夜").assertIsDisplayed()
+        compose.onNodeWithText("我的").performClick()
+        compose.onNodeWithText("发现").performClick()
+        compose.runOnIdle { wait.complete(Unit) }
+        compose.onNode(spinner).assertDoesNotExist()
+        Assert.assertEquals(3, requests("top_song"))
+        compose.onNodeWithText("首页").performClick()
+        compose.onNodeWithContentDescription("刷新推荐").performClick()
+        Assert.assertEquals(4, requests("everyday_style_recommend"))
+        Assert.assertEquals(2, requests("top_playlist"))
+        Assert.assertEquals(3, requests("top_song"))
+        compose.runOnIdle {
+            service.library.shelf = AccountShelf("17")
+            service.library.username = "测试用户"
+        }
+        compose.onNodeWithText("我的歌单").assertIsDisplayed()
+        Assert.assertEquals(5, requests("everyday_style_recommend"))
+        Assert.assertEquals(3, requests("top_playlist"))
+        compose.onNodeWithText("发现").performClick()
+        Assert.assertEquals(4, requests("top_song"))
+    }
+
+    @Test
+    fun localPlaylistCacheTracksEditsAndDeletion() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val lib = controller.get().library
+        val song = Song("回声", "Echo Music", local = "content://test/1")
+        lib.changePlaylist("通勤", listOf(song))
+        val first = lib.localPlaylist("通勤")
+        Assert.assertSame(first, lib.localPlaylist("通勤"))
+        lib.add("通勤", song.copy(title = "海岸", local = "content://test/2"))
+        Assert.assertEquals(2, lib.localPlaylist("通勤").size)
+        lib.changePlaylist("通勤", null)
+        Assert.assertTrue(lib.localPlaylist("通勤").isEmpty())
+    }
+
+    @Test
     fun shelfInFirstLevel() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -124,6 +199,16 @@ class AppTest {
         compose.onNodeWithText("取消").performClick()
         compose.onNodeWithText("城市夜色").performClick()
         compose.onNodeWithText("雪夜").assertIsDisplayed()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("城市夜色").performClick()
+        compose.onNodeWithText("雪夜").assertIsDisplayed()
+        Assert.assertEquals(1, fixture.calls.count { it == "playlist_track_all_new" })
+        fixture.fail = true
+        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("雪夜")))
+            .performTouchInput { swipeDown() }
+        compose.onNodeWithText("雪夜").assertIsDisplayed()
+        Assert.assertEquals(2, fixture.calls.count { it == "playlist_track_all_new" })
+        fixture.fail = false
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("收藏").performClick()
         compose.onNodeWithText("默认收藏").assertDoesNotExist()
@@ -342,12 +427,31 @@ class AppTest {
         compose.onNodeWithText("听见你的回声").assertIsDisplayed()
         compose.onNodeWithText("海浪轻轻摇晃").assertIsDisplayed()
         capture("cover")
+        val lyricsList = hasScrollAction() and hasAnyDescendant(hasText("听见你的回声"))
+        compose.onNodeWithText("听见你的回声").performTouchInput { swipeLeft() }
+        compose.onNode(lyricsList).assertIsDisplayed()
+        compose.onNode(lyricsList).performTouchInput { swipeRight() }
+        compose.onNode(lyricsList).assertDoesNotExist()
+        compose.onNodeWithText("听见你的回声").assertIsDisplayed()
         compose.onNodeWithContentDescription("我喜欢").performClick()
         compose.onNodeWithText("歌词").performClick()
         compose.waitUntil(8_000) {
             compose.onAllNodesWithText("风吹过海岸").fetchSemanticsNodes().isNotEmpty()
         }
         capture("lyrics")
+        compose.onNodeWithContentDescription("歌词设置").performClick()
+        compose.onNodeWithText("封面页歌词大小调整  16").performScrollTo().assertIsDisplayed()
+        val coverSlider = SemanticsMatcher.expectValue(
+            SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(16f, 12f..28f))
+        compose.onNode(coverSlider).performScrollTo().performTouchInput { click(center) }
+        compose.onNodeWithText("封面页歌词大小调整  20").assertIsDisplayed()
+        compose.runOnIdle {
+            Assert.assertEquals(20, service.library.prefs.getInt("coverLyricSize", -1))
+            Assert.assertEquals(25, service.library.lyricSize)
+        }
+        compose.onNode(SemanticsMatcher.keyIsDefined(
+            androidx.compose.ui.semantics.SemanticsActions.Dismiss)).performSemanticsAction(
+            androidx.compose.ui.semantics.SemanticsActions.Dismiss)
         compose.onNodeWithContentDescription("收起播放页").performClick()
         compose.onNodeWithText("我最喜爱").performClick()
         compose.onNodeWithText("共 1 首").assertIsDisplayed()

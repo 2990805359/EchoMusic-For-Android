@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.*
 import androidx.compose.foundation.text.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.focus.FocusRequester
@@ -27,29 +28,18 @@ fun Throwable.readable(): String =
         else -> "暂时无法加载，请检查网络后重试"
     }
 
-class Remote {
-    var data by mutableStateOf(JSONObject())
-    var loading by mutableStateOf(true)
-    var error by mutableStateOf("")
-}
-
 @Composable
-fun remote(vararg keys: Any?, block: suspend () -> JSONObject): Remote {
-    val state = remember(*keys) { Remote() }
-    LaunchedEffect(state) {
-        try {
-            state.data = block()
-        } catch (e: Exception) {
-            state.error = e.readable()
-        } finally {
-            state.loading = false
-        }
+fun remote(vararg keys: Any?, revision: Int = 0, block: suspend () -> JSONObject): Remote<JSONObject> =
+    key(keys.toList()) {
+        val scope = rememberCoroutineScope()
+        val state = remember { Remote(scope, JSONObject()) { block() } }
+        val initialRevision = remember { revision }
+        LaunchedEffect(revision) { if (revision != initialRevision) state.refresh() }
+        state
     }
-    return state
-}
 
 @Composable
-fun Status(r: Remote, empty: String = "暂时没有内容", retry: () -> Unit) {
+fun Status(r: Remote<*>, empty: String = "暂时没有内容", retry: () -> Unit) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 30.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -152,7 +142,7 @@ fun EntryRow(nav: Navigation, e: Entry) {
 }
 
 @Composable
-fun SearchBar(nav: Navigation) {
+fun SearchBar(nav: Navigation, refresh: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -170,7 +160,7 @@ fun SearchBar(nav: Navigation) {
             Label("搜索音乐、歌手、专辑", 14, muted, modifier = Modifier.padding(start = 8.dp))
         }
         Action("microphone", "听歌识曲") { nav.go("听歌识曲", "recognize") }
-        Action("refresh", "刷新推荐") { nav.retry++ }
+        Action("refresh", "刷新推荐", onClick = refresh)
         Action("settings", "设置") { nav.go("设置", "settings") }
     }
 }
@@ -231,156 +221,157 @@ fun Home(nav: Navigation) {
             in 14..17 -> "下午好"
             else -> "晚上好"
         }
-    var tag by remember { mutableStateOf("") }
-    var group by remember { mutableIntStateOf(0) }
-    val initial = remote(nav.retry, lib.username) { lib.api.call("everyday_style_recommend") }
+    val pages = LocalPages.current
+    var tag by rememberSaveable { mutableStateOf("") }
+    var group by rememberSaveable { mutableIntStateOf(0) }
+    val initial = pages.initial
     val groups =
         remember(initial.data) { initial.data.child("data").optJSONArray("tag_info").objects() }
     val tags = groups.getOrNull(group)?.optJSONArray("child").objects()
-    val picks =
-        if (tag.isBlank()) initial
-        else
-            remote(tag, nav.retry) {
-                lib.api.call("everyday_style_recommend", obj("tagids" to tag))
-            }
+    val picks = pages.style(tag)
     val songs = remember(picks.data) { picks.data.tracks() }
-    val album =
-        remote(nav.retry, lib.username) { lib.api.call("top_playlist", obj("withsong" to 0)) }
-    val lists = album.data.rows().mapNotNull { it.entry("playlist") }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
-        item { SearchBar(nav) }
-        item {
-            Spacer(Modifier.height(12.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Label(if (lib.signedIn) "Hi, ${lib.username} $greeting" else greeting, 26, bold = true, modifier = Modifier.weight(1f))
-                if (lib.signedIn) VipBadge(lib)
-            }
-            Label("由此开启好心情 ~", 14, muted, modifier = Modifier.padding(top = 5.dp, bottom = 22.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Shortcut("每日推荐", "为你量身定制", now.dayOfMonth.toString(), tint, Modifier.weight(1f)) {
-                    nav.go("每日推荐", "daily")
-                }
-                Shortcut("排行榜", "实时热门趋势", "TOP", Color(0xff44baf2), Modifier.weight(1f)) {
-                    nav.go("排行榜", "ranks")
-                }
-            }
-            Spacer(Modifier.height(16.dp))
-            if (lib.displayedLists.isNotEmpty()) {
-                Heading("我的歌单", "全部") { nav.tab = 2 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(lib.displayedLists) { list ->
-                        val entry = list.entry
-                        Column(
-                            Modifier.width(90.dp).clip(RoundedCornerShape(10.dp)).clickable {
-                                nav.open(entry)
-                            }
-                        ) {
-                            Cover(entry.cover, 90)
-                            Label(
-                                entry.title,
-                                13,
-                                bold = true,
-                                modifier = Modifier.padding(top = 5.dp),
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-            }
-            Heading("风格推荐", if (songs.isEmpty()) "" else "播放全部") { nav.play(songs) }
-            if (groups.isNotEmpty()) {
-                Row(
-                    Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(tile)
-                        .padding(4.dp)
-                ) {
-                    groups.forEachIndexed { i, g ->
-                        Box(
-                            Modifier.weight(1f)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (group == i) tint.copy(.12f) else Color.Transparent)
-                                .clickable { group = i }
-                                .padding(vertical = 9.dp),
-                            Alignment.Center,
-                        ) {
-                            Label(g.text("name"), 13, if (group == i) tint else muted, group == i)
-                        }
-                    }
-                }
-                key(group) {
-                    Horizontal {
-                        tags.forEach { item ->
-                            val id = item.text("id")
-                            Pill(
-                                item.text("name"),
-                                active = if (tag == "") item.optInt("default") == 1 else id == tag,
-                            ) {
-                                tag = if (id == tag) "" else id
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-        }
-        if (songs.isEmpty()) item { Status(picks, "暂时没有推荐歌曲") { nav.retry++ } }
-        tracks(nav, songs.take(6), true)
-        if (songs.size > 6)
+    val album = pages.albums
+    val requests = listOf(initial, picks, album).distinct()
+    fun refresh() = requests.forEach { it.refresh() }
+    val lists = remember(album.data) { album.data.rows().mapNotNull { it.entry("playlist") } }
+    Refreshable(*requests.toTypedArray()) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+            item { SearchBar(nav, ::refresh) }
             item {
-                Option("playlist", "查看全部推荐", "${songs.size} 首") { nav.go("风格推荐", "style", tag) }
-            }
-        if (lib.history.isNotEmpty()) {
-            item { Heading("最近播放", "全部") { nav.go("播放历史", "history") } }
-            tracks(nav, lib.history.take(3))
-        }
-        item {
-            Heading("推荐歌单", "更多") { nav.go("推荐歌单", "playlists") }
-            if (lists.isEmpty()) Status(album) { nav.retry++ }
-            else
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(lists.take(12)) { entry ->
-                        Column(Modifier.width(132.dp).clickable { nav.open(entry) }) {
-                            Cover(entry.cover, 132, 12)
-                            Label(
-                                entry.title,
-                                13,
-                                modifier = Modifier.padding(top = 7.dp),
-                                lines = 2,
-                            )
-                        }
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label(if (lib.signedIn) "Hi, ${lib.username} $greeting" else greeting, 26, bold = true, modifier = Modifier.weight(1f))
+                    if (lib.signedIn) VipBadge(lib)
+                }
+                Label("由此开启好心情 ~", 14, muted, modifier = Modifier.padding(top = 5.dp, bottom = 22.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Shortcut("每日推荐", "为你量身定制", now.dayOfMonth.toString(), tint, Modifier.weight(1f)) {
+                        nav.go("每日推荐", "daily")
+                    }
+                    Shortcut("排行榜", "实时热门趋势", "TOP", Color(0xff44baf2), Modifier.weight(1f)) {
+                        nav.go("排行榜", "ranks")
                     }
                 }
-            if (songs.isEmpty() && !picks.loading)
-                Option("folder", "本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
+                Spacer(Modifier.height(16.dp))
+                if (lib.displayedLists.isNotEmpty()) {
+                    Heading("我的歌单", "全部") { nav.tab = 2 }
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(lib.displayedLists) { list ->
+                            val entry = list.entry
+                            Column(
+                                Modifier.width(90.dp).clip(RoundedCornerShape(10.dp)).clickable {
+                                    nav.open(entry)
+                                }
+                            ) {
+                                Cover(entry.cover, 90)
+                                Label(
+                                    entry.title,
+                                    13,
+                                    bold = true,
+                                    modifier = Modifier.padding(top = 5.dp),
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
+                Heading("风格推荐", if (songs.isEmpty()) "" else "播放全部") { nav.play(songs) }
+                if (groups.isNotEmpty()) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(tile)
+                            .padding(4.dp)
+                    ) {
+                        groups.forEachIndexed { i, g ->
+                            Box(
+                                Modifier.weight(1f)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (group == i) tint.copy(.12f) else Color.Transparent)
+                                    .clickable { group = i }
+                                    .padding(vertical = 9.dp),
+                                Alignment.Center,
+                            ) {
+                                Label(g.text("name"), 13, if (group == i) tint else muted, group == i)
+                            }
+                        }
+                    }
+                    key(group) {
+                        Horizontal {
+                            tags.forEach { item ->
+                                val id = item.text("id")
+                                Pill(
+                                    item.text("name"),
+                                    active = if (tag == "") item.optInt("default") == 1 else id == tag,
+                                ) {
+                                    tag = if (id == tag) "" else id
+                                }
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+            if (songs.isEmpty()) item { Status(picks, "暂时没有推荐歌曲", ::refresh) }
+            tracks(nav, songs.take(6), true)
+            if (songs.size > 6)
+                item {
+                    Option("playlist", "查看全部推荐", "${songs.size} 首") { nav.go("风格推荐", "style", tag) }
+                }
+            if (lib.history.isNotEmpty()) {
+                item { Heading("最近播放", "全部") { nav.go("播放历史", "history") } }
+                tracks(nav, lib.history.take(3))
+            }
+            item {
+                Heading("推荐歌单", "更多") { nav.go("推荐歌单", "playlists") }
+                if (lists.isEmpty()) Status(album, retry = ::refresh)
+                else
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(lists.take(12)) { entry ->
+                            Column(Modifier.width(132.dp).clickable { nav.open(entry) }) {
+                                Cover(entry.cover, 132, 12)
+                                Label(
+                                    entry.title,
+                                    13,
+                                    modifier = Modifier.padding(top = 7.dp),
+                                    lines = 2,
+                                )
+                            }
+                        }
+                    }
+                if (songs.isEmpty() && !picks.loading)
+                    Option("folder", "本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
+            }
         }
     }
 }
 
 @Composable
 fun Explore(nav: Navigation) {
-    var tag by remember { mutableStateOf("全部") }
-    val res = remote(tag, nav.retry) { nav.library.api.call("top_song", obj("tab" to tag)) }
+    var tag by rememberSaveable { mutableStateOf("全部") }
+    val res = LocalPages.current.releases(tag)
     val songs = remember(res.data) { res.data.tracks() }
-    LazyColumn(Modifier.fillMaxSize()) {
-        item {
-            SearchBar(nav)
-            Heading("发现音乐")
-            Horizontal {
-                Pill("私人 FM", "radio", true) { nav.go("私人 FM", "fm") }
-                Pill("排行榜", "chart-bar") { nav.go("排行榜", "ranks") }
-                Pill("精选歌单", "playlist") { nav.go("精选歌单", "playlists") }
-                Pill("Hi-Res", "headphones") { nav.go("Hi-Res 歌单", "playlists", "11292") }
-            }
-            Heading("新歌速递", if (songs.isNotEmpty()) "播放全部" else "") { nav.play(songs) }
-            Horizontal {
-                listOf("全部", "华语", "欧美", "韩国", "日本").forEach { t ->
-                    Pill(t, active = tag == t) { tag = t }
+    Refreshable(res) {
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                SearchBar(nav) { res.refresh() }
+                Heading("发现音乐")
+                Horizontal {
+                    Pill("私人 FM", "radio", true) { nav.go("私人 FM", "fm") }
+                    Pill("排行榜", "chart-bar") { nav.go("排行榜", "ranks") }
+                    Pill("精选歌单", "playlist") { nav.go("精选歌单", "playlists") }
+                    Pill("Hi-Res", "headphones") { nav.go("Hi-Res 歌单", "playlists", "11292") }
+                }
+                Heading("新歌速递", if (songs.isNotEmpty()) "播放全部" else "") { nav.play(songs) }
+                Horizontal {
+                    listOf("全部", "华语", "欧美", "韩国", "日本").forEach { t ->
+                        Pill(t, active = tag == t) { tag = t }
+                    }
                 }
             }
+            if (songs.isEmpty()) item { Status(res) { res.refresh() } }
+            tracks(nav, songs)
         }
-        if (songs.isEmpty()) item { Status(res) { nav.retry++ } }
-        tracks(nav, songs)
     }
 }
 
@@ -445,49 +436,55 @@ fun Search(nav: Navigation) {
                 .map { it.text("HintInfo").clean() }
                 .filter { it.isNotBlank() }
                 .distinct()
-        LazyColumn {
-            item { Option("search", "搜索「$draft」", action = ::submit) }
-            items(hints) { hint ->
-                Option("music", hint) {
-                    nav.search(hint)
-                    keyboard?.hide()
+        Refreshable(result) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                item { Option("search", "搜索「$draft」", action = ::submit) }
+                items(hints) { hint ->
+                    Option("music", hint) {
+                        nav.search(hint)
+                        keyboard?.hide()
+                    }
                 }
             }
         }
     } else if (query.isBlank()) {
-        if (lib.searches.isNotEmpty()) {
-            Heading("搜索历史", "清空") { lib.search("") }
-            Horizontal {
-                lib.searches.forEach { s ->
-                    Pill(s) {
-                        nav.search(s)
-                        keyboard?.hide()
-                    }
-                }
-            }
-        }
         val hot = remote { lib.api.call("search_hot") }
-        val words =
-            hot.data
-                .rows()
-                .flatMap { it.optJSONArray("keywords").objects() }
-                .map { it.text("keyword") }
-                .filter { it.isNotBlank() }
-                .distinct()
-                .take(15)
-        if (words.isNotEmpty()) {
-            Heading("热门搜索")
-            Horizontal {
-                words.forEach { w ->
-                    Pill(w) {
-                        nav.search(w)
-                        keyboard?.hide()
+        Refreshable(hot) {
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                if (lib.searches.isNotEmpty()) {
+                    Heading("搜索历史", "清空") { lib.search("") }
+                    Horizontal {
+                        lib.searches.forEach { s ->
+                            Pill(s) {
+                                nav.search(s)
+                                keyboard?.hide()
+                            }
+                        }
                     }
                 }
+                val words =
+                    hot.data
+                        .rows()
+                        .flatMap { it.optJSONArray("keywords").objects() }
+                        .map { it.text("keyword") }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .take(15)
+                if (words.isNotEmpty()) {
+                    Heading("热门搜索")
+                    Horizontal {
+                        words.forEach { w ->
+                            Pill(w) {
+                                nav.search(w)
+                                keyboard?.hide()
+                            }
+                        }
+                    }
+                }
+                Heading("本地音乐")
+                Option("folder", "浏览本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
             }
         }
-        Heading("本地音乐")
-        Option("folder", "浏览本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
     } else if (type == "local") {
         val songs =
             (lib.local + lib.favorites + lib.history)
@@ -524,7 +521,7 @@ fun Catalogue(nav: Navigation, e: Entry) {
             else -> "song"
         }
     val res =
-        remote(e, number, nav.retry, nav.library.username) {
+        remote(e, number, nav.library.shelf, revision = nav.retry) {
             val args = obj("page" to number, "pagesize" to 50)
             val id = e.id
             when (e.kind) {
@@ -555,55 +552,55 @@ fun Catalogue(nav: Navigation, e: Entry) {
         }
     Column(Modifier.fillMaxSize()) {
         if (e.kind == "cloud" && nav.library.signedIn) CloudUpload(nav)
-    key(number) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
-            if (e.kind == "album") item { AccountActions(nav, e) }
-            if (e.cover.isNotBlank())
-                item {
-                    Row(
-                        Modifier.padding(vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Cover(e.cover, 92, 14)
-                        Column(Modifier.padding(start = 16.dp)) {
-                            Label(e.title, 18, bold = true, lines = 2)
-                            Label(e.sub, 13, muted, lines = 2)
+        Refreshable(res) {
+            key(number) {
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+                    if (e.kind == "album") item { AccountActions(nav, e) }
+                    if (e.cover.isNotBlank())
+                        item {
+                            Row(
+                                Modifier.padding(vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Cover(e.cover, 92, 14)
+                                Column(Modifier.padding(start = 16.dp)) {
+                                    Label(e.title, 18, bold = true, lines = 2)
+                                    Label(e.sub, 13, muted, lines = 2)
+                                }
+                            }
                         }
-                    }
+                    if (songs.isNotEmpty())
+                        item { Heading("单曲 · ${songs.size}", "播放全部") { nav.play(songs) } }
+                    if (songs.isEmpty() && entries.isEmpty())
+                        item {
+                            Status(res, if (e.kind == "result") "没有匹配的结果" else "暂无内容") { nav.retry++ }
+                            if (!nav.library.signedIn && e.kind in listOf("fm", "daily", "cloud", "mine"))
+                                Option("login", "登录酷狗") { nav.go("登录酷狗", "login") }
+                        }
+                    tracks(nav, songs)
+                    items(entries) { EntryRow(nav, it) }
+                    if (
+                        number > 1 ||
+                            (rows.size >= 50 && e.kind !in listOf("ranks", "daily", "style", "fm"))
+                    )
+                        item {
+                            Horizontal {
+                                if (number > 1) Pill("上一页", "chevron-left") { number-- }
+                                Label("第 $number 页", 14, muted)
+                                if (rows.size >= 50) Pill("下一页", "chevron-right") { number++ }
+                            }
+                        }
                 }
-            if (songs.isNotEmpty())
-                item { Heading("单曲 · ${songs.size}", "播放全部") { nav.play(songs) } }
-            if (songs.isEmpty() && entries.isEmpty())
-                item {
-                    Status(res, if (e.kind == "result") "没有匹配的结果" else "暂无内容") { nav.retry++ }
-                    if (!nav.library.signedIn && e.kind in listOf("fm", "daily", "cloud", "mine"))
-                        Option("login", "登录酷狗") { nav.go("登录酷狗", "login") }
-                }
-            tracks(nav, songs)
-            items(entries) { EntryRow(nav, it) }
-            if (
-                number > 1 ||
-                    (rows.size >= 50 && e.kind !in listOf("ranks", "daily", "style", "fm"))
-            )
-                item {
-                    Horizontal {
-                        if (number > 1) Pill("上一页", "chevron-left") { number-- }
-                        Label("第 $number 页", 14, muted)
-                        if (rows.size >= 50) Pill("下一页", "chevron-right") { number++ }
-                    }
-                }
+            }
         }
-    }
     }
 }
 
 @Composable
 private fun PlaylistTracks(nav: Navigation, e: Entry) {
-    val shelf = nav.library.shelf
-    key(e, shelf, nav.retry, shelf.revision) {
-        val status = remember { Remote() }
-        var songs by remember { mutableStateOf<List<Song>>(emptyList()) }
-        var loaded by remember { mutableIntStateOf(0) }
+    val status = LocalPages.current.playlist(e)
+    val songs = status.data
+    Refreshable(status) {
         var search by remember { mutableStateOf(false) }
         var query by remember { mutableStateOf("") }
         val visible =
@@ -617,16 +614,6 @@ private fun PlaylistTracks(nav: Navigation, e: Entry) {
                             it.album.contains(q, true)
                     }
             }
-        LaunchedEffect(status) {
-            try {
-                songs = nav.library.api.playlist(e.id, e.kind == "mine") { loaded = it }
-            } catch (ex: Exception) {
-                currentCoroutineContext().ensureActive()
-                status.error = ex.readable()
-            } finally {
-                status.loading = false
-            }
-        }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
             item {
                 Row(
@@ -637,7 +624,8 @@ private fun PlaylistTracks(nav: Navigation, e: Entry) {
                     Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
                         Label(e.title, 18, bold = true, lines = 2)
                         Label(
-                            if (status.loading && loaded > 0) "已读取 $loaded 首" else e.sub,
+                            if (status.loading && songs.isEmpty() && status.loaded > 0)
+                                "已读取 ${status.loaded} 首" else e.sub,
                             13,
                             muted,
                         )
@@ -657,7 +645,7 @@ private fun PlaylistTracks(nav: Navigation, e: Entry) {
                         placeholder = { Text("搜索歌曲、歌手或专辑") },
                         singleLine = true,
                     )
-                if (songs.isEmpty()) Status(status, "歌单暂无歌曲") { nav.retry++ }
+                if (songs.isEmpty()) Status(status, "歌单暂无歌曲") { status.refresh() }
                 else if (visible.isEmpty())
                     Label("没有匹配的歌曲", 14, muted, modifier = Modifier.padding(vertical = 16.dp))
                 else Heading("单曲 · ${visible.size}", "播放全部") { nav.play(visible) }

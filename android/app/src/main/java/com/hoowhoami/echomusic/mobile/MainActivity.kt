@@ -272,6 +272,17 @@ class Navigation(val p: PlaybackService) {
 @Composable
 fun EchoMusic(p: PlaybackService) {
     val nav = remember(p) { Navigation(p) }
+    val pages = key(p.library.shelf) {
+        val scope = rememberCoroutineScope()
+        remember { PageCache(scope, p.library.api) }
+    }
+    CompositionLocalProvider(LocalPages provides pages) { EchoContent(nav) }
+}
+
+@Composable
+private fun EchoContent(nav: Navigation) {
+    val p = nav.p
+    val pages = LocalPages.current
     val lib = p.library
     val scope = rememberCoroutineScope()
     val shelf = lib.shelf
@@ -443,6 +454,8 @@ fun EchoMusic(p: PlaybackService) {
                                                 "settings",
                                                 "extensions",
                                                 "login",
+                                                "recognize",
+                                                "import",
                                                 "about",
                                                 "local",
                                                 "likes",
@@ -450,7 +463,11 @@ fun EchoMusic(p: PlaybackService) {
                                                 "licenses",
                                             )
                                     )
-                                        Action("refresh", "刷新") { nav.retry++ }
+                                        Action("refresh", "刷新") {
+                                            if (page.kind == "mine" || page.kind == "playlist")
+                                                pages.playlist(page).refresh()
+                                            else nav.retry++
+                                        }
                                 }
                             }
                             if (page == null)

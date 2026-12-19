@@ -3,6 +3,7 @@ package com.hoowhoami.echomusic.mobile
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -11,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.*
@@ -121,15 +123,20 @@ fun PlayerScreen(nav: Navigation) {
     val lib = nav.library
     val liked = lib.liked(s)
     val coverColor = if (p.plugins.active(COVER_COLOR)) artworkColor(s.cover) else null
-    var rows by remember(s.id, nav.lyricRevision) { mutableStateOf<List<Line>?>(null) }
+    var rows by remember(s.id) { mutableStateOf<List<Line>?>(null) }
     var failed by remember(s.id, nav.lyricRevision) { mutableStateOf(false) }
+    var loading by remember(s.id, nav.lyricRevision) { mutableStateOf(true) }
     LaunchedEffect(s.id, nav.lyricRevision) {
         try {
             rows = lib.loadLyrics(s)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            failed = true
-            rows = emptyList()
+            if (rows.isNullOrEmpty()) {
+                failed = true
+                rows = emptyList()
+            } else p.message = "刷新失败，已保留原歌词"
+        } finally {
+            loading = false
         }
     }
     Box(
@@ -172,12 +179,27 @@ fun PlayerScreen(nav: Navigation) {
                 contentAlignment = Alignment.Center,
             ) {
                 val wide = maxWidth > 540.dp
-                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                val swipe = if (wide) Modifier else Modifier.pointerInput(nav) {
+                    val threshold = 42.dp.toPx()
+                    var distance = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { distance = 0f },
+                        onHorizontalDrag = { _, delta -> distance += delta },
+                        onDragEnd = {
+                            if (distance > threshold) nav.lyrics = false
+                            else if (distance < -threshold) nav.lyrics = true
+                        },
+                    )
+                }
+                Row(Modifier.fillMaxSize().then(swipe), verticalAlignment = Alignment.CenterVertically) {
                     if (!nav.lyrics || wide) {
                         val h = this@BoxWithConstraints.maxHeight.value
                         val captions = !wide && !rows.isNullOrEmpty() && h > 103
-                        val compact = h < 240
-                        val reserve = if (captions) (if (compact) 44 else 100) else 8
+                        val line = with(LocalDensity.current) { (lib.coverLyricSize * 1.4f).sp.toDp() }
+                        val compact = h < maxOf(240f, line.value * 3 + 144f)
+                        val captionHeight = if (compact) maxOf(38.dp, line + 10.dp)
+                            else maxOf(92.dp, line * 3 + 24.dp)
+                        val reserve = if (captions) captionHeight.value + 8 else 8f
                         val size =
                             minOf(
                                     (h - reserve) * .94f,
@@ -192,11 +214,16 @@ fun PlayerScreen(nav: Navigation) {
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             AlbumArtwork(nav, s, size)
-                            if (captions) CoverLyrics(nav, s, rows.orEmpty(), compact)
+                            if (captions) CoverLyrics(nav, s, rows.orEmpty(), compact, captionHeight)
                         }
                     }
                     if (nav.lyrics || wide)
-                        Box(Modifier.weight(if (wide) 1.3f else 1f)) {
+                        Refreshable(
+                            loading && rows != null,
+                            { nav.lyricRevision++ },
+                            Modifier.weight(if (wide) 1.3f else 1f),
+                            enabled = !loading && s.hash.isNotEmpty(),
+                        ) {
                             LyricView(nav, s, rows, failed)
                         }
                 }
@@ -331,7 +358,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
     val lines = rows
     if (lines.isNullOrEmpty()) {
         Column(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -485,7 +512,7 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int) {
 }
 
 @Composable
-private fun CoverLyrics(nav: Navigation, s: Song, lines: List<Line>, compact: Boolean) {
+private fun CoverLyrics(nav: Navigation, s: Song, lines: List<Line>, compact: Boolean, height: Dp) {
     val offset = remember(s.id, nav.lyricRevision) { nav.library.prefs.getInt("offset:${s.id}", 0) }
     val active by
         remember(lines, offset) {
@@ -495,7 +522,7 @@ private fun CoverLyrics(nav: Navigation, s: Song, lines: List<Line>, compact: Bo
                     .let { if (it < 0) -it - 2 else it }
             }
         }
-    val height = if (compact) 38.dp else 92.dp
+    val size = nav.library.coverLyricSize
     Box(
         Modifier.fillMaxWidth()
             .height(height)
@@ -540,7 +567,8 @@ private fun CoverLyrics(nav: Navigation, s: Song, lines: List<Line>, compact: Bo
                         Text(
                             lines.getOrNull(center + i)?.text.orEmpty(),
                             color = if (focused) Color.White else Color.White.copy(.63f),
-                            fontSize = if (focused) 16.sp else 13.sp,
+                            fontSize = if (focused) size.sp else (size * .8125f).sp,
+                            lineHeight = (size * 1.4f).sp,
                             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
                             textAlign = TextAlign.Center,
                             maxLines = 1,

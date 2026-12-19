@@ -31,117 +31,119 @@ fun Mine(nav: Navigation) {
     var filter by androidx.compose.runtime.saveable.rememberSaveable(shelf) { mutableStateOf("全部") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    LazyColumn(
-        Modifier.fillMaxSize(),
-        state = listState,
-        contentPadding = PaddingValues(bottom = 18.dp),
-    ) {
-        item {
-            Row(
-                Modifier.padding(vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (loggedIn) {
-                    if (lib.avatar.isBlank()) Glyph("user-circle", 42, tint)
-                    else Cover(lib.avatar, 42, 21)
-                    Spacer(Modifier.width(10.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Label(
-                        if (loggedIn) lib.username.ifBlank { "我的音乐" } else "我的音乐",
-                        if (loggedIn) 20 else 22,
-                        bold = true,
-                    )
-                    if (loggedIn) VipBadge(lib)
-                }
-                if (loggedIn) {
-                    if (!creating) Action("playlist-add", "新建酷狗歌单") { creating = true }
-                    if (shelf.loading)
-                        CircularProgressIndicator(
-                            Modifier.padding(12.dp).size(21.dp),
-                            color = tint,
-                            strokeWidth = 2.dp,
+    Refreshable(shelf.loading && shelf.revision > 0, shelf::refresh, enabled = loggedIn && filter != "本机") {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(bottom = 18.dp),
+        ) {
+            item {
+                Row(
+                    Modifier.padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (loggedIn) {
+                        if (lib.avatar.isBlank()) Glyph("user-circle", 42, tint)
+                        else Cover(lib.avatar, 42, 21)
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Column(Modifier.weight(1f)) {
+                        Label(
+                            if (loggedIn) lib.username.ifBlank { "我的音乐" } else "我的音乐",
+                            if (loggedIn) 20 else 22,
+                            bold = true,
                         )
-                    else Action("refresh", "刷新歌单") { shelf.refresh() }
+                        if (loggedIn) VipBadge(lib)
+                    }
+                    if (loggedIn) {
+                        if (!creating) Action("playlist-add", "新建酷狗歌单") { creating = true }
+                        if (shelf.loading)
+                            CircularProgressIndicator(
+                                Modifier.padding(12.dp).size(21.dp),
+                                color = tint,
+                                strokeWidth = 2.dp,
+                            )
+                        else Action("refresh", "刷新歌单") { shelf.refresh() }
+                    }
+                    Action("settings", "设置") { nav.go("设置", "settings") }
                 }
-                Action("settings", "设置") { nav.go("设置", "settings") }
+                if (!loggedIn) {
+                    Option("user-circle", "登录酷狗", "手机号或扫码登录") { nav.go("登录酷狗", "login") }
+                    Option("heart", "我最喜爱", "${lib.favorites.size} 首") { nav.go("我最喜爱", "likes") }
+                    Option("history", "播放历史", "${lib.history.size} 首") { nav.go("播放历史", "history") }
+                    Option("folder", "本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
+                    Option("cloud", "音乐云盘") { nav.go("登录酷狗", "login") }
+                    Option("download", "导入歌单", "本机 / 跨平台") { nav.go("导入歌单", "import") }
+                } else {
+                    if (creating) NewAccountPlaylist(nav) { creating = false }
+                    Horizontal {
+                        Pill("播放历史", "history") { nav.go("播放历史", "history") }
+                        Pill("音乐云盘", "cloud") { nav.go("音乐云盘", "cloud") }
+                        Pill("本地音乐", "folder") { nav.go("本地音乐", "local") }
+                        Pill("导入歌单", "download") { nav.go("导入歌单", "import") }
+                    }
+                    Horizontal {
+                        listOf("全部", "自建", "收藏", "专辑", "本机").forEach { label ->
+                            Pill(label, active = filter == label) {
+                                filter = label
+                                scope.launch { listState.scrollToItem(0) }
+                            }
+                        }
+                    }
+                    if (filter != "本机") {
+                        if (shelf.error.isNotEmpty())
+                            Option("refresh", "重新加载歌单", shelf.error) { shelf.refresh() }
+                        else if (shelf.loading && shelf.lists.isEmpty())
+                            Label("正在读取账号歌单…", 14, muted, modifier = Modifier.padding(vertical = 18.dp))
+                        else if (
+                            !shelf.loading &&
+                                groups.none { (g, _) -> filter == "全部" || filter == g.filterName() }
+                        )
+                            Label("暂无相关歌单或专辑", 14, muted, modifier = Modifier.padding(vertical = 18.dp))
+                    }
+                }
             }
-            if (!loggedIn) {
-                Option("user-circle", "登录酷狗", "手机号或扫码登录") { nav.go("登录酷狗", "login") }
-                Option("heart", "我最喜爱", "${lib.favorites.size} 首") { nav.go("我最喜爱", "likes") }
-                Option("history", "播放历史", "${lib.history.size} 首") { nav.go("播放历史", "history") }
-                Option("folder", "本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
-                Option("cloud", "音乐云盘") { nav.go("登录酷狗", "login") }
-                Option("download", "导入歌单", "本机 / 跨平台") { nav.go("导入歌单", "import") }
-            } else {
-                if (creating) NewAccountPlaylist(nav) { creating = false }
-                Horizontal {
-                    Pill("播放历史", "history") { nav.go("播放历史", "history") }
-                    Pill("音乐云盘", "cloud") { nav.go("音乐云盘", "cloud") }
-                    Pill("本地音乐", "folder") { nav.go("本地音乐", "local") }
-                    Pill("导入歌单", "download") { nav.go("导入歌单", "import") }
-                }
-                Horizontal {
-                    listOf("全部", "自建", "收藏", "专辑", "本机").forEach { label ->
-                        Pill(label, active = filter == label) {
-                            filter = label
-                            scope.launch { listState.scrollToItem(0) }
+            items(nav.p.plugins.actions.filter { it.kind == "sidebar" }) { action ->
+                Option("puzzle", action.label) { nav.p.plugins.invoke(action) }
+            }
+            if (loggedIn) {
+                for (group in ShelfGroup.entries) {
+                    val rows = groups[group].orEmpty()
+                    val name = group.filterName()
+                    if (rows.isNotEmpty() && (filter == "全部" || filter == name)) {
+                        item { Heading("${group.label} · ${rows.size}") }
+                        items(rows, key = { "${it.entry.kind}:${it.entry.id}" }) {
+                            EntryRow(nav, it.entry)
                         }
                     }
                 }
-                if (filter != "本机") {
-                    if (shelf.error.isNotEmpty())
-                        Option("refresh", "重新加载歌单", shelf.error) { shelf.refresh() }
-                    else if (shelf.loading && shelf.lists.isEmpty())
-                        Label("正在读取账号歌单…", 14, muted, modifier = Modifier.padding(vertical = 18.dp))
-                    else if (
-                        !shelf.loading &&
-                            groups.none { (g, _) -> filter == "全部" || filter == g.filterName() }
-                    )
-                        Label("暂无相关歌单或专辑", 14, muted, modifier = Modifier.padding(vertical = 18.dp))
-                }
             }
-        }
-        items(nav.p.plugins.actions.filter { it.kind == "sidebar" }) { action ->
-            Option("puzzle", action.label) { nav.p.plugins.invoke(action) }
-        }
-        if (loggedIn) {
-            for (group in ShelfGroup.entries) {
-                val rows = groups[group].orEmpty()
-                val name = group.filterName()
-                if (rows.isNotEmpty() && (filter == "全部" || filter == name)) {
-                    item { Heading("${group.label} · ${rows.size}") }
-                    items(rows, key = { "${it.entry.kind}:${it.entry.id}" }) {
-                        EntryRow(nav, it.entry)
+            if (
+                !loggedIn ||
+                    filter == "本机" ||
+                    filter == "全部" && (!shelf.loading || shelf.lists.isNotEmpty())
+            ) {
+                item {
+                    Heading("本机歌单", "新建") {
+                        nav.actionSong = null
+                        nav.dialog = "new"
                     }
+                    if (loggedIn)
+                        Option("heart", "本机喜爱", "${lib.favorites.size} 首") { nav.go("本机喜爱", "likes") }
                 }
-            }
-        }
-        if (
-            !loggedIn ||
-                filter == "本机" ||
-                filter == "全部" && (!shelf.loading || shelf.lists.isNotEmpty())
-        ) {
-            item {
-                Heading("本机歌单", "新建") {
-                    nav.actionSong = null
-                    nav.dialog = "new"
+                items(lib.playlists) { name ->
+                    val songs = remember(name, lib.revision) { lib.localPlaylist(name) }
+                    EntryRow(
+                        nav,
+                        Entry(
+                            name,
+                            "playlistLocal",
+                            name,
+                            "${songs.size} 首",
+                            songs.firstOrNull()?.cover.orEmpty(),
+                        ),
+                    )
                 }
-                if (loggedIn)
-                    Option("heart", "本机喜爱", "${lib.favorites.size} 首") { nav.go("本机喜爱", "likes") }
-            }
-            items(lib.playlists) { name ->
-                val songs = remember(name, lib.revision) { lib.load("list:$name") }
-                EntryRow(
-                    nav,
-                    Entry(
-                        name,
-                        "playlistLocal",
-                        name,
-                        "${songs.size} 首",
-                        songs.firstOrNull()?.cover.orEmpty(),
-                    ),
-                )
             }
         }
     }
@@ -196,7 +198,7 @@ fun Page(nav: Navigation, e: Entry) {
                     "likes" -> lib.favorites
                     "history" -> lib.history
                     "local" -> lib.local
-                    else -> remember(e, lib.revision) { lib.load("list:${e.id}") }
+                    else -> remember(e, lib.revision) { lib.localPlaylist(e.id) }
                 }
             LazyColumn(Modifier.fillMaxSize()) {
                 if (e.kind == "local")
@@ -313,7 +315,7 @@ fun Settings(nav: Navigation) {
             nav.sheet = "sleep"
         }
         Heading("关于")
-        Label("EchoMusic · Android 0.1.7", 15, bold = true)
+        Label("EchoMusic · Android 0.1.8", 15, bold = true)
         Label(
             "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
             13,
@@ -331,7 +333,7 @@ fun Settings(nav: Navigation) {
 fun Comments(nav: Navigation, e: Entry) {
     var page by remember { mutableIntStateOf(1) }
     val result =
-        remote(e, page, nav.retry) {
+        remote(e, page, revision = nav.retry) {
             val args = obj("mixsongid" to e.id, "page" to page, "pagesize" to 30)
             if (e.kind == "comments") nav.library.api.call("comment_music", args)
             else
@@ -352,54 +354,56 @@ fun Comments(nav: Navigation, e: Entry) {
                 .ifEmpty { root.rows() }
                 .distinctBy { it.text("id", "tid", "content") }
         }
-    key(page) {
-        LazyColumn {
-            if (comments.isEmpty()) item { Status(result, "暂无评论") { nav.retry++ } }
-            items(comments) { r ->
-                val id = r.text("tid", "id", "comment_id")
-                val replies = r.text("reply_count", "reply_num", "replycount")
-                Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                    Label(
-                        r.text("user_name", "nickname", "username")
-                            .ifEmpty { r.child("user_info").text("nickname", "name") }
-                            .ifBlank { "酷狗用户" },
-                        14,
-                        tint,
-                        true,
-                    )
-                    Label(
-                        r.text("content", "text", "message").clean(),
-                        15,
-                        lines = 40,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+    Refreshable(result) {
+        key(page) {
+            LazyColumn(Modifier.fillMaxSize()) {
+                if (comments.isEmpty()) item { Status(result, "暂无评论") { nav.retry++ } }
+                items(comments) { r ->
+                    val id = r.text("tid", "id", "comment_id")
+                    val replies = r.text("reply_count", "reply_num", "replycount")
+                    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
                         Label(
-                            r.text("addtime", "time", "create_time"),
-                            12,
-                            muted,
-                            modifier = Modifier.weight(1f),
+                            r.text("user_name", "nickname", "username")
+                                .ifEmpty { r.child("user_info").text("nickname", "name") }
+                                .ifBlank { "酷狗用户" },
+                            14,
+                            tint,
+                            true,
                         )
-                        if (e.kind == "comments" && id.isNotEmpty() && replies != "0")
-                            Pill(replies.ifEmpty { "查看" } + " 回复") {
-                                nav.open(
-                                    Entry(
-                                        "评论回复",
-                                        "replies",
-                                        e.id,
-                                        id,
-                                        r.text("special_id", "childrenid"),
+                        Label(
+                            r.text("content", "text", "message").clean(),
+                            15,
+                            lines = 40,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Label(
+                                r.text("addtime", "time", "create_time"),
+                                12,
+                                muted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (e.kind == "comments" && id.isNotEmpty() && replies != "0")
+                                Pill(replies.ifEmpty { "查看" } + " 回复") {
+                                    nav.open(
+                                        Entry(
+                                            "评论回复",
+                                            "replies",
+                                            e.id,
+                                            id,
+                                            r.text("special_id", "childrenid"),
+                                        )
                                     )
-                                )
-                            }
+                                }
+                        }
                     }
+                    HorizontalDivider(color = tile)
                 }
-                HorizontalDivider(color = tile)
-            }
-            item {
-                Horizontal {
-                    if (page > 1) Pill("上一页") { page-- }
-                    if (comments.size >= 30) Pill("下一页") { page++ }
+                item {
+                    Horizontal {
+                        if (page > 1) Pill("上一页") { page-- }
+                        if (comments.size >= 30) Pill("下一页") { page++ }
+                    }
                 }
             }
         }
@@ -409,30 +413,38 @@ fun Comments(nav: Navigation, e: Entry) {
 @Composable
 fun Video(nav: Navigation, hash: String) {
     val ctx = LocalContext.current
-    val result = remote(hash, nav.retry) { nav.library.api.call("video_url", obj("hash" to hash)) }
+    val result = remote(hash, revision = nav.retry) { nav.library.api.call("video_url", obj("hash" to hash)) }
     val data = result.data.child("data")
     val url =
         (data.optJSONObject(hash.lowercase())
                 ?: data.keys().asSequence().firstOrNull()?.let { data.optJSONObject(it) })
             ?.audioUrl()
             .orEmpty()
-    if (url.isEmpty()) {
-        Status(result, "视频暂时无法播放") { nav.retry++ }
-        return
+    Refreshable(result) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val height = maxHeight
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).height(height)) {
+                if (url.isEmpty()) {
+                    Status(result, "视频暂时无法播放") { nav.retry++ }
+                    return@Column
+                }
+                val video = remember(url) { ExoPlayer.Builder(ctx).build() }
+                DisposableEffect(video) {
+                    nav.p.player.pause()
+                    video.setMediaItem(MediaItem.fromUri(url))
+                    video.prepare()
+                    video.play()
+                    onDispose { video.release() }
+                }
+                LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { video.pause() }
+                AndroidView(
+                    factory = { PlayerView(it).apply { player = video } },
+                    update = { it.player = video },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
     }
-    val video = remember(url) { ExoPlayer.Builder(ctx).build() }
-    DisposableEffect(video) {
-        nav.p.player.pause()
-        video.setMediaItem(MediaItem.fromUri(url))
-        video.prepare()
-        video.play()
-        onDispose { video.release() }
-    }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { video.pause() }
-    AndroidView(
-        factory = { PlayerView(it).apply { player = video } },
-        modifier = Modifier.fillMaxSize(),
-    )
 }
 
 @Composable

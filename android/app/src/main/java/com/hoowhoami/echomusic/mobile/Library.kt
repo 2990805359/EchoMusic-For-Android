@@ -119,6 +119,7 @@ class Library(
     var translation by mutableStateOf(prefs.getBoolean("translation", true))
     var roma by mutableStateOf(prefs.getBoolean("roma", false))
     var lyricSize by mutableIntStateOf(prefs.getInt("lyricSize", 25))
+    var coverLyricSize by mutableIntStateOf(prefs.getInt("coverLyricSize", 16).coerceIn(12, 28))
     var favorites by mutableStateOf(load("likes"))
     var history by mutableStateOf(load("history"))
     var local by mutableStateOf(load("local"))
@@ -141,10 +142,14 @@ class Library(
             .putBoolean("translation", translation)
             .putBoolean("roma", roma)
             .putInt("lyricSize", lyricSize)
+            .putInt("coverLyricSize", coverLyricSize)
             .apply()
     }
 
     fun load(key: String) = decodeSongs(prefs.getString(key, "[]"))
+
+    private val localLists = mutableMapOf<String, List<Song>>()
+    fun localPlaylist(name: String) = localLists.getOrPut(name) { load("list:$name") }
 
     fun save(key: String, list: List<Song>) = prefs.edit().putString(key, list.encode()).apply()
 
@@ -168,6 +173,7 @@ class Library(
     }
 
     fun changePlaylist(name: String, songs: List<Song>?) {
+        if (songs == null) localLists.remove(name) else localLists[name] = songs
         playlists = if (songs == null) playlists - name else (playlists + name).distinct()
         prefs
             .edit()
@@ -178,7 +184,7 @@ class Library(
     }
 
     fun add(name: String, s: Song) =
-        changePlaylist(name, (load("list:$name") + s).distinctBy { it.id })
+        changePlaylist(name, (localPlaylist(name) + s).distinctBy { it.id })
 
     suspend fun import(uris: List<Uri>): List<Song> {
         val songs =

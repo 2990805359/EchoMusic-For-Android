@@ -30,20 +30,35 @@ private fun qr(url: String): ImageBitmap {
 @Composable
 fun Login(nav: Navigation) {
     var method by remember { mutableIntStateOf(0) }
+    val qr = remember(method) { QrRefresh() }
+    Refreshable(qr.loading && qr.attempt > 0, qr::reload, enabled = qr.visible && !qr.loading) {
+        LoginForm(nav, method, qr) { method = it }
+    }
+}
+
+private class QrRefresh {
+    var attempt by mutableIntStateOf(0)
+    var loading by mutableStateOf(false)
+    var visible by mutableStateOf(false)
+    fun reload() { attempt++ }
+}
+
+@Composable
+private fun LoginForm(nav: Navigation, method: Int, qr: QrRefresh, select: (Int) -> Unit) {
     Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         Horizontal {
-            Pill("验证码登录", active = method == 0) { method = 0 }
-            Pill("扫码登录", active = method == 1) { method = 1 }
-            Pill("QQ 登录", "brand-qq", method == 2) { method = 2 }
+            Pill("验证码登录", active = method == 0) { select(0) }
+            Pill("扫码登录", active = method == 1) { select(1) }
+            Pill("QQ 登录", "brand-qq", method == 2) { select(2) }
         }
         when (method) {
             0 -> SmsLogin(nav)
-            1 -> QrLogin(nav)
-            else -> QqLinkedLogin(nav)
+            1 -> QrLogin(nav, qr)
+            else -> QqLinkedLogin(nav, qr)
         }
         Label(
             "登录请求由本机直接发送至酷狗。登录信息使用 Android 密钥库加密保存。",
@@ -67,12 +82,17 @@ private suspend fun Navigation.completeLogin(data: org.json.JSONObject) {
 }
 
 @Composable
-private fun QrLogin(nav: Navigation) {
-    var attempt by remember { mutableIntStateOf(0) }
+private fun QrLogin(nav: Navigation, refresh: QrRefresh) {
+    val attempt = refresh.attempt
+    DisposableEffect(refresh) {
+        refresh.visible = true
+        onDispose { refresh.visible = false }
+    }
     var image by remember(attempt) { mutableStateOf<ImageBitmap?>(null) }
     var message by remember(attempt) { mutableStateOf("正在获取二维码…") }
     var failed by remember(attempt) { mutableStateOf(false) }
     LaunchedEffect(attempt) {
+        refresh.loading = true
         try {
             val api = nav.library.api
             val key = api.call("login_qr_key").child("data").text("qrcode", "key")
@@ -84,6 +104,7 @@ private fun QrLogin(nav: Navigation) {
                             android.net.Uri.encode(key)
                     )
                 }
+            refresh.loading = false
             message = SCAN_WAIT
             val account =
                 withTimeoutOrNull(150_000) { api.waitForScan(key) { message = it } }
@@ -93,6 +114,7 @@ private fun QrLogin(nav: Navigation) {
             currentCoroutineContext().ensureActive()
             message = e.readable()
             failed = true
+            refresh.loading = false
             image = null
         }
     }
@@ -106,7 +128,7 @@ private fun QrLogin(nav: Navigation) {
     }
     Label(message, 15, lines = 3)
     if (image != null || failed)
-        Pill(if (failed) "重新获取" else "刷新二维码", "refresh", true) { attempt++ }
+        Pill(if (failed) "重新获取" else "刷新二维码", "refresh", true, refresh::reload)
 }
 
 @Composable
@@ -242,7 +264,7 @@ private fun SmsLogin(nav: Navigation) {
 }
 
 @Composable
-private fun QqLinkedLogin(nav: Navigation) {
+private fun QqLinkedLogin(nav: Navigation, qr: QrRefresh) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var ready by remember { mutableStateOf(false) }
     var missing by remember { mutableStateOf(false) }
@@ -270,7 +292,7 @@ private fun QqLinkedLogin(nav: Navigation) {
         if (missing) Label("未检测到酷狗客户端，可在另一台设备登录。", 13, muted, lines = 2)
     } else {
         Label("请用已通过 QQ 登录的酷狗客户端扫码并确认", 14, muted, lines = 2)
-        QrLogin(nav)
+        QrLogin(nav, qr)
         TextButton(onClick = { ready = false }) { Text("返回账号说明") }
     }
 }

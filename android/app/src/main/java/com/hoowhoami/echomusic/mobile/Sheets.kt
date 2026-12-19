@@ -16,6 +16,7 @@ import kotlinx.coroutines.*
 @Composable
 fun Sheet(nav: Navigation) {
     val p = nav.p
+    val pages = LocalPages.current
     val lib = nav.library
     val ctx = LocalContext.current
     val s = nav.actionSong ?: p.current
@@ -84,13 +85,7 @@ fun Sheet(nav: Navigation) {
             }
         } else
             key(nav.sheet) {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .heightIn(max = 580.dp)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 22.dp)
-                        .padding(bottom = 30.dp)
-                ) {
+                SheetBody(nav, s) {
                     when (nav.sheet) {
                         "cast" -> CastControls(p)
                         "plugins" -> {
@@ -184,7 +179,7 @@ fun Sheet(nav: Navigation) {
                                         val name = nav.page!!.id
                                         lib.changePlaylist(
                                             name,
-                                            lib.load("list:$name").filterNot { it.id == s.id },
+                                            lib.localPlaylist(name).filterNot { it.id == s.id },
                                         )
                                         close()
                                     }
@@ -245,6 +240,7 @@ fun Sheet(nav: Navigation) {
                                                             )
                                                         if (response.optInt("status") != 1)
                                                             throw MusicError("未确认添加成功，请先刷新歌单")
+                                                        pages.playlistChanged(entry)
                                                         shelf.refresh()
                                                         p.message = "已添加到 ${entry.title}"
                                                         close()
@@ -355,6 +351,13 @@ fun Sheet(nav: Navigation) {
                                 valueRange = 16f..34f,
                                 onValueChangeFinished = lib::saveSettings,
                             )
+                            Label("封面页歌词大小调整  ${lib.coverLyricSize}", 15)
+                            Slider(
+                                lib.coverLyricSize.toFloat(),
+                                { lib.coverLyricSize = it.roundToInt() },
+                                valueRange = 12f..28f,
+                                onValueChangeFinished = lib::saveSettings,
+                            )
                             p.current?.let { track ->
                                 val key = "offset:${track.id}"
                                 var value by
@@ -414,6 +417,23 @@ fun Sheet(nav: Navigation) {
                     }
                 }
             }
+    }
+}
+
+@Composable
+private fun SheetBody(nav: Navigation, song: Song?, content: @Composable ColumnScope.() -> Unit) {
+    val shelf = nav.library.shelf
+    val addOnline = nav.sheet == "add" && nav.library.signedIn && song != null &&
+        song.hash.isNotEmpty() && !song.cloud && song.local.isEmpty()
+    Refreshable(addOnline && shelf.loading, shelf::refresh, enabled = addOnline && !shelf.loading) {
+        Column(
+            Modifier.fillMaxWidth()
+                .heightIn(max = 580.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp)
+                .padding(bottom = 30.dp),
+            content = content,
+        )
     }
 }
 
