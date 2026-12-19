@@ -154,7 +154,7 @@ class MusicDownloads(
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {
-                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.14 (Android)").build()
+                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.15 (Android)").build()
                 client.newCall(request).execute().use { response ->
                     if (response.code != 200) return@use
                     val body = response.body ?: return@use

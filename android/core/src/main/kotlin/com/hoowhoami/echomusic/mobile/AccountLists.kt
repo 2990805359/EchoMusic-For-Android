@@ -71,14 +71,15 @@ fun JSONObject.accountList(owner: String): AccountList? {
         }
     }
     if (id.isEmpty()) return null
-    val count = text("song_count", "songcount", "count").toIntOrNull()?.let { "$it 首" }
+    val trackCount = text("song_count", "songcount", "count").toIntOrNull()
+    val count = trackCount?.let { "$it 首" }
     val nick =
         if (!own)
             text("nickname", "username", "list_create_username").clean().takeIf { it.isNotBlank() }
         else null
     val sub = listOfNotNull(count, nick).joinToString(" · ")
     return AccountList(
-        Entry(name, kind, id, sub, text("pic", "imgurl", "cover", "img").cover()),
+        Entry(name, kind, id, sub, text("pic", "imgurl", "cover", "img").cover(), trackCount),
         group,
         pinned,
         optInt("sort", Int.MAX_VALUE),

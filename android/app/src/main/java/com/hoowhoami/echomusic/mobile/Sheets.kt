@@ -18,14 +18,22 @@ internal fun SelectionBar(nav: Navigation) {
     val songs = nav.selection.toList()
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
         Action("x", "取消多选", touch = 38) { nav.selection.clear() }
+        if (nav.selectingAll) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+            Label("正在读取完整歌单…", 14, modifier = Modifier.padding(start = 10.dp))
+            return@Row
+        }
         Label("已选 ${songs.size}", 14, modifier = Modifier.weight(1f))
-        TextButton(onClick = {
+        nav.selectPlaylist?.let { select ->
+            TextButton(onClick = select, contentPadding = PaddingValues(2.dp)) { Text("全选") }
+        }
+        TextButton(contentPadding = PaddingValues(6.dp), onClick = {
             nav.addSongs = songs
             nav.actionSong = songs.firstOrNull()
             nav.sheet = "add"
         }) { Text("添加到歌单") }
         if (songs.any { it.local.isEmpty() && it.hash.isNotBlank() })
-            TextButton(onClick = {
+            TextButton(contentPadding = PaddingValues(6.dp), onClick = {
                 nav.p.downloads.start(songs)
                 nav.selection.clear()
             }) { Text("批量下载") }

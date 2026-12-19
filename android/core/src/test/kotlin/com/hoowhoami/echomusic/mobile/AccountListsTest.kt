@@ -114,7 +114,7 @@ class AccountListsTest {
         val lists = api.accountPlaylists("17")
         assertEquals(listOf(1, 2), requests)
         assertEquals(33, lists.size)
-        assertEquals(Entry("我的最爱", "mine", "99", "43 首"), lists.first().entry)
+        assertEquals(Entry("我的最爱", "mine", "99", "43 首", trackCount = 43), lists.first().entry)
         assertEquals("30", lists[1].entry.id)
         assertEquals("collection_3_20_31_1", lists.single { it.group == ShelfGroup.SAVED }.entry.id)
         assertEquals("123", lists.single { it.group == ShelfGroup.ALBUM }.entry.id)

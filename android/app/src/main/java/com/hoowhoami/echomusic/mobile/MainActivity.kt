@@ -239,6 +239,13 @@ class Navigation(val p: PlaybackService) {
     var full by mutableStateOf(false)
     var lyrics by mutableStateOf(false)
     var sheet by mutableStateOf("")
+    var selectingAll by mutableStateOf(false)
+    var selectPlaylist by mutableStateOf<(() -> Unit)?>(null)
+    fun selectAll(songs: List<Song>) {
+        if (selection.isEmpty()) return
+        selection.clear()
+        selection.addAll(songs.distinctBy { it.id })
+    }
     val selection = mutableStateListOf<Song>()
     var addSongs by mutableStateOf(emptyList<Song>())
     fun toggleSelection(song: Song) {
@@ -346,6 +353,7 @@ private fun EchoContent(nav: Navigation) {
     val scope = rememberCoroutineScope()
     val shelf = lib.shelf
     if (shelf.owner.isNotEmpty()) {
+        LaunchedEffect(shelf) { p.rewards.start() }
         androidx.lifecycle.compose.LifecycleResumeEffect(shelf) {
             val task = scope.launch {
                 while (isActive) {

@@ -18,6 +18,7 @@ data class PagedResults(
     val offset: Int = 0,
     val more: Boolean = false,
     val bytes: Long = 0,
+    val total: Int? = null,
 ) {
     val count get() = songs.size + entries.size + comments.size
 }
@@ -83,7 +84,8 @@ suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults, fillCollection: Bo
         val consumed = if (e.kind == "result" && id == "album")
             response.optInt("sourceRowCount", rows.size) else rows.size
         val next = (page - 1) * size + consumed
-        val total = response.child("data").optInt("total", response.optInt("total", -1))
+        val playlist = e.kind == "mine" || e.kind == "playlist"
+        val total = if (playlist) maxOf(response.trackTotal() ?: -1, previous.total ?: -1) else response.child("data").optInt("total", response.optInt("total", -1))
         val batch = when (category) {
             "song" -> PagedResults(songs = (previous.songs + rows.mapNotNull {
                 Song.parse(it, e.kind == "cloud")
@@ -101,6 +103,7 @@ suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults, fillCollection: Bo
         val hasNext = if (total > 0) next < total else consumed >= size
         batch.copy(
             offset = next,
+            total = total.takeIf { it > 0 },
             more = pageable && hasNext && consumed > 0 && batch.count > previous.count,
             bytes = previous.bytes + response.toString().toByteArray().size,
         )

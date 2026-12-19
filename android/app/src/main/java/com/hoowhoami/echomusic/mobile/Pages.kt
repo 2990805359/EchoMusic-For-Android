@@ -57,14 +57,8 @@ fun Mine(nav: Navigation) {
                     }
                     if (loggedIn) {
                         if (!creating) Action("playlist-add", "新建酷狗歌单") { creating = true }
-                        if (shelf.loading)
-                            CircularProgressIndicator(
-                                Modifier.padding(12.dp).size(21.dp),
-                                color = tint,
-                                strokeWidth = 2.dp,
-                            )
-                        else Action("refresh", "刷新歌单") { shelf.refresh() }
                     }
+                    RewardButton(nav)
                     Action("settings", "设置") { nav.go("设置", "settings") }
                 }
                 if (!loggedIn) {
@@ -196,6 +190,10 @@ fun Page(nav: Navigation, e: Entry) {
                     "local" -> lib.local
                     else -> remember(e, lib.revision) { lib.localPlaylist(e.id) }
                 }
+            if (e.kind == "playlistLocal") DisposableEffect(e, songs) {
+                nav.selectPlaylist = { nav.selectAll(songs) }
+                onDispose { nav.selectPlaylist = null }
+            }
             LazyColumn(Modifier.fillMaxSize()) {
                 if (e.kind == "local")
                     item {
@@ -284,6 +282,15 @@ fun Settings(nav: Navigation) {
             }
         }
         Heading("播放设置")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label("黑胶唱片", 15, modifier = Modifier.weight(1f))
+            Switch(p.plugins.vinyl, { p.plugins.setVinylEnabled(it) })
+        }
+        if (p.plugins.vinyl) Horizontal {
+            listOf(12, 24, 36).forEach { sec ->
+                Pill("${sec}秒/圈", active = p.plugins.period == sec) { p.plugins.settings(seconds = sec) }
+            }
+        }
         Label("点击歌曲时", 15)
         Horizontal {
             listOf("切换到所在列表", "只插入这一首").forEachIndexed { i, title ->
@@ -322,7 +329,7 @@ fun Settings(nav: Navigation) {
             nav.sheet = "sleep"
         }
         Heading("关于")
-        Label("EchoMusic · Android 0.1.14", 15, bold = true)
+        Label("EchoMusic · Android 0.1.15", 15, bold = true)
         Label(
             "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
             13,

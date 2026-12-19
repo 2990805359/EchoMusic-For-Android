@@ -87,6 +87,20 @@ object Marketplace {
     suspend fun index(url: String, mirror: Mirror? = null): String = viaMirror(url, mirror) { link ->
         String(get(link, 1048576) { _,_ -> }, Charsets.UTF_8).also { parseIndex(it) }
     }
+    suspend fun repository(source: String, mirror: Mirror?): List<JSONObject> {
+        if (!source.endsWith("/manifest.json")) {
+            try {
+                return parseIndex(index(source, mirror))
+            } catch (e: MusicError) {
+                if (!source.endsWith("/echo-plugins.json") || !e.message.orEmpty().contains("404")) throw e
+            }
+        }
+        return viaMirror(pluginManifest(source, JSONObject()), mirror) { link ->
+            val manifest = JSONObject(String(get(link, 65536) { _,_ -> }, Charsets.UTF_8))
+            listOf(obj("id" to manifest.getString("id"), "name" to manifest.text("name")))
+        }
+    }
+
     suspend fun metadata(source: String, record: JSONObject, mirror: Mirror? = null): JSONObject =
         viaMirror(pluginManifest(source, record), mirror) { link ->
             val manifest = JSONObject(String(get(link, 65536) { _,_ -> }, Charsets.UTF_8))

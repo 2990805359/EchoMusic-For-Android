@@ -26,6 +26,8 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
         calls.add(module)
+        if (module == "playlist_detail") return obj("data" to JSONArray().put(obj("song_count" to 60)))
+        if (module == "youth_day_vip" || module == "youth_listen_song") return obj("status" to 1)
         if (module == "rank_list")
             return obj("data" to obj("list" to JSONArray().put(obj("rankid" to 5, "rankname" to "TOP500"))))
         if (module == "top_playlist" && args.has("category_id"))
@@ -38,6 +40,7 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
             val size = args.getInt("pagesize")
             for (n in ((page - 1) * size + 1)..minOf(page * size, 60))
                 rows.put(obj("songname" to "曲目$n", "hash" to "h$n"))
+            if (module == "playlist_track_all") return obj("data" to obj("lists" to rows))
             return obj("data" to obj("lists" to rows, "total" to 60))
         }
         if (module == "search_suggest") {
@@ -224,6 +227,11 @@ class AppTest {
         compose.waitUntil(5000) { compose.onAllNodesWithText("长歌单").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("长歌单").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("曲目2").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("单曲 · 60").assertIsDisplayed()
+        compose.onNodeWithText("曲目2").performTouchInput { longClick() }
+        compose.onNodeWithText("全选").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("已选 60").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("取消多选").performClick()
         compose.onNodeWithText("曲目2").performClick()
         compose.waitUntil(5000) { service.queue.size == 60 }
         compose.runOnIdle {
@@ -278,8 +286,7 @@ class AppTest {
             compose.waitUntil(5000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(title).performClick()
             compose.waitUntil(5000) { compose.onAllNodesWithText("曲目1").fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithText("单曲").assertIsDisplayed()
-            compose.onNodeWithText("单曲 ·", substring = true).assertDoesNotExist()
+            compose.onNodeWithText(if (title == "长歌单") "单曲 · 60" else "单曲").assertIsDisplayed()
             val list = compose.onNode(hasScrollToIndexAction())
             list.performScrollToIndex(49)
             compose.waitUntil(5000) {
@@ -412,7 +419,7 @@ class AppTest {
         compose.onNode(spinner).assertDoesNotExist()
         Assert.assertEquals(3, requests("top_song"))
         compose.onNodeWithText("首页").performClick()
-        compose.onNodeWithContentDescription("刷新推荐").performClick()
+        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("搜索音乐、歌手、专辑"))).performTouchInput { swipeDown() }
         Assert.assertEquals(4, requests("everyday_style_recommend"))
         Assert.assertEquals(2, requests("top_playlist"))
         Assert.assertEquals(3, requests("top_song"))
@@ -491,7 +498,7 @@ class AppTest {
         compose.onNodeWithText("雪夜").assertIsDisplayed()
         compose.onNodeWithContentDescription("返回").performClick()
         fixture.fail = true
-        compose.onNodeWithContentDescription("刷新歌单").performClick()
+        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("华语经典"))).performTouchInput { swipeDown() }
         compose.onNodeWithText("重新加载歌单").assertIsDisplayed()
         compose.onNodeWithText("华语经典").assertIsDisplayed()
         compose.runOnIdle { service.logout() }
@@ -557,23 +564,15 @@ class AppTest {
         }
         compose.onNodeWithText("我的").performClick()
         compose.onNodeWithContentDescription("设置").performClick()
-        compose.onNodeWithText("插件管理").performClick()
-        compose.onNodeWithText("黑胶唱片").assertIsDisplayed()
-        compose.onAllNodesWithText("安装")[0].performClick()
-        compose.onNodeWithText("36秒/圈").performClick()
+        compose.onNodeWithText("黑胶唱片").performScrollTo().assertIsDisplayed()
+        compose.onNode(isToggleable() and hasAnySibling(hasText("黑胶唱片"))).performClick()
+        compose.onNodeWithText("36秒/圈").performScrollTo().performClick()
         compose.runOnIdle {
-            Assert.assertTrue(service.plugins.active(VINYL))
+            Assert.assertTrue(service.plugins.vinyl)
             Assert.assertEquals(36, service.plugins.period)
-        }
-        capture("plugins")
-        compose.onAllNodes(isToggleable())[0].performClick()
-        compose.runOnIdle {
-            Assert.assertTrue(service.plugins.safe)
-            Assert.assertFalse(service.plugins.active(VINYL))
-            service.plugins.safety(false)
-            Assert.assertTrue(service.plugins.active(VINYL))
-            service.plugins.uninstall(VINYL)
-            Assert.assertFalse(service.plugins.active(VINYL))
+            service.plugins.safety(true)
+            Assert.assertTrue(service.plugins.vinyl)
+            Assert.assertFalse(VINYL in service.plugins.installed)
         }
     }
 
@@ -610,16 +609,55 @@ class AppTest {
         compose.onNodeWithText("我的").performClick()
         compose.onNodeWithContentDescription("设置").performClick()
         compose.onNodeWithText("插件管理").performClick()
-        compose.onNodeWithText("官方插件源").performClick()
-        compose.onNodeWithText("添加自定义仓库源").performClick()
+        compose.onNodeWithText("已安装").assertIsDisplayed()
+        compose.onNodeWithText("官方插件源").assertDoesNotExist()
+        compose.onNodeWithText("可用插件").assertDoesNotExist()
+        compose.onNodeWithText("导入").performClick()
+        compose.onNodeWithText("导入本地插件").assertIsDisplayed()
+        compose.onNodeWithText("从 GitHub 导入").performClick()
         compose.onNodeWithText("仓库地址").assertIsDisplayed()
-        compose.onNodeWithText("取消").performClick()
-        compose.onNodeWithText("频谱可视化").performClick()
-        compose.onNodeWithText("插件详情").assertIsDisplayed()
-        capture("plugin-detail")
-        compose.onNodeWithText("安装安卓适配版").performClick()
-        compose.onNodeWithText("管理已安装插件").assertIsDisplayed()
-        compose.runOnIdle { service.plugins.uninstall(SPECTRUM) }
+        capture("plugins")
+    }
+
+    @Test
+    fun dailyRewardsUseCurrentAccount() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val lib = service.library
+        lib.shelf = AccountShelf("17")
+        lib.username = "测试用户"
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            view = LocalView.current
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        for (tab in listOf("首页", "发现", "我的")) {
+            compose.onNodeWithText(tab).performClick()
+            compose.onNodeWithContentDescription("酷狗奖励").performClick()
+            compose.onNodeWithText("每日奖励领取").assertIsDisplayed()
+            if (tab == "首页") {
+                compose.onNodeWithText("上报").assertIsNotEnabled()
+                compose.onNodeWithText("领取").performClick()
+                compose.onNodeWithText("今日已完成").assertIsDisplayed()
+                compose.runOnIdle {
+                    service.rewards.completed(Song("测试歌曲", "歌手", "hash", "98765"))
+                }
+                compose.onNodeWithText("补领今日未完成").performScrollTo().performClick()
+                compose.runOnIdle {
+                    Assert.assertTrue(service.rewards.reported)
+                    val calls = (lib.api as Fixture).calls
+                    Assert.assertEquals(1, calls.count { it == "youth_day_vip" })
+                    Assert.assertEquals(1, calls.count { it == "youth_listen_song" })
+                }
+            }
+            compose.onNodeWithText("关闭").performClick()
+        }
+        compose.runOnIdle {
+            Assert.assertTrue(service.rewards.claimed)
+            lib.shelf = AccountShelf("18")
+            Assert.assertFalse(service.rewards.claimed)
+        }
     }
 
     @Test

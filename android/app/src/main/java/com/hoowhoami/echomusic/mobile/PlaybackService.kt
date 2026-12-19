@@ -40,6 +40,11 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         if (intent?.action == "echo.local") binder else super.onBind(intent)
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private var rewardState: Rewards? = null
+    internal val rewards: Rewards
+        get() = rewardState?.takeIf { it.account === library.shelf && it.day == java.time.LocalDate.now() }
+            ?: Rewards(library, scope).also { rewardState = it }
+
     val plugins by lazy { ExtensionHost(this) }
     lateinit var library: Library
     lateinit var player: ExoPlayer
@@ -118,7 +123,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.14 (Android)")
+                .setUserAgent("EchoMusic/0.1.15 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -516,6 +521,16 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             sleep(0)
     }
 
+    override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+        if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
+            completedTrack(sources[oldPosition.mediaItem?.mediaId])
+    }
+
+    private fun completedTrack(song: Song?) {
+        if (song == null || song.local.isNotEmpty() || song.cloud || playbackLabel == "试听") return
+        if (library.shelf.owner.isNotBlank()) rewards.completed(song)
+    }
+
     override fun onEvents(p: Player, events: Player.Events) {
         update()
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
@@ -527,8 +542,10 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         if (
             events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED) &&
                 p.playbackState == Player.STATE_ENDED
-        )
+        ) {
+            completedTrack(current)
             plugins.notifyPlayback("ended")
+        }
         if (events.contains(Player.EVENT_PLAYER_ERROR)) plugins.notifyPlayback("error")
         if (p.isPlaying) failedSong = null
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {

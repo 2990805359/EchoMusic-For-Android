@@ -68,7 +68,7 @@ fun PluginDetail(host: ExtensionHost, source: String, item: JSONObject,
                 Label(if (builtin != null) "安卓适配版随应用提供，可离线安装。\n" + builtin.second
                     else "仅支持独立 JS 插件。安装后默认停用，启用后可读取曲目信息和播放状态、注册菜单、控制播放。桌面窗口及部分接口暂不支持。请仅安装可信来源。",
                     14, muted, lines = 8)
-                if (reserved) Label("该 ID 已被内置插件保留，请从可用插件安装。", 14, muted, lines = 3)
+                if (reserved) Label("该 ID 已被内置插件保留，无法重复导入。", 14, muted, lines = 3)
                 if (installed) Label(if (host.active(id)) "已安装 · 已启用" else "已安装 · 未启用", 15, tint)
             }
             Column(Modifier.fillMaxWidth().padding(vertical = 18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

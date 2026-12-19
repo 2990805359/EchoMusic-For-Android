@@ -5,9 +5,9 @@ const path = require('node:path')
 const esbuild = require('esbuild')
 const modules = `
  search audio_match search_hot search_suggest top_song top_playlist rank_list rank_audio
- album_songs artist_audios_new playlist_track_all playlist_track_all_new
+ playlist_detail album_songs artist_audios_new playlist_track_all playlist_track_all_new
  everyday_recommend everyday_style_recommend personal_fm recommend_songs
- user_verify song_auth song_url_auth song_url search_lyric lyric
+ youth_day_vip youth_listen_song user_verify song_auth song_url_auth song_url search_lyric lyric
  user_playlist user_vip_detail user_detail user_history user_cloud user_cloud_url user_cloud_upload import_playlist
  comment_music comment_floor login_qr_key login_qr_check captcha_sent login_cellphone
  longaudio_search longaudio_album_audios video_url
@@ -49,7 +49,11 @@ globalThis.invoke = async () => {
     const request = module === "captcha_sent"
       ? options => createRequest({...options, baseURL: "https://login-user.kugou.com",
           cookie: {KUGOU_API_MID:cookie.KUGOU_API_MID}})
-      : createRequest
+      : module === "youth_day_vip"
+        ? options => createRequest({...options, params: {source_id:90137}})
+        : module === "youth_listen_song"
+          ? options => createRequest({...options, encryptType:"android"})
+          : createRequest
     let saved
     const res = await api[module]({...args, cookie}, module !== 'user_cloud_upload' ? request : async options => {
       const response = await request(options)
@@ -65,6 +69,7 @@ globalThis.invoke = async () => {
     return JSON.stringify({body:res.body})
   } catch (e) {
     const code = Number(e?.body?.error_code || e?.body?.errcode) || 0
+    if (module.startsWith("youth_")) return JSON.stringify({error:"奖励请求失败", code})
     if (module === "login_cellphone" && code === 34175 && Array.isArray(e.body?.data?.info_list)) {
       return JSON.stringify({body: e.body})
     }
@@ -125,7 +130,7 @@ async function build(){
       })
     }}]
   })
-  const names = 'home search heart heart-filled music music-plus playlist list-details clock history skip-back skip-forward player-skip-back player-skip-forward player-play player-pause player-play-filled player-pause-filled player-track-next player-track-prev volume volume-2 volume-3 player-stop brand-netease-music message-circle share dots arrow-left chevron-down chevron-right chevron-left chevron-up x plus minus check moon sun settings adjusters sliders playlist-add playlist-x repeat repeat-once arrows-shuffle sort-ascending switch-horizontal player-record disc headphones microphone radio compass user user-circle cloud folder folder-plus device-mobile logout login qrcode star trash arrow-down arrow-up refresh dots-vertical download filter external-link album chart-bar video device-tv bolt calendar headphones-filled player-playlist bars-three menu-2 bell info-circle pencil copy palette language world equal-sign wave-sine waves clock-pause grip-vertical brand-android diamond puzzle brand-qq vinyl'.split(' ')
+  const names = 'home search heart heart-filled music music-plus playlist list-details clock history skip-back skip-forward player-skip-back player-skip-forward player-play player-pause player-play-filled player-pause-filled player-track-next player-track-prev volume volume-2 volume-3 player-stop brand-netease-music message-circle share dots arrow-left chevron-down chevron-right chevron-left chevron-up x plus minus check moon sun settings adjusters sliders playlist-add playlist-x repeat repeat-once arrows-shuffle sort-ascending switch-horizontal player-record disc headphones microphone radio compass user user-circle cloud folder folder-plus device-mobile logout login qrcode star trash arrow-down arrow-up refresh dots-vertical download filter external-link album chart-bar video device-tv bolt calendar headphones-filled player-playlist bars-three menu-2 bell info-circle pencil copy palette language world equal-sign wave-sine waves clock-pause grip-vertical brand-android diamond puzzle brand-qq clipboard-list vinyl'.split(' ')
   const file = {}
   for(const name of names){
     const filled = name.endsWith('-filled')

@@ -157,7 +157,7 @@ fun EntryRow(nav: Navigation, e: Entry) {
 }
 
 @Composable
-fun SearchBar(nav: Navigation, refresh: () -> Unit) {
+fun SearchBar(nav: Navigation) {
     Row(
         Modifier.fillMaxWidth().padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -175,7 +175,7 @@ fun SearchBar(nav: Navigation, refresh: () -> Unit) {
             Label("搜索音乐、歌手、专辑", 14, muted, modifier = Modifier.padding(start = 8.dp))
         }
         Action("microphone", "听歌识曲") { nav.go("听歌识曲", "recognize") }
-        Action("refresh", "刷新推荐", onClick = refresh)
+        RewardButton(nav)
         Action("settings", "设置") { nav.go("设置", "settings") }
     }
 }
@@ -248,10 +248,11 @@ fun Home(nav: Navigation) {
     val album = remember(pages) { pages.albums }
     val requests = listOf(initial, picks, album).distinct()
     fun refresh() = requests.forEach { it.refresh() }
+
     val lists = remember(album.data) { album.data.rows().mapNotNull { it.entry("playlist") } }
     Refreshable(*requests.toTypedArray()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
-            item { SearchBar(nav, ::refresh) }
+            item { SearchBar(nav) }
             item {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -370,7 +371,7 @@ fun Explore(nav: Navigation) {
         val songs = res.data.songs
         PagedList(nav, e, res) {
             item {
-                SearchBar(nav) { res.refresh() }
+                SearchBar(nav)
                 Heading("发现音乐")
                 Horizontal {
                     Pill("私人 FM", "radio", true) { nav.go("私人 FM", "fm") }
@@ -623,32 +624,40 @@ private fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResult
     val scope = rememberCoroutineScope()
     var completing by remember { mutableStateOf(false) }
     // Scrolling requests only the next batch. Explicit whole-playlist actions need every track.
-    fun withFullList(action: (List<Song>) -> Unit) {
+    fun withFullList(selecting: Boolean = false, action: (List<Song>) -> Unit) {
         if (completing) return
-        if (!status.data.more && !status.loading && status.data.songs.isNotEmpty()) {
+        fun incomplete() = status.data.more || (status.data.total ?: 0) > status.data.offset
+        if (!incomplete() && !status.loading && status.data.songs.isNotEmpty()) {
             action(status.data.songs)
             return
         }
         scope.launch {
             completing = true
+            nav.selectingAll = selecting
             try {
                 snapshotFlow { status.loading }.first { !it }
-                if (status.data.more) {
+                if (incomplete()) {
                     status.append {
                         withContext(Dispatchers.Default) {
-                            val all = nav.library.api.playlist(e.id, e.kind == "mine") { loaded = it }
-                            PagedResults(songs = all, offset = all.size, bytes = all.encode().toByteArray().size.toLong())
+                            val all = nav.library.api.playlist(e.id, e.kind == "mine", status.data.total) { loaded = it }
+                            PagedResults(songs = all, total = status.data.total ?: all.size, offset = maxOf(status.data.total ?: 0, all.size), bytes = all.encode().toByteArray().size.toLong())
                         }
                     }
                     snapshotFlow { status.loading }.first { !it }
                 }
-                if (status.data.more || status.error.isNotEmpty()) nav.p.message = "未能读取完整歌单，请重试"
+                if (incomplete() || status.error.isNotEmpty()) nav.p.message = "未能读取完整歌单，请重试"
                 else withContext(Dispatchers.Main.immediate) { action(status.data.songs) }
             } finally {
+                nav.selectingAll = false
                 completing = false
             }
         }
     }
+    DisposableEffect(status) {
+        nav.selectPlaylist = { withFullList(true, nav::selectAll) }
+        onDispose { nav.selectPlaylist = null }
+    }
+    val count = status.data.total ?: songs.size.takeUnless { status.data.more }
     // A refresh may replace the complete playlist with a new first page.
     var search by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
@@ -701,7 +710,7 @@ private fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResult
             if (songs.isEmpty()) Status(status, "歌单暂无歌曲") { status.refresh() }
             else if (visible.isEmpty())
                 Label("没有匹配的歌曲", 14, muted, modifier = Modifier.padding(vertical = 16.dp))
-            else Heading("单曲", "播放全部") {
+            else Heading(count?.let { "单曲 · $it" } ?: "单曲", "播放全部") {
                 if (search) nav.play(visible) else withFullList { nav.play(it) }
             }
         }

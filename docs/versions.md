@@ -1,6 +1,13 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.14，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.15，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.15 测试版
+
+- 长按本机或网络歌单中的歌曲，点底栏「全选」。网络歌单优先使用服务端总数，必要时从公开歌单详情补充。选择完整歌单会读取后续歌曲，失败时保留原选择。
+- 「设置 → 播放设置 → 黑胶唱片」可切换旋转封面和转速。插件管理保留「已安装」和「导入」，支持本地 ZIP 与 GitHub 仓库。
+- 首页、发现、我的顶部清单图标打开「酷狗奖励助手」，原页面仍支持下拉刷新。参考 [DeH40 的桌面插件](https://github.com/DeH40/echomusic-kugou-reward) 以原生界面实现，无需重复安装。登录后可查询概念 VIP、领取每日奖励、上报已听完的在线歌曲。两项自动化默认关闭。广告任务跳转到酷狗概念版，奖励和有效期以酷狗实际返回为准。
+- 标准版和并存预览版的版本号均为 16。
 
 ## 0.1.14 测试版
 

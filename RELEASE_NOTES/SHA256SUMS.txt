@@ -8,3 +8,4 @@ f04ab4cb0a0157065121a65001eefbaeca303b6c7e8c16940e5502c097d4992d  EchoMusic-Andr
 25be54c052321abf8ae955833576a0d63d5c56d92086e22e067412f7f9180f58  EchoMusic-Android-0.1.12-standard.apk
 ed381f39757971c78cbfd4a1e3e8b43047640617eef6e0628289d39673cbd6cf  EchoMusic-Android-0.1.13-standard.apk
 2f82344cc9d809199d47e935cdef58adb5f87ad728fc3b36430e1a9a6764dc48  EchoMusic-Android-0.1.14-standard.apk
+4fa0c3d00c492f62508ee16daa42f165e49d6b77691e656e74e7fd7de7338f1d  EchoMusic-Android-0.1.15-standard.apk

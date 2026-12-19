@@ -132,7 +132,25 @@ internal class PageCache(
         else listOf("paged", entry)
 
     fun results(entry: Entry) = cached(listKey(entry), PagedResults(), { it.bytes }) {
-        api.nextBatch(entry, PagedResults())
+        val first = api.nextBatch(entry, PagedResults())
+        if (entry.kind !in listOf("playlist", "mine") || first.offset == 0 ||
+            (first.total ?: 0) > first.offset) return@cached first
+        // Public list metadata has a song_count even when the track response only has a page.
+        val detail = if (entry.kind == "playlist" && (first.total == null || first.offset == 50)) {
+            try {
+                val info = api.call("playlist_detail", obj("ids" to entry.id))
+                    .optJSONArray("data")?.optJSONObject(0)
+                info?.text("song_count", "songcount")?.toIntOrNull()
+                    ?: info?.child("extra")?.optInt("song_count")?.takeIf { it > 0 }
+                    ?: info?.text("count")?.toIntOrNull()
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                null
+            }
+        } else null
+        val count = detail ?: entry.trackCount?.takeIf { first.offset >= 50 } ?: first.total
+        if (count != null && count >= first.offset) first.copy(total = count, more = first.offset < count)
+        else first
     }
 
     fun lyrics(song: Song, revision: Int, lib: Library) =

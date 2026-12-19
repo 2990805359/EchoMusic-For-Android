@@ -478,7 +478,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
 @Composable
 fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.AsyncImagePainter?) {
     val p = nav.p
-    if (!p.plugins.active(VINYL)) {
+    if (!p.plugins.vinyl) {
         Cover(
             s.cover,
             size,

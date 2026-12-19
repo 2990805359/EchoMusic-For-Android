@@ -240,6 +240,7 @@ data class Entry(
     val id: String = "",
     val sub: String = "",
     val cover: String = "",
+    val trackCount: Int? = null,
 )
 
 // Use the desktop client's shared link format and only include public catalog IDs.
@@ -347,6 +348,7 @@ fun JSONObject.entry(kind: String): Entry? {
                 "album_cover",
             )
             .cover(),
+        trackCount = if (kind == "playlist") text("song_count", "songcount", "SongCount").toIntOrNull() else null,
     )
 }
 
@@ -543,11 +545,19 @@ fun playlistId(input: String): String? {
     return id?.takeIf(valid::matches)
 }
 
+internal fun JSONObject.trackTotal(): Int? =
+    listOf(child("data"), this).flatMap { root ->
+        listOf("total", "count", "song_count", "songcount", "file_count", "total_count", "total_num").map { root.optInt(it, -1) }
+    }.maxOrNull()?.takeIf { it > 0 }
+
 suspend fun KuGou.playlist(
     id: String,
     owned: Boolean = false,
+    expected: Int? = null,
     progress: (Int) -> Unit,
 ): List<Song> {
+    var total = expected
+    var consumed = 0
     val songs = linkedMapOf<String, Song>()
     var page = 1
     while (true) {
@@ -564,14 +574,13 @@ suspend fun KuGou.playlist(
         val rows = response.rows()
         for (row in rows) Song.parse(row)?.let { songs[it.id] = it }
         progress(songs.size)
-        val total = response.child("data").optInt("total", 0)
-        if (
-            songs.size == before ||
-                rows.isEmpty() ||
-                (total > 0 && songs.size >= total) ||
-                (total == 0 && rows.size < (if (owned) 300 else 100))
-        )
+        total = maxOf(response.trackTotal() ?: 0, total ?: 0).takeIf { it > 0 }
+        consumed += rows.size
+        if (songs.size == before) {
+            if (rows.isNotEmpty() || consumed < (total ?: 0)) throw MusicError("歌单未完整加载，请重试")
             break
+        }
+        if (total?.let { consumed >= it } ?: (rows.size < if (owned) 300 else 100)) break
         page++
     }
     return songs.values.toList()
