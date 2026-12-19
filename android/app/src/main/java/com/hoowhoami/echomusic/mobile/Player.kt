@@ -58,7 +58,7 @@ fun StartButton(p: PlaybackService, full: Boolean) {
                 strokeWidth = 2.dp,
                 trackColor = ring.copy(.13f),
             )
-        else if (!full && p.duration > 0 && p.position > 0) {
+        else if (!full && p.duration > 0) {
             Canvas(Modifier.fillMaxSize().padding(1.dp)) {
                 drawArc(
                     ring,
@@ -120,6 +120,13 @@ fun PlayerScreen(nav: Navigation) {
     val lib = nav.library
     val pages = LocalPages.current
     val liked = pages.liked(s)
+    // Keep the decoded cover attached across both tabs, including the vinyl variant.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val artwork = if (s.cover.isBlank()) null else coil.compose.rememberAsyncImagePainter(
+        remember(context, s.cover) {
+            coil.request.ImageRequest.Builder(context).data(s.cover).size(1024).build()
+        }
+    )
     val coverColor = if (p.plugins.active(COVER_COLOR)) artworkColor(s.cover) else null
     val lyrics = remember(pages, s.id, nav.lyricRevision) { pages.lyrics(s, nav.lyricRevision, lib) }
     var previous by remember(pages, s.id) { mutableStateOf<List<Line>?>(null) }
@@ -137,7 +144,6 @@ fun PlayerScreen(nav: Navigation) {
     ) {
         if (s.cover.isNotBlank() && android.os.Build.VERSION.SDK_INT >= 31) {
             // Upscale a thumbnail with bilinear filtering instead of blurring a full-screen layer.
-            val context = androidx.compose.ui.platform.LocalContext.current
             val backdrop = remember(context, s.cover) {
                 coil.request.ImageRequest.Builder(context).data(s.cover)
                     .size(12, 24).precision(coil.size.Precision.EXACT).build()
@@ -211,7 +217,7 @@ fun PlayerScreen(nav: Navigation) {
                             Modifier.weight(1f),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            AlbumArtwork(nav, s, size)
+                            AlbumArtwork(nav, s, size, artwork)
                             if (captions) CoverLyrics(nav, s, rows.orEmpty(), compact, captionHeight)
                         }
                     }
@@ -235,6 +241,7 @@ fun PlayerScreen(nav: Navigation) {
                     Label(s.title, 21, Color.White, true)
                     Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 14, mist)
                 }
+                if (s.local.isEmpty() && s.hash.isNotBlank()) DownloadAction(p, s)
                 if (s.mix.isNotEmpty())
                     Action("message-circle", "评论", Color.White, 23) {
                         nav.go("歌曲评论", "comments", s.mix)
@@ -395,7 +402,6 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         return
     }
     val offset = remember(s.id, nav.lyricRevision) { lib.prefs.getInt("offset:${s.id}", 0) }
-    val state = rememberLazyListState()
     val active by
         remember(lines, offset) {
             derivedStateOf {
@@ -404,13 +410,19 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
                     .let { if (it < 0) -it - 2 else it }
             }
         }
-    val density = LocalDensity.current
+    // Content padding already positions the first visible row at the lyric focus line.
+    val target = active.coerceAtLeast(0)
+    val state = remember(s.id, lines, offset) { LazyListState(target) }
+    var previous by remember(state) { mutableIntStateOf(target) }
+    LaunchedEffect(state, target) {
+        if (previous == target) return@LaunchedEffect
+        val adjacent = target == previous + 1 && kotlin.math.abs(state.firstVisibleItemIndex - target) <= 2
+        previous = target
+        if (adjacent) state.animateScrollToItem(target)
+        else state.scrollToItem(target)
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pad = maxHeight * .39f
-        val height = with(density) { pad.roundToPx() }
-        LaunchedEffect(active, height, lines) {
-            if (active >= 0) state.animateScrollToItem(active, -height)
-        }
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp),
             state = state,
@@ -451,7 +463,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
 }
 
 @Composable
-fun AlbumArtwork(nav: Navigation, s: Song, size: Int) {
+fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.AsyncImagePainter?) {
     val p = nav.p
     if (!p.plugins.active(VINYL)) {
         Cover(
@@ -460,6 +472,7 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int) {
             16,
             Color.White,
             Modifier.shadow(25.dp, RoundedCornerShape(16.dp)).clickable { nav.lyrics = true },
+            artwork,
         )
         return
     }
@@ -504,6 +517,7 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int) {
             size,
             Color.White,
             Modifier.graphicsLayer { rotationZ = angle },
+            artwork,
         )
         Canvas(
             Modifier.fillMaxSize().graphicsLayer {

@@ -34,6 +34,18 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Keep the current resolution. The display policy can still reduce the requested rate.
+        @Suppress("DEPRECATION")
+        val screen = windowManager.defaultDisplay
+        val mode = screen.mode
+        val peak = screen.supportedModes.filter {
+            it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight
+        }.maxOfOrNull { it.refreshRate } ?: mode.refreshRate
+        if (peak > 60f) {
+            window.attributes = window.attributes.apply { preferredRefreshRate = peak }
+            if (Build.VERSION.SDK_INT >= 35)
+                window.decorView.requestedFrameRate = android.view.View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
+        }
         val icons = JSONObject(assets.open("icons.json").bufferedReader().use { it.readText() })
         bound =
             bindService(
@@ -64,6 +76,7 @@ class MainActivity : ComponentActivity(), ServiceConnection {
 }
 
 val LocalIcons = staticCompositionLocalOf { JSONObject() }
+private val glyphs = java.util.WeakHashMap<JSONObject, MutableMap<String, ImageVector>>()
 val ink: Color
     @Composable get() = MaterialTheme.colorScheme.onBackground
 val muted: Color
@@ -81,6 +94,8 @@ fun Glyph(name: String, size: Int = 22, color: Color = ink, label: String? = nul
     val icons = LocalIcons.current
     val vector =
         remember(name, icons) {
+            val cache = glyphs.getOrPut(icons) { mutableMapOf() }
+            cache[name]?.let { return@remember it }
             val filled = name.endsWith("-filled")
             ImageVector.Builder(name, 24.dp, 24.dp, 24f, 24f)
                 .apply {
@@ -95,7 +110,7 @@ fun Glyph(name: String, size: Int = 22, color: Color = ink, label: String? = nul
                         strokeLineJoin = StrokeJoin.Round,
                     )
                 }
-                .build()
+                .build().also { cache[name] = it }
         }
     Icon(vector, label, Modifier.size(size.dp), tint = color)
 }
@@ -146,6 +161,7 @@ fun Cover(
     radius: Int = 10,
     color: Color = tint,
     modifier: Modifier = Modifier,
+    artwork: coil.compose.AsyncImagePainter? = null,
 ) {
     Box(
         modifier
@@ -156,9 +172,13 @@ fun Cover(
             ),
         Alignment.Center,
     ) {
-        Glyph("disc", (size * .53f).toInt(), color)
-        if (url.isNotEmpty())
+        if (artwork != null) {
+            if (artwork.state !is coil.compose.AsyncImagePainter.State.Success)
+                Glyph("disc", (size * .53f).toInt(), color)
+            Image(artwork, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else if (url.isNotEmpty()) {
             AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        } else Glyph("disc", (size * .53f).toInt(), color)
     }
 }
 

@@ -155,7 +155,17 @@ internal class PageCache(
         likedSongs?.refresh()
     }
 
-    fun liked(song: Song) = likedSongs?.data?.any { it.matchesLiked(song) } == true
+    private val likedIndex by derivedStateOf {
+        val songs = likedSongs?.data.orEmpty()
+        val mixes = songs.mapNotNull { it.mix.takeIf { id -> id.isNotBlank() && id != "0" } }.toHashSet()
+        val hashes = songs.filter { it.hash.isNotBlank() }.groupBy { it.hash.lowercase() }
+        mixes to hashes
+    }
+
+    fun liked(song: Song): Boolean {
+        val (mixes, hashes) = likedIndex
+        return song.mix in mixes || hashes[song.hash.lowercase()]?.any { it.matchesLiked(song) } == true
+    }
 
     fun toggleLike(nav: Navigation, song: Song) {
         val shelf = nav.library.shelf

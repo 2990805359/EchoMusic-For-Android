@@ -229,6 +229,8 @@ class AppTest {
         Assert.assertEquals(1, api.calls.count { it == "search_hot" })
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("隐藏默认歌单").assertDoesNotExist()
+        compose.onNodeWithText("下载位置").assertExists()
         compose.onNodeWithText("8 MB").performClick()
         Assert.assertEquals(8, service.library.prefs.getInt("pageCacheMb", -1))
         compose.onNodeWithText("清除页面缓存").performClick()
@@ -527,6 +529,21 @@ class AppTest {
     }
 
     @Test
+    fun lyricsOpenOnCurrentLine() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val nav = Navigation(service)
+        val lines = List(180) { Line(it * 1000L, "歌词第${it}行") }
+        val song = Song("测试歌曲", "歌手")
+        compose.setContent { LyricView(nav, song, lines, false) }
+        compose.runOnIdle { service.position = 143000L }
+        compose.mainClock.advanceTimeByFrame()
+        compose.onNodeWithText("歌词第143行").assertIsDisplayed()
+        compose.onNodeWithText("歌词第0行").assertDoesNotExist()
+    }
+
+    @Test
     fun cloudHeartAndSeek() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -555,6 +572,7 @@ class AppTest {
             Assert.assertFalse(nav.full)
             nav.full = true
         }
+        compose.onNodeWithContentDescription("下载歌曲").assertIsDisplayed()
         val fullY = centerY(compose.onNode(slider))
         Assert.assertTrue(fullY > centerY(compose.onNodeWithText("红心测试")))
         Assert.assertTrue(fullY < centerY(compose.onNodeWithContentDescription("下一首")))

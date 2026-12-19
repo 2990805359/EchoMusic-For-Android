@@ -12,7 +12,7 @@
 [下载最新版](../../releases/latest) · [全部版本](../../releases) · [更新日志](docs/versions.md) · [功能对照](android/PARITY.md)
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](android/app/build.gradle)
-[![Version](https://img.shields.io/badge/version-0.1.12-4C8DFF)](../../releases/tag/v0.1.12)
+[![Version](https://img.shields.io/badge/version-0.1.13-4C8DFF)](../../releases/tag/v0.1.13)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white)](android/build.gradle)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Status](https://img.shields.io/badge/status-%E6%B5%8B%E8%AF%95%E7%89%88-orange)](../../releases)
@@ -35,17 +35,7 @@
 
 ## 📥 下载与安装
 
-前往 **[Releases](../../releases)** 获取已整理的 **0.1.4–0.1.12** 版本。最新版为 **v0.1.12**。
-
-| 安装包 | 应用 ID | 适用场景 |
-| --- | --- | --- |
-| **standard** | `com.hoowhoami.echomusic.mobile` | 标准版本，更新同一安装来源的标准版 |
-| **preview** | `com.hoowhoami.echomusic.mobile.preview` | 与标准版并存；登录、设置及本地数据相互独立 |
-
-1. 下载对应版本的 APK，允许系统安装来自当前来源的应用。
-2. 更新时选择与已安装应用相同的 **standard / preview** 版本。
-3. 若提示签名冲突，请先备份数据，不要为安装另一版本而直接卸载旧版。
-4. 每个 Release 都附有完整源码 ZIP 和 SHA-256，可用于核对文件完整性。
+前往 [Releases](../../releases) 下载标准版 `EchoMusic-Android-0.1.13-standard.apk`。应用 ID 为 `com.hoowhoami.echomusic.mobile`。覆盖安装前请备份本机歌单和设置。各版本发布说明提供源码链接和安装包 SHA-256。
 
 **系统要求：** Android 8.0（API 26）及以上。
 
@@ -58,14 +48,6 @@
 - 在「设置」中调整外观、音质、播放行为、歌词和音效。
 
 账号权限、地区和网络状况会影响在线内容。应用不附带歌曲文件或登录凭据，请仅使用已获授权的内容。
-
-## 🧩 GitHub 加速源插件
-
-从 **0.1.7** 起提供配套插件，支持同步镜像列表、一键测速、选择加速源和恢复直连。
-
-可在应用内插件源安装，或在 Release 下载 `github-accelerator-1.2.0-android.1.zip` 后通过「导入本地插件」安装。它只处理插件市场的公开 GitHub 请求，镜像失败时重试原地址。
-
-详见 [插件指南](android/PLUGINS.md)。
 
 ## 🛠️ 从源码构建
 
@@ -80,24 +62,15 @@
 
 ```bash
 cd android
-./gradlew :app:assembleDebug
+./gradlew :app:assembleOptimized
 ```
 
 Windows 使用：
 
 ```bash
 cd android
-gradlew.bat :app:assembleDebug
+gradlew.bat :app:assembleOptimized
 ```
-
-构建并存预览版：
-
-```bash
-cd android
-gradlew.bat :app:assembleDebug -PparallelInstall
-```
-
-输出位于 `android/app/build/outputs/apk/debug/app-debug.apk`。
 
 ### 测试与检查
 
@@ -155,5 +128,3 @@ npm run build
 ## 📄 许可证
 
 本项目沿用 **[GPL-3.0-only](LICENSE)**。分发修改版或二进制文件时，请同时遵守许可证、原项目版权及 [第三方声明](THIRD_PARTY_NOTICES.md)。
-
-各 Release 的 `source.zip` 是对应版本的完整源码快照，随 APK 一并提供。

@@ -20,8 +20,16 @@ android {
         }
         minSdk 26
         targetSdk 36
-        versionCode 13
-        versionName "0.1.12"
+        versionCode 14
+        versionName "0.1.13"
+    }
+    buildTypes {
+        optimized {
+            initWith debug
+            debuggable false
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
     }
     sourceSets.main.java.srcDir '../core/src/main/kotlin'
     buildFeatures { compose true }

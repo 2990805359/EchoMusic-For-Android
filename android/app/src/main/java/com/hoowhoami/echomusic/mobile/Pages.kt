@@ -27,7 +27,7 @@ fun Mine(nav: Navigation) {
     val loggedIn = shelf.owner.isNotBlank()
     var creating by remember(shelf) { mutableStateOf(false) }
     fun ShelfGroup.filterName() = if (this == ShelfGroup.ALBUM) "专辑" else label.take(2)
-    val groups = remember(shelf.lists, lib.hideDefault) { lib.displayedLists.groupBy { it.group } }
+    val groups = remember(shelf.lists) { lib.displayedLists.groupBy { it.group } }
     var filter by androidx.compose.runtime.saveable.rememberSaveable(shelf) { mutableStateOf("全部") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -256,11 +256,8 @@ fun Settings(nav: Navigation) {
             p.message = "已清除页面缓存"
         }
         Label("退出应用后释放，不影响下载、歌单和搜索历史", 12, muted)
+        DownloadSettings(nav)
         Heading("外观")
-        Option("playlist", "隐藏默认歌单", if (lib.hideDefault) "开" else "关") {
-            lib.hideDefault = !lib.hideDefault
-            lib.saveSettings()
-        }
         Horizontal {
             listOf("跟随系统", "浅色", "深色").forEachIndexed { i, title ->
                 Pill(title, active = lib.theme == i) {
@@ -330,7 +327,7 @@ fun Settings(nav: Navigation) {
             nav.sheet = "sleep"
         }
         Heading("关于")
-        Label("EchoMusic · Android 0.1.12", 15, bold = true)
+        Label("EchoMusic · Android 0.1.13", 15, bold = true)
         Label(
             "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
             13,

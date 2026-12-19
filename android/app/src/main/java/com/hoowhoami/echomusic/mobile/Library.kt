@@ -113,8 +113,23 @@ class Library(
 
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))
     var accent by mutableIntStateOf(prefs.getInt("accent", 0))
-    var hideDefault by mutableStateOf(prefs.getBoolean("hideDefault", false))
-    val displayedLists get() = if (hideDefault) shelf.lists.filterNot { it.pinned } else shelf.lists
+    val displayedLists get() = shelf.lists
+    var downloadTree by mutableStateOf(prefs.getString("downloadTree", null))
+        private set
+
+    fun setDownloadLocation(tree: Uri?) {
+        if (tree != null) context.contentResolver.takePersistableUriPermission(
+            tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        )
+        downloadTree = tree?.toString()
+        prefs.edit().putString("downloadTree", downloadTree).apply()
+    }
+
+    fun addDownload(song: Song, uri: Uri) {
+        val track = song.copy(local = uri.toString(), cloud = false, file = "")
+        local = (listOf(track) + local).distinctBy { it.id }
+        save("local", local)
+    }
     var quality by mutableStateOf(prefs.getString("quality", "128") ?: "128")
     var translation by mutableStateOf(prefs.getBoolean("translation", true))
     var roma by mutableStateOf(prefs.getBoolean("roma", false))
@@ -137,7 +152,6 @@ class Library(
             .edit()
             .putInt("theme", theme)
             .putBoolean("insertSingle", insertSingle)
-            .putBoolean("hideDefault", hideDefault)
             .putInt("accent", accent)
             .putString("quality", quality)
             .putBoolean("translation", translation)

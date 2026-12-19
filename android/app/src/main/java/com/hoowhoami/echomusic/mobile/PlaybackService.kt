@@ -32,6 +32,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     private val binder = Connection()
+    val downloads by lazy { MusicDownloads(this, scope) }
 
     override fun onBind(intent: Intent?): IBinder? =
         if (intent?.action == "echo.local") binder else super.onBind(intent)
@@ -115,7 +116,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.12 (Android)")
+                .setUserAgent("EchoMusic/0.1.13 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&

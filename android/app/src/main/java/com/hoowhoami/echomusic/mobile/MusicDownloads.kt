@@ -1,0 +1,211 @@
+package com.hoowhoami.echomusic.mobile
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.DocumentsContract
+import android.provider.MediaStore
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import kotlinx.coroutines.*
+import okhttp3.OkHttpClient
+import okhttp3.Request
+
+@Composable
+internal fun DownloadSettings(nav: Navigation) {
+    val lib = nav.library
+    val chooser = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) try {
+            lib.setDownloadLocation(uri)
+        } catch (_: Exception) {
+            nav.p.message = "无法保留该文件夹的读写权限，请重新选择"
+        }
+    }
+    val tree = lib.downloadTree?.let(Uri::parse)
+    val defaultPath = if (Build.VERSION.SDK_INT >= 29) "Music/EchoMusic" else "应用专属音乐目录"
+    Heading("下载设置")
+    Option("folder", "下载位置") { chooser.launch(tree) }
+    Label(tree?.let { DocumentsContract.getTreeDocumentId(it) } ?: defaultPath, 13, muted, lines = 3)
+    if (tree != null) Pill("恢复默认位置") { lib.setDownloadLocation(null) }
+    Label("下载完成后自动加入本地音乐。更改位置只影响以后的下载。", 12, muted, lines = 2)
+}
+
+@Composable
+internal fun DownloadAction(p: PlaybackService, song: Song) {
+    val downloads = p.downloads
+    if (song.id in downloads.active) {
+        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(21.dp), color = Color.White, strokeWidth = 2.dp)
+        }
+    } else Action("download", "下载歌曲", Color.White, 23) { downloads.start(song) }
+}
+
+class MusicDownloads(
+    private val service: PlaybackService,
+    private val scope: CoroutineScope,
+    private val client: OkHttpClient = OkHttpClient.Builder().followSslRedirects(false).build(),
+) {
+    internal val active = mutableStateMapOf<String, Unit>()
+
+    fun start(song: Song) {
+        if (song.local.isNotEmpty() || song.id in active) return
+        val lib = service.library
+        val tree = lib.downloadTree?.let(Uri::parse)
+        val quality = lib.quality
+        val existing = lib.local.firstOrNull { it.hash.isNotBlank() && it.matchesLiked(song) }
+        active[song.id] = Unit
+        scope.launch {
+            try {
+                if (existing != null && withContext(Dispatchers.IO) {
+                    runCatching { service.contentResolver.openInputStream(Uri.parse(existing.local))?.use { true } }.getOrNull() == true
+                }) {
+                    service.message = "这首歌已在本地音乐中"
+                    return@launch
+                }
+                val routes = lib.api.playbackRoutes(song, quality)
+                val uri = save(song, tree, routes)
+                lib.addDownload(song, uri)
+                service.message = "《${song.title}》已下载到本地音乐"
+            } catch (ex: Exception) {
+                ensureActive()
+                service.message = when (ex) {
+                    is MusicError -> ex.message.orEmpty()
+                    is SecurityException -> "下载目录权限失效，请在设置中重新选择"
+                    else -> "下载失败，请检查网络、下载位置及剩余空间"
+                }
+            } finally {
+                active.remove(song.id)
+            }
+        }
+    }
+
+    internal suspend fun save(song: Song, tree: Uri?, routes: AudioRoutes): Uri {
+        if (routes.preview) throw MusicError("试听片段不能下载")
+        return withContext(Dispatchers.IO) {
+            val temp = File.createTempFile("music-", ".part", service.cacheDir)
+            try {
+                val format = fetch(routes.secure, temp)
+                storeAudio(service, tree, song, temp, format)
+            } finally {
+                temp.delete()
+            }
+        }
+    }
+
+    private suspend fun fetch(urls: List<String>, temp: File): DownloadFormat {
+        for (url in urls) {
+            currentCoroutineContext().ensureActive()
+            try {
+                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.13 (Android)").build()
+                client.newCall(request).execute().use { response ->
+                    if (response.code != 200) return@use
+                    val body = response.body ?: return@use
+                    val source = body.source()
+                    if (!source.request(12)) return@use
+                    val format = audioFormat(source.peek().readByteArray(12)) ?: return@use
+                    val count = temp.outputStream().use { body.byteStream().copyAudio(it) }
+                    if (count > 12 && (body.contentLength() < 0 || count == body.contentLength())) return format
+                }
+            } catch (_: IOException) {
+                // A new route always starts from an empty staging file.
+            }
+        }
+        throw MusicError("未能下载完整音频，请检查歌曲权限或网络")
+    }
+}
+
+internal data class DownloadFormat(val extension: String, val mime: String)
+
+internal fun audioFormat(header: ByteArray): DownloadFormat? {
+    if (header.size < 12) return null
+    val signature = header.toString(Charsets.ISO_8859_1)
+    val flags = header[1].toInt() and 0xff
+    return when {
+        signature.startsWith("fLaC") -> DownloadFormat("flac", "audio/flac")
+        signature.startsWith("OggS") -> DownloadFormat("ogg", "audio/ogg")
+        signature.startsWith("RIFF") && signature.endsWith("WAVE") -> DownloadFormat("wav", "audio/wav")
+        signature.startsWith("ftyp", 4) -> DownloadFormat("m4a", "audio/mp4")
+        header[0].toInt() == -1 && (flags and 0xf6) == 0xf0 -> DownloadFormat("aac", "audio/aac")
+        signature.startsWith("ID3") || (header[0].toInt() == -1 && (flags and 0xe0) == 0xe0) ->
+            DownloadFormat("mp3", "audio/mpeg")
+        else -> null
+    }
+}
+
+private suspend fun InputStream.copyAudio(out: OutputStream): Long {
+    val buffer = ByteArray(65536)
+    var total = 0L
+    while (true) {
+        currentCoroutineContext().ensureActive()
+        val n = read(buffer)
+        if (n < 0) return total
+        total += n
+        out.write(buffer, 0, n)
+    }
+}
+
+internal suspend fun storeAudio(context: Context, tree: Uri?, song: Song, temp: File, format: DownloadFormat): Uri {
+    val resolver = context.contentResolver
+    val base = listOf(song.artist, song.title).filter { it.isNotBlank() }.joinToString(" - ")
+        .map { if (it < ' ' || it in "/\\:*?\"<>|") '_' else it }.joinToString("")
+        .trim(' ', '.').take(70).ifBlank { "EchoMusic" }
+    val name = "$base.${format.extension}"
+    val uri = when {
+        tree != null -> {
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            DocumentsContract.createDocument(resolver, parent, format.mime, name)
+        }
+        Build.VERSION.SDK_INT >= 29 -> resolver.insert(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, format.mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "Music/EchoMusic")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+                put(MediaStore.Audio.Media.TITLE, song.title)
+                put(MediaStore.Audio.Media.ARTIST, song.artist)
+                put(MediaStore.Audio.Media.ALBUM, song.album)
+            }
+        )
+        else -> {
+            val dir = context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: context.filesDir
+            var file = File(dir, name)
+            var i = 1
+            while (!file.createNewFile()) file = File(dir, "$base (${i++}).${format.extension}")
+            Uri.fromFile(file)
+        }
+    } ?: throw MusicError("无法创建文件，请重新选择下载位置")
+    try {
+        val output = if (uri.scheme == "file") File(requireNotNull(uri.path)).outputStream()
+            else resolver.openOutputStream(uri, "w") ?: throw IOException()
+        output.use { out -> temp.inputStream().use { it.copyAudio(out) } }
+        currentCoroutineContext().ensureActive()
+        if (tree == null && Build.VERSION.SDK_INT >= 29) {
+            val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            if (resolver.update(uri, ready, null, null) != 1) throw IOException()
+        }
+        return uri
+    } catch (ex: Exception) {
+        runCatching {
+            when {
+                tree != null -> DocumentsContract.deleteDocument(resolver, uri)
+                uri.scheme == "file" -> File(requireNotNull(uri.path)).delete()
+                else -> resolver.delete(uri, null, null)
+            }
+        }
+        throw ex
+    }
+}
