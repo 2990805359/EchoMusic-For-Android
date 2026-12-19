@@ -6,6 +6,11 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
+val songEffects = linkedMapOf(
+    "none" to "原声", "piano" to "钢琴", "vocal" to "人声", "accompaniment" to "伴奏",
+    "subwoofer" to "骨笛", "ancient" to "尤克里里", "surnay" to "唢呐", "dj" to "DJ"
+)
+
 // Only a tracker-provided HTTP URL may be offered for compatibility playback.
 // A failed HTTPS URL is never converted to HTTP.
 data class AudioRoutes(
@@ -14,6 +19,7 @@ data class AudioRoutes(
     val nativeCount: Int = secure.size,
     val preview: Boolean = false,
     val standardFallback: Boolean = false,
+    val effect: String = "none",
 ) {
     fun candidates(compatibility: Boolean) =
         if (compatibility) secure.take(nativeCount) + originalHttp + secure.drop(nativeCount)
@@ -130,7 +136,7 @@ private suspend fun KuGou.playRequest(
     return response
 }
 
-suspend fun KuGou.playbackRoutes(s: Song, quality: String, download: Boolean = false): AudioRoutes {
+suspend fun KuGou.playbackRoutes(s: Song, quality: String, download: Boolean = false, effect: String = "none"): AudioRoutes {
     if (s.local.isNotEmpty()) return AudioRoutes(listOf(s.local), emptyList())
     val args = obj("hash" to s.hash, "album_id" to s.albumId, "album_audio_id" to s.mix)
     val result =
@@ -145,6 +151,17 @@ suspend fun KuGou.playbackRoutes(s: Song, quality: String, download: Boolean = f
             if (grant.text("auth").isBlank() || grant.text("open_time").isBlank())
                 throw MusicError("酷狗未返回完整歌曲授权")
             args.put("auth", grant.text("auth")).put("open_time", grant.get("open_time"))
+            if (!download && effect in songEffects && effect != "none") {
+                val mode = if (effect == "vocal" || effect == "accompaniment") "acappella" else effect
+                try {
+                    val special = playRequest("歌曲音效", "song_url_auth", args.put("quality", mode))
+                    val routes = special.audioRoutes()
+                    if (special.optInt("status") == 1 && routes.secure.isNotEmpty())
+                        return routes.copy(effect = effect)
+                } catch (e: MusicError) {
+                    if (e.challenge || e.code in listOf(20017, 20018)) throw e
+                }
+            }
             val requested = quality.ifBlank { "128" }
             val first = playRequest("获取音频地址", "song_url_auth", args.put("quality", requested))
             if (first.optInt("status") != 2) first

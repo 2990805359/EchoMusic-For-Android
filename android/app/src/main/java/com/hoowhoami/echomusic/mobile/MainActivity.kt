@@ -579,33 +579,7 @@ private fun EchoContent(nav: Navigation) {
             if (p.plugins.mirrors.open) MirrorPanel(p.plugins.mirrors)
             else if (nav.sheet.isNotEmpty()) Sheet(nav)
             if (nav.dialog.isNotEmpty()) LibraryDialog(nav)
-            else if (p.offerCompatibility) {
-                fun decline() {
-                    lib.prefs.edit().putBoolean("declinedHttp", true).apply()
-                    p.offerCompatibility = false
-                }
-                AlertDialog(
-                    onDismissRequest = { decline() },
-                    title = { Text("使用酷狗原始音频线路？") },
-                    text = {
-                        Text(
-                            "部分歌曲只提供 HTTP 地址。开启后仍优先使用酷狗提供的 HTTPS 地址。HTTP 音频和临时播放链接可能被网络中的其他人查看或修改。登录、验证码和账号请求仍使用 HTTPS。可在设置中关闭。"
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                val retry = p.failedSong != null && p.failedSong == p.current?.id
-                                p.enableCompatibility(true)
-                                if (retry) p.resume()
-                            }
-                        ) {
-                            Text(if (p.failedSong == null) "开启" else "开启并重试")
-                        }
-                    },
-                    dismissButton = { TextButton(onClick = { decline() }) { Text("仅用 HTTPS") } },
-                )
-            }
+
         }
     }
 }

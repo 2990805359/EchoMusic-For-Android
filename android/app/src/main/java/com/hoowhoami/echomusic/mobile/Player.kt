@@ -241,7 +241,7 @@ fun PlayerScreen(nav: Navigation) {
                     Label(s.title, 21, Color.White, true)
                     Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 14, mist)
                 }
-                if (s.local.isEmpty() && s.hash.isNotBlank()) DownloadAction(p, s)
+                if (s.local.isEmpty() && s.hash.isNotBlank()) DownloadAction(nav, s)
                 if (s.mix.isNotEmpty())
                     Action("message-circle", "评论", Color.White, 23) {
                         nav.go("歌曲评论", "comments", s.mix)
@@ -260,7 +260,6 @@ fun PlayerScreen(nav: Navigation) {
                 TextButton(
                     onClick = {
                         when {
-                            p.canUseOriginal && !p.compatibility -> p.offerCompatibility = true
                             login -> nav.go("登录酷狗", "login")
                             else -> p.resume()
                         }
@@ -300,11 +299,8 @@ fun PlayerScreen(nav: Navigation) {
                     true,
                     Modifier.clickable { nav.sheet = "speed" }.padding(12.dp),
                 )
-                Action("wave-sine", "均衡器", mist) {
-                    p.equalizer()
-                    if (p.eq != null || p.enhancements.available) nav.sheet = "eq"
-                }
-                Action("device-tv", "DLNA 投放", mist) { nav.sheet = "cast" }
+                Action("wave-sine", "均衡器", mist) { nav.sheet = "eq" }
+                Action("adjustments", "歌曲音效", mist) { nav.sheet = "effects" }
                 Action("language", "歌词设置", mist) { nav.sheet = "lyrics" }
                 if (p.timer > 0 || p.endAfterSong)
                     Label(
@@ -362,15 +358,17 @@ fun Progress(p: PlaybackService, compact: Boolean = false) {
                     Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(color))
                 }
             },
-            modifier = if (compact) Modifier.fillMaxWidth().padding(horizontal = 9.dp).height(28.dp)
+            modifier = if (compact) Modifier.fillMaxWidth().padding(horizontal = 9.dp).height(24.dp)
                 else Modifier.fillMaxWidth(),
         )
-        if (!compact) Row(
+        Row(
             Modifier.fillMaxWidth().padding(horizontal = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Label(time((value * duration).toLong()), 12, mist)
-            Label(time(p.duration), 12, mist)
+            val size = if (compact) 10 else 12
+            val textColor = if (compact) muted else mist
+            Label(time(dragging?.let { (it * duration).toLong() } ?: p.position), size, textColor)
+            Label(time(p.duration.coerceAtLeast(0)), size, textColor)
         }
     }
 }

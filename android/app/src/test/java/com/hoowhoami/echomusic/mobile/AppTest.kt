@@ -26,6 +26,8 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
         calls.add(module)
+        if (module == "get_model") return obj("status" to 1, "data" to JSONArray().put(
+            obj("id" to 4, "name" to "音乐厅", "sound" to "http://fs.kugou.com/test.irs")))
         if (module == "playlist_detail") return obj("data" to JSONArray().put(obj("song_count" to 60)))
         if (module == "youth_day_vip" || module == "youth_listen_song") return obj("status" to 1)
         if (module == "rank_list")
@@ -160,8 +162,45 @@ class AppTest {
             Assert.assertTrue(service.queue.isEmpty())
         }
         compose.onNodeWithContentDescription("曲目2 的更多操作").performClick()
-        compose.onNodeWithText("下载歌曲").assertExists()
-        compose.onNodeWithText("标准").assertExists()
+        compose.onNodeWithText("下载歌曲").performClick()
+        compose.onNodeWithText("选择下载音质").assertExists()
+        compose.runOnIdle { Assert.assertFalse((lib.api as Fixture).calls.contains("user_verify")) }
+        compose.onNodeWithText("无损").performClick()
+        compose.runOnIdle {
+            Assert.assertEquals("128", lib.downloadQuality)
+            Assert.assertTrue((lib.api as Fixture).calls.contains("user_verify"))
+        }
+    }
+
+    @Test
+    fun settingsOpenEffectsAndPlaza() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("DLNA 投放").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("原始音频线路").assertDoesNotExist()
+        compose.onNodeWithText("歌曲音效").performClick()
+        compose.onNodeWithText("钢琴").performClick()
+        compose.runOnIdle { Assert.assertEquals("piano", service.songEffect) }
+        compose.onNodeWithText("均衡器").performClick()
+        val expected = compose.runOnIdle {
+            when {
+                service.eq != null -> "系统均衡器"
+                service.sessionNumber > 0 -> "当前设备不支持系统均衡器"
+                else -> "请先播放音乐"
+            }
+        }
+        compose.onNodeWithText(expected).assertExists()
+        compose.onNodeWithText("音效").performClick()
+        compose.onNodeWithText("我的音效").assertExists()
+        compose.onNodeWithText("音效广场").performClick()
+        compose.onNodeWithText("音乐厅").assertExists()
+        compose.onNodeWithText("添加并应用").assertExists()
     }
 
     @Test
@@ -737,13 +776,26 @@ class AppTest {
         val slider = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress)
         fun centerY(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.center.y
         Assert.assertTrue(centerY(compose.onNode(slider)) < centerY(compose.onNodeWithText("红心测试")))
+        compose.onNodeWithText("00:00").assertIsDisplayed()
+        compose.onNodeWithText("03:20").assertIsDisplayed()
         compose.onNode(slider).performTouchInput { swipeRight() }
         compose.runOnIdle {
             Assert.assertTrue(service.position > 100000)
             Assert.assertFalse(nav.full)
             nav.full = true
         }
-        compose.onNodeWithContentDescription("下载歌曲").assertIsDisplayed()
+        compose.onNodeWithContentDescription("下载歌曲").performClick()
+        compose.runOnIdle {
+            Assert.assertEquals("download", nav.sheet)
+            Assert.assertEquals(song, nav.actionSong)
+            nav.sheet = ""
+        }
+        compose.onNodeWithContentDescription("DLNA 投放").assertDoesNotExist()
+        compose.onNodeWithContentDescription("歌曲音效").performClick()
+        compose.runOnIdle {
+            Assert.assertEquals("effects", nav.sheet)
+            nav.sheet = ""
+        }
         val fullY = centerY(compose.onNode(slider))
         Assert.assertTrue(fullY > centerY(compose.onNodeWithText("红心测试")))
         Assert.assertTrue(fullY < centerY(compose.onNodeWithContentDescription("下一首")))

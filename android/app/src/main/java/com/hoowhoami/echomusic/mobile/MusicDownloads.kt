@@ -50,7 +50,7 @@ internal fun DownloadSettings(nav: Navigation) {
     val tree = lib.downloadTree?.let(Uri::parse)
     val defaultPath = if (Build.VERSION.SDK_INT >= 29) "Music/EchoMusic" else "应用专属音乐目录"
     Heading("下载设置")
-    QualityOptions("下载音质", lib.downloadQuality) {
+    QualityOptions("批量下载音质", lib.downloadQuality) {
         lib.downloadQuality = it
         lib.saveSettings()
     }
@@ -61,30 +61,31 @@ internal fun DownloadSettings(nav: Navigation) {
 }
 
 @Composable
-internal fun DownloadAction(p: PlaybackService, song: Song) {
-    val downloads = p.downloads
+internal fun DownloadAction(nav: Navigation, song: Song) {
+    val downloads = nav.p.downloads
     if (song.id in downloads.active) {
         Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(21.dp), color = Color.White, strokeWidth = 2.dp)
         }
-    } else Action("download", "下载歌曲", Color.White, 23) { downloads.start(song) }
+    } else Action("download", "下载歌曲", Color.White, 23) { nav.actionSong = song; nav.sheet = "download" }
 }
 
 class MusicDownloads(
     private val service: PlaybackService,
     private val scope: CoroutineScope,
-    private val client: OkHttpClient = OkHttpClient.Builder().followSslRedirects(false).build(),
+    private val client: OkHttpClient = OkHttpClient.Builder().mediaTransport().build(),
 ) {
     internal val active = mutableStateMapOf<String, Unit>()
 
     private val slots = kotlinx.coroutines.sync.Semaphore(2)
 
-    fun start(song: Song) = start(listOf(song))
+    fun start(song: Song, quality: String) = enqueue(listOf(song), quality)
 
-    fun start(songs: List<Song>) {
+    fun start(songs: List<Song>) = enqueue(songs, service.library.downloadQuality)
+
+    private fun enqueue(songs: List<Song>, quality: String) {
         val lib = service.library
         val tree = lib.downloadTree?.let(Uri::parse)
-        val quality = lib.downloadQuality
         val targets = songs.distinctBy { it.id }.filter {
             it.local.isEmpty() && it.hash.isNotBlank() && it.id !in active
         }
@@ -142,7 +143,7 @@ class MusicDownloads(
         return withContext(Dispatchers.IO) {
             val temp = File.createTempFile("music-", ".part", service.cacheDir)
             try {
-                val format = fetch(routes.secure, temp)
+                val format = fetch(routes.candidates(true), temp)
                 storeAudio(service, tree, song, temp, format)
             } finally {
                 temp.delete()
@@ -154,9 +155,14 @@ class MusicDownloads(
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {
-                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.15 (Android)").build()
+                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.16 (Android)").build()
                 client.newCall(request).execute().use { response ->
-                    if (response.code != 200) return@use
+                    if (response.code == 206) {
+                        val range = response.header("Content-Range").orEmpty()
+                        val total = range.substringAfterLast('/').toLongOrNull() ?: return@use
+                        if (range != "bytes 0-${total - 1}/$total" || response.body?.contentLength() != total)
+                            return@use
+                    } else if (response.code != 200) return@use
                     val body = response.body ?: return@use
                     val source = body.source()
                     if (!source.request(12)) return@use
@@ -252,5 +258,37 @@ internal suspend fun storeAudio(context: Context, tree: Uri?, song: Song, temp: 
             }
         }
         throw ex
+    }
+}
+
+internal fun OkHttpClient.Builder.mediaTransport() = followSslRedirects(false)
+    .addNetworkInterceptor { chain ->
+        val request = chain.request()
+        if (!request.url.isHttps && (!request.url.isOriginalMediaHost() ||
+                request.header("Cookie") != null || request.header("Authorization") != null ||
+                chain.call().request().url != request.url))
+            throw IOException("拒绝未授权的明文请求")
+        chain.proceed(request)
+    }
+
+@Composable
+internal fun DownloadChoices(p: PlaybackService, song: Song, close: () -> Unit) {
+    Heading("选择下载音质")
+    Label(song.title + " · 仅本次下载", 13, muted)
+    val sizes by produceState(emptyMap<String, String>(), song.id) {
+        if (!song.cloud) try {
+            value = p.library.api.call("privilege_lite", obj("hash" to song.hash, "album_id" to song.albumId))
+                .optJSONArray("quality_vip")?.optJSONObject(0)?.optJSONArray("qualities").objects()
+                .associate { it.text("quality") to it.text("size_text") }
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+        }
+    }
+    val badges = listOf("SD", "HQ", "SQ", "HR")
+    qualityNames.entries.forEachIndexed { index, (id, title) ->
+        Option("download", title, listOfNotNull(sizes[id]?.takeIf { it.isNotBlank() }, badges[index]).joinToString(" · ")) {
+            p.downloads.start(song, id)
+            close()
+        }
     }
 }

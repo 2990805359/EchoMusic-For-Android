@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
     <base-config cleartextTrafficPermitted="false" />
-    <!-- The media client also requires explicit opt-in and an original tracker URL. -->
+    <!-- The media client also requires an original tracker URL without account headers. -->
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">kugou.com</domain>
         <domain includeSubdomains="true">kgimg.com</domain>

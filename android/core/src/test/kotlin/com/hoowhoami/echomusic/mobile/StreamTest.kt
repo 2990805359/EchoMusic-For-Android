@@ -71,6 +71,25 @@ class StreamTest {
         }
     }
 
+    @Test fun songEffectsUseMagicQualityOnlyForPlayback() = runBlocking {
+        val requests = mutableListOf<String>()
+        val api = fake { req ->
+            when (req.text("url")) {
+                "/v1/user_verify" -> obj("status" to 1, "data" to obj("auth" to "test"))
+                "/v1/authorization" -> obj("status" to 1, "data" to obj("auth" to "grant", "open_time" to 4))
+                "/tracker/v5/url" -> {
+                    requests.add(req.child("params").text("quality"))
+                    obj("status" to 1, "url" to "http://fs.kugou.com/file")
+                }
+                else -> error("unexpected call")
+            }
+        }
+        assertEquals("vocal", api.playbackRoutes(track, "320", effect = "vocal").effect)
+        assertEquals("none", api.playbackRoutes(track, "flac", download = true, effect = "dj").effect)
+        assertEquals(listOf("magic_acappella", "flac"), requests)
+        assertEquals("none", restricted(true, false).playbackRoutes(track, "128", effect = "dj").effect)
+    }
+
     @Test fun highQualityFallsBackToStandard() = runBlocking {
         val route = restricted(true, false).playbackRoutes(track, "flac")
         assertTrue(route.standardFallback)

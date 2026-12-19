@@ -58,7 +58,7 @@ class Enhancements {
 fun EnhancementControls(p: PlaybackService) {
     val fx = p.enhancements
     val prefs = p.library.prefs
-    Heading("播放音效", "重置增强") {
+    Heading("低音与响度", "重置增强") {
         fx.applyBass(0)
         fx.applyGain(0)
         prefs.edit().remove("bass").remove("gainMb").apply()

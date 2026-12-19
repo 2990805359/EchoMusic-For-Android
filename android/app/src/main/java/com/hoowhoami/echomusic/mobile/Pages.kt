@@ -301,10 +301,7 @@ fun Settings(nav: Navigation) {
             }
         }
         Label(if (lib.insertSingle) "立即播放所选歌曲，结束后继续原队列。" else "用歌曲所在的完整列表替换临时队列。", 12, muted, lines = 2)
-        Option("headphones", "原始音频线路", if (p.compatibility) "兼容 HTTP" else "仅 HTTPS") {
-            if (p.compatibility) p.enableCompatibility(false) else p.offerCompatibility = true
-        }
-        Option("wave-sine", "曲首曲尾淡入淡出", if (p.fade) "开启" else "关闭") { p.useFade(!p.fade) }
+        Option("headphones", "曲首曲尾淡入淡出", if (p.fade) "开启" else "关闭") { p.useFade(!p.fade) }
         QualityOptions("播放音质", lib.quality) {
             lib.quality = it
             lib.saveSettings()
@@ -312,10 +309,8 @@ fun Settings(nav: Navigation) {
         Label("下次加载歌曲时生效，可用音质取决于账号权限。", 12, muted, lines = 2)
         Option("player-play", "播放速度", "${p.speed}×") { nav.sheet = "speed" }
         Option("repeat", "播放模式", modes[p.mode]) { nav.sheet = "mode" }
-        Option("wave-sine", "播放音效", "低音 / 响度 / 均衡器") {
-            p.equalizer()
-            if (p.eq != null || p.enhancements.available) nav.sheet = "eq"
-        }
+        Option("adjustments", "歌曲音效", "均衡器 / 音效 / 音效广场") { nav.sheet = "effects" }
+        Option("device-tv", "DLNA 投放") { nav.sheet = "cast" }
         Option("language", "歌词设置") { nav.sheet = "lyrics" }
         Option(
             "moon",
@@ -329,7 +324,7 @@ fun Settings(nav: Navigation) {
             nav.sheet = "sleep"
         }
         Heading("关于")
-        Label("EchoMusic · Android 0.1.15", 15, bold = true)
+        Label("EchoMusic · Android 0.1.16", 15, bold = true)
         Label(
             "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
             13,

@@ -36,6 +36,28 @@ class DownloadTest {
         override fun getType(uri: Uri) = "audio/flac"
         override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
     }
+    @Test fun processorFlushesPartialStereoBlock() {
+        val processor = ImpulseProcessor()
+        processor.configure(androidx.media3.common.audio.AudioProcessor.AudioFormat(
+            48000, 2, androidx.media3.common.C.ENCODING_PCM_16BIT))
+        processor.flush()
+        processor.selected = Impulse("test", 48000, arrayOf(floatArrayOf(.5f)))
+        processor.mix = 1f
+        val input = java.nio.ByteBuffer.allocateDirect(4100).order(java.nio.ByteOrder.nativeOrder())
+        repeat(1025) { input.putShort(1000).putShort(-500) }
+        input.flip()
+        processor.queueInput(input)
+        val first = processor.output
+        assertEquals(4096, first.remaining())
+        assertEquals(500, first.short.toInt())
+        assertEquals(-250, first.short.toInt())
+        processor.queueEndOfStream()
+        val last = processor.output
+        assertEquals(4, last.remaining())
+        assertEquals(500, last.short.toInt())
+        assertEquals(-250, last.short.toInt())
+    }
+
     @Test fun fullAudioOnlyAndLocalPersistence() = runBlocking {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         try {
@@ -45,14 +67,20 @@ class DownloadTest {
             var calls = 0
             val client = OkHttpClient.Builder().addInterceptor { chain ->
                 calls++
+                if (calls == 2) {
+                    assertEquals("http://fs.kugou.com/2", chain.request().url.toString())
+                    assertNull(chain.request().header("Cookie"))
+                    assertNull(chain.request().header("Authorization"))
+                }
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
-                    .code(200).message("OK")
+                    .code(if (calls == 1) 200 else 206).message("OK")
+                    .header("Content-Range", "bytes 0-1027/1028")
                     .body(if (calls == 1) "<html>invalid</html>".toResponseBody() else bytes.toResponseBody())
                     .build()
             }.build()
             val downloads = MusicDownloads(service, this, client)
             val song = Song("A/B", "歌手", hash = "ABC", ms = 123000)
-            val routes = AudioRoutes(listOf("https://audio.invalid/1", "https://audio.invalid/2"), emptyList())
+            val routes = AudioRoutes(listOf("https://audio.invalid/1"), listOf("http://fs.kugou.com/2"))
             assertTrue(runCatching { downloads.save(song, null, routes.copy(preview = true)) }.exceptionOrNull() is MusicError)
             assertEquals(0, calls)
             val uri = downloads.save(song, null, routes)

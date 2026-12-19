@@ -130,6 +130,7 @@ fun Sheet(nav: Navigation) {
             key(nav.sheet) {
                 SheetBody(nav, s) {
                     when (nav.sheet) {
+                        "download" -> if (s != null) DownloadChoices(p, s, ::close)
                         "cast" -> CastControls(p)
                         "plugins" -> {
                             Heading("插件操作")
@@ -179,9 +180,9 @@ fun Sheet(nav: Navigation) {
                                     close()
                                 }
                                 if (s.local.isEmpty() && s.hash.isNotBlank())
-                                    Option("download", "下载歌曲", qualityNames[lib.downloadQuality].orEmpty()) {
-                                        p.downloads.start(s)
-                                        close()
+                                    Option("download", "下载歌曲", "选择音质") {
+                                        nav.actionSong = s
+                                        nav.sheet = "download"
                                     }
                                 Option("playlist", "添加到歌单") {
                                     nav.addSongs = listOf(s)
@@ -414,41 +415,7 @@ fun Sheet(nav: Navigation) {
                                 }
                             }
                         }
-                        "eq" -> {
-                            EnhancementControls(p)
-                            p.eq?.let { effect -> key(effect) {
-                                var enabled by remember { mutableStateOf(effect.enabled) }
-                                Heading("系统均衡器", if (enabled) "关闭" else "开启") {
-                                    effect.enabled = !enabled
-                                    enabled = effect.enabled
-                                    lib.prefs.edit().putBoolean("eq", enabled).apply()
-                                }
-                                val limits = effect.bandLevelRange
-                                repeat(effect.numberOfBands.toInt()) { i ->
-                                    val band = i.toShort()
-                                    var value by remember {
-                                        mutableFloatStateOf(effect.getBandLevel(band).toFloat())
-                                    }
-                                    Label(
-                                        "${effect.getCenterFreq(band)/1000} Hz    ${value.roundToInt()/100f} dB",
-                                        13,
-                                        muted,
-                                    )
-                                    Slider(
-                                        value,
-                                        { v ->
-                                            value = v
-                                            effect.setBandLevel(band, v.toInt().toShort())
-                                        },
-                                        enabled = enabled,
-                                        valueRange = limits[0].toFloat()..limits[1].toFloat(),
-                                        onValueChangeFinished = {
-                                            lib.prefs.edit().putInt("band$i", value.toInt()).apply()
-                                        },
-                                    )
-                                }
-                            } }
-                        }
+                        "eq", "effects" -> EffectPanel(p, nav.sheet == "eq")
                     }
                 }
             }
