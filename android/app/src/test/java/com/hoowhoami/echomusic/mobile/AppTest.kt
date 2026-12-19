@@ -201,6 +201,68 @@ class AppTest {
         compose.onNodeWithText("音效广场").performClick()
         compose.onNodeWithText("音乐厅").assertExists()
         compose.onNodeWithText("添加并应用").assertExists()
+        val name = "音乐厅 · 4"
+        val file = File(service.filesDir, "impulses/$name")
+        compose.runOnIdle {
+            file.parentFile!!.mkdirs()
+            file.writeText("fixture")
+            service.library.prefs.edit().putString("impulse", name).apply()
+            service.impulse.selected = Impulse(name, 44100, arrayOf(floatArrayOf(1f)))
+        }
+        compose.onNodeWithText("已应用").performTouchInput { longClick() }
+        compose.onNodeWithText("保留").performClick()
+        Assert.assertTrue(file.exists())
+        compose.onNodeWithText("已应用").performTouchInput { longClick() }
+        compose.onNodeWithText("取消并删除").performClick()
+        compose.onNodeWithText("添加并应用").assertExists()
+        Assert.assertFalse(file.exists())
+        Assert.assertNull(service.impulse.selected)
+        Assert.assertFalse(service.library.prefs.contains("impulse"))
+    }
+
+    @Test
+    fun qualityResetsOnTrackChange() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val songs = listOf(Song("甲", "歌手", hash = "a"), Song("乙", "歌手", hash = "b"))
+        service.library.quality = "320"
+        service.library.saveSettings()
+        service.play(songs, ms = 3000, autoplay = false)
+        service.selectQuality(songs[0], "high")
+        Assert.assertEquals("high", service.currentQuality)
+        Assert.assertEquals(3000L, service.player.currentPosition)
+        Assert.assertFalse(service.player.playWhenReady)
+        Assert.assertEquals("320", service.library.prefs.getString("quality", null))
+        service.player.seekTo(1, 0)
+        Assert.assertEquals("320", service.currentQuality)
+        service.player.seekTo(0, 0)
+        Assert.assertEquals("320", service.currentQuality)
+    }
+
+    @Test
+    fun desktopLyricsFollowOffsetAndPause() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val song = Song("本地", "歌手", local = "content://test/song")
+        service.play(listOf(song), autoplay = false)
+        service.library.lyricsFile(song).writeText("[00:01.00]第一句\n[00:04.00]第二句")
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        service.playing = true
+        service.position = 1300
+        val desktop = service.desktop
+        desktop.configure(DesktopStyle(enabled = true))
+        desktop.update()
+        Assert.assertEquals("第一句\n第二句", desktop.displayedText)
+
+        service.library.prefs.edit().putInt("offset:${song.id}", 3000).apply()
+        desktop.update()
+        Assert.assertEquals("第二句", desktop.displayedText)
+        service.playing = false
+        desktop.update()
+        Assert.assertNull(desktop.displayedText)
+        Assert.assertTrue(desktop.style.enabled)
     }
 
     @Test

@@ -132,6 +132,28 @@ internal fun ImpulseControls(p: PlaybackService) {
 
 @Composable
 internal fun EffectPlaza(p: PlaybackService) {
+    var removing by remember { mutableStateOf<String?>(null) }
+    removing?.let { name ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text("取消并删除音效？") },
+            text = { Text("将停止使用「${name.substringBeforeLast(" · ")}」并删除本地副本。以后仍可从广场添加。") },
+            dismissButton = { TextButton({ removing = null }) { Text("保留") } },
+            confirmButton = {
+                TextButton({
+                    removing = null
+                    if (p.impulse.selected?.name == name) {
+                        val file = File(p.effectsDir(), name)
+                        if (!file.exists() || file.delete()) {
+                            p.impulse.selected = null
+                            p.library.prefs.edit().remove("impulse").apply()
+                            p.message = "已取消并删除音效"
+                        } else p.message = "删除失败，请重试"
+                    }
+                }) { Text("取消并删除", color = MaterialTheme.colorScheme.error) }
+            }
+        )
+    }
     var sort by remember { mutableIntStateOf(2) }
     var page by remember { mutableIntStateOf(1) }
     var retry by remember { mutableIntStateOf(0) }
@@ -168,7 +190,9 @@ internal fun EffectPlaza(p: PlaybackService) {
                 urls.isEmpty() -> "格式不支持"
                 else -> "添加并应用"
             }
-            Option("adjustments", title, action) {
+            Option("adjustments", title, action,
+                onLongClick = if (action == "已应用" && busy.isEmpty()) ({ removing = name }) else null
+            ) {
                 if (urls.isNotEmpty() && busy.isEmpty() && name != p.impulse.selected?.name) scope.launch {
                     busy = name
                     try {

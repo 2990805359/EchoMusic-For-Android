@@ -209,12 +209,12 @@ fun Heading(title: String, more: String = "", click: () -> Unit = {}) {
 }
 
 @Composable
-fun Option(icon: String, title: String, sub: String = "", action: () -> Unit) {
+fun Option(icon: String, title: String, sub: String = "", onLongClick: (() -> Unit)? = null, action: () -> Unit) {
     Row(
         Modifier.fillMaxWidth()
             .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = action)
+            .combinedClickable(onLongClick = onLongClick, onClick = action)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -420,6 +420,7 @@ private fun EchoContent(nav: Navigation) {
                                     lib.prefs.edit().remove("lyricsMode:" + s.id).apply()
                                 }
                                 nav.lyricRevision++
+                                nav.p.desktop.invalidateLyrics()
                                 "已导入歌词"
                             }
                             .getOrDefault("请选择带时间轴的 UTF-8 歌词文件")

@@ -1,6 +1,13 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.16，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.17，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.17 标准版
+
+- 音效广场长按「已应用」的音效，可取消应用并删除本地副本。
+- 播放页底部波形键可选择本首在线歌曲的播放音质，保留播放进度和暂停状态。切歌后恢复设置中的音质。歌曲专用音源与单曲音质互斥，手动选音质时本首暂用原声。中间的调节键仍打开歌曲音效。
+- 「歌词设置 → 桌面歌词」首次开启需授权悬浮窗。播放时显示，暂停时隐藏。拖动调整垂直位置，锁定后触摸可穿透。可设置翻译、音译、下一句、对齐、加粗、颜色、字号和不透明度。沿用本首的歌词版本、过滤规则和时间偏移。
+- 版本号 18，仅构建标准版。
 
 ## 0.1.16 测试版
 

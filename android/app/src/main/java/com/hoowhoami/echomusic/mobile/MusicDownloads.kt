@@ -10,6 +10,10 @@ import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -155,7 +159,7 @@ class MusicDownloads(
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {
-                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.16 (Android)").build()
+                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.17 (Android)").build()
                 client.newCall(request).execute().use { response ->
                     if (response.code == 206) {
                         val range = response.header("Content-Range").orEmpty()
@@ -273,22 +277,59 @@ internal fun OkHttpClient.Builder.mediaTransport() = followSslRedirects(false)
 
 @Composable
 internal fun DownloadChoices(p: PlaybackService, song: Song, close: () -> Unit) {
-    Heading("选择下载音质")
-    Label(song.title + " · 仅本次下载", 13, muted)
-    val sizes by produceState(emptyMap<String, String>(), song.id) {
+    QualityChoices(p, song, false, close)
+}
+
+@Composable
+internal fun QualityChoices(p: PlaybackService, song: Song, playback: Boolean, close: () -> Unit) {
+    Heading(if (playback) "播放音质" else "选择下载音质")
+    if (playback && (song.cloud || song.local.isNotEmpty())) {
+        Label("当前播放原文件，无法切换音质", 14, muted)
+        return
+    }
+    Label(song.title + if (playback) " · 仅本首生效" else " · 仅本次下载", 13, muted)
+    if (playback && p.songEffect != "none")
+        Label("选择音质后，本首将使用原声音源", 13, muted)
+    val qualities by produceState(emptyMap<String, org.json.JSONObject>(), song.id) {
         if (!song.cloud) try {
             value = p.library.api.call("privilege_lite", obj("hash" to song.hash, "album_id" to song.albumId))
-                .optJSONArray("quality_vip")?.optJSONObject(0)?.optJSONArray("qualities").objects()
-                .associate { it.text("quality") to it.text("size_text") }
+                .optJSONArray("quality_vip").objects()
+                .firstOrNull { it.text("hash").equals(song.hash, ignoreCase = true) }
+                ?.optJSONArray("qualities").objects().associateBy { it.text("quality") }
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
         }
     }
     val badges = listOf("SD", "HQ", "SQ", "HR")
     qualityNames.entries.forEachIndexed { index, (id, title) ->
-        Option("download", title, listOfNotNull(sizes[id]?.takeIf { it.isNotBlank() }, badges[index]).joinToString(" · ")) {
-            p.downloads.start(song, id)
-            close()
+        val info = qualities[id]
+        val size = info?.text("size_text").orEmpty()
+        val badge = badges[index]
+        if (!playback) {
+            Option("download", title, listOf(size, badge).filter { it.isNotBlank() }.joinToString(" · ")) {
+                p.downloads.start(song, id)
+                close()
+            }
+            return@forEachIndexed
+        }
+        val available = info?.optString("exists") !in listOf("0", "false")
+        val selected = p.currentQuality == id
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                .background(if (selected) tint.copy(alpha = .13f) else Color.Transparent)
+                .clickable(enabled = available) { p.selectQuality(song, id); close() }
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Label(if (id == "320") "高品质" else title, 16,
+                    if (!available) muted else if (selected) tint else ink, bold = true)
+                if (!available || size.isNotBlank()) Label(if (available) size else "本曲不支持", 13, muted)
+            }
+            Label(badge, 12, tint, true, Modifier.background(tint.copy(alpha = .12f),
+                RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            Spacer(Modifier.width(12.dp))
+            if (selected) Glyph("check", 18, tint) else Spacer(Modifier.width(18.dp))
         }
     }
 }

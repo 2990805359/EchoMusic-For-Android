@@ -32,6 +32,7 @@ fun LyricOptions(nav: Navigation) {
             if (!invalid) {
                 lib.prefs.edit().putString("lyricFilter", filter).apply()
                 nav.lyricRevision++
+                nav.p.desktop.invalidateLyrics()
                 edit = false
             }
         }) { Text("保存") } })
@@ -44,6 +45,7 @@ fun LyricOptions(nav: Navigation) {
         fun select(mode: String) {
             lib.prefs.edit().putString(key, mode).apply()
             nav.lyricRevision++
+            nav.p.desktop.invalidateLyrics()
             nav.sheet = ""
         }
         if (song.hash.isNotEmpty()) {

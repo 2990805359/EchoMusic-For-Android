@@ -371,6 +371,7 @@ fun Sheet(nav: Navigation) {
                         }
                         "lyrics" -> {
                             Heading("歌词设置")
+                            DesktopLyricOptions(p)
                             LyricOptions(nav)
                             Option("language", "显示翻译", if (lib.translation) "开" else "关") {
                                 lib.translation = !lib.translation
@@ -414,6 +415,9 @@ fun Sheet(nav: Navigation) {
                                     nav.pickLyric()
                                 }
                             }
+                        }
+                        "quality" -> p.current?.let { song ->
+                            key(song.id) { QualityChoices(p, song, true, ::close) }
                         }
                         "eq", "effects" -> EffectPanel(p, nav.sheet == "eq")
                     }

@@ -40,6 +40,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         if (intent?.action == "echo.local") binder else super.onBind(intent)
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    internal val desktop by lazy { DesktopLyrics(this, scope) }
     private var rewardState: Rewards? = null
     internal val rewards: Rewards
         get() = rewardState?.takeIf { it.account === library.shelf && it.day == java.time.LocalDate.now() }
@@ -109,7 +110,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.16 (Android)")
+                .setUserAgent("EchoMusic/0.1.17 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -120,8 +121,9 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             DataSource.Factory {
                 PlaybackSource(upstream.createDataSource()) { uri ->
                     val song = sources[uri.lastPathSegment] ?: throw MusicError("歌曲已从队列移除")
-                    val quality = library.prefs.getString("quality", "128") ?: "128"
-                    val effect = songEffect
+                    val temporary = overrideFor(song.id)
+                    val quality = temporary ?: library.prefs.getString("quality", "128") ?: "128"
+                    val effect = if (temporary == null) songEffect else "none"
                     val key = song.id + "|" + quality + "|" + effect
                     val now = SystemClock.elapsedRealtime()
                     val routes =
@@ -190,6 +192,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             var ticks = 0
             while (isActive) {
                 update()
+                desktop.update()
                 if (until > 0) {
                     timer =
                         ((until - SystemClock.elapsedRealtime() + 999) / 1000)
@@ -458,12 +461,33 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         player.pauseAtEndOfMediaItems = endAfterSong
     }
 
+    private var trackQuality by mutableStateOf<Pair<String, String>?>(null)
+    private fun overrideFor(id: String?) = trackQuality?.takeIf { it.first == id }?.second
+    val currentEffect get() = if (overrideFor(current?.id) == null) songEffect else "none"
+    val currentQuality get() = overrideFor(current?.id) ?: library.quality
+    private fun routeKey(id: String?): String {
+        val quality = overrideFor(id)
+        return if (quality != null) "$id|$quality|none" else "$id|${library.quality}|$songEffect"
+    }
+
+    fun selectQuality(song: Song, id: String) {
+        if (song != current || song.cloud || song.local.isNotEmpty() || id !in qualityNames) return
+        if (overrideFor(song.id) == id && player.playerError == null) return
+        trackQuality = song.id to id
+        reloadSource()
+    }
+
     fun selectEffect(id: String) {
-        if (id !in songEffects || id == songEffect) return
+        if (id !in songEffects || (id == songEffect && trackQuality == null)) return
+        trackQuality = null
         songEffect = id
         library.prefs.edit().putString("songEffect", id).apply()
         val song = current ?: return
         if (song.cloud || song.local.isNotEmpty()) return
+        reloadSource()
+    }
+
+    private fun reloadSource() {
         notifiedKey = null
         val ms = player.currentPosition.coerceAtLeast(0)
         player.stop()
@@ -474,7 +498,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     override fun onTracksChanged(tracks: Tracks) {
-        val key = player.currentMediaItem?.mediaId + "|" + library.quality + "|" + songEffect
+        val key = routeKey(player.currentMediaItem?.mediaId)
         val mode = urls[key]?.second?.effect
         if (mode != "vocal" && mode != "accompaniment") return
         val choices = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { group ->
@@ -533,6 +557,11 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             sleep(0)
     }
 
+    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        // onEvents can batch two rapid skips, including a return to the original song.
+        if (trackQuality != null && overrideFor(mediaItem?.mediaId) == null) trackQuality = null
+    }
+
     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         if (reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION)
             completedTrack(sources[oldPosition.mediaItem?.mediaId])
@@ -584,7 +613,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
 
     override fun onPlayerError(error: PlaybackException) {
         update()
-        val key = current?.id + "|" + library.quality + "|" + songEffect
+        val key = routeKey(current?.id)
         urls.remove(key)
         failedSong = current?.id
         player.pause()
@@ -611,6 +640,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     private fun update() {
         val previousIndex = index
         index = player.currentMediaItemIndex.coerceAtLeast(0)
+        if (trackQuality != null && overrideFor(current?.id) == null) trackQuality = null
         if (index != previousIndex && queue.lastIndex - index <= 3) extendQueue()
         playing = player.isPlaying
         requested =
@@ -623,7 +653,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 (player.playbackState == Player.STATE_BUFFERING ||
                     player.playbackState == Player.STATE_IDLE)
         position = player.currentPosition.coerceAtLeast(0)
-        val key = current?.id + "|" + library.quality + "|" + songEffect
+        val key = routeKey(current?.id)
         val routes = urls[key]?.second
         playbackLabel = when {
             routes != null && routes.effect != "none" -> songEffects[routes.effect].orEmpty()
@@ -633,7 +663,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         }
         if (notifiedKey != key && playing && routes != null) {
             notifiedKey = key
-            if (songEffect != "none" && routes.effect == "none" && !routes.preview && !routes.standardFallback) {
+            if (trackQuality == null && songEffect != "none" && routes.effect == "none" && !routes.preview && !routes.standardFallback) {
                 message = "本曲暂无所选音效，正在播放原声"
             } else if (routes.preview || routes.standardFallback) {
                 val prefix = if (library.shelf.terms.vipExpired()) "VIP 已过期，" else ""
@@ -669,6 +699,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        desktop.hide()
         plugins.stop()
         scope.cancel()
         save()

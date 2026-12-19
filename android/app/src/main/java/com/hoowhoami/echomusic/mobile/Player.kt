@@ -299,7 +299,7 @@ fun PlayerScreen(nav: Navigation) {
                     true,
                     Modifier.clickable { nav.sheet = "speed" }.padding(12.dp),
                 )
-                Action("wave-sine", "均衡器", mist) { nav.sheet = "eq" }
+                Action("wave-sine", "播放音质", mist) { nav.sheet = "quality" }
                 Action("adjustments", "歌曲音效", mist) { nav.sheet = "effects" }
                 Action("language", "歌词设置", mist) { nav.sheet = "lyrics" }
                 if (p.timer > 0 || p.endAfterSong)

@@ -26,7 +26,7 @@ internal fun EffectPanel(p: PlaybackService, startEq: Boolean) {
             songEffects.entries.chunked(3).forEach { row ->
                 Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { (id, name) ->
-                        val selected = id == p.songEffect
+                        val selected = id == p.currentEffect
                         Box(Modifier.weight(1f).background(if (selected) tint.copy(.15f) else tile, RoundedCornerShape(10.dp))
                             .clickable { p.selectEffect(id) }.padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
                             Label(name, 14, if (selected) tint else ink, true)
