@@ -219,6 +219,18 @@ class AppTest {
             controls.perform(controls.buttons().first().sessionCommand!!)
             Assert.assertTrue((service.library.api as Fixture).liked)
             Assert.assertEquals("取消喜欢", controls.buttons().first().displayName)
+            service.library.prefs.edit().putString("account", "stored-token-placeholder").commit()
+        }
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("退出登录").performScrollTo().performClick()
+        compose.onNodeWithText("确定").performClick()
+        compose.onNodeWithText("退出登录").assertDoesNotExist()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("登录酷狗").assertIsDisplayed()
+        compose.runOnIdle {
+            Assert.assertFalse(service.library.prefs.contains("account"))
+            Assert.assertFalse(Library(service).signedIn)
+            Assert.assertEquals("测试曲", service.current?.title)
         }
     }
 

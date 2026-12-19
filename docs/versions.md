@@ -1,6 +1,14 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.19，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.20，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.20 标准版
+
+- 通知展开后依次提供喜欢、上一首、播放或暂停、下一首和桌面歌词。部分系统会自行排列媒体操作。
+- 歌曲列表根据曲库信息显示 VIP 和最高音质（HQ、SQ、Hi-Res）。标识不代表当前播放音质或账号权限。
+- 启动时显示动态声波，首页准备好后淡出。
+- 退出登录先清除本机账号，暂停播放并保留队列。
+- 版本号 21。
 
 ## 0.1.19 标准版
 

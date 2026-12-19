@@ -103,12 +103,13 @@ class Library(
         avatar = user.text("pic")
     }
 
-    fun logout() {
-        prefs.edit().remove("account").apply()
+    fun logout(): Boolean {
+        val removed = prefs.edit().remove("account").commit()
         account = null
         shelf = AccountShelf("")
         username = ""
         avatar = ""
+        return removed
     }
 
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))

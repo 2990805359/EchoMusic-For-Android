@@ -84,10 +84,10 @@ fun Track(nav: Navigation, s: Song, card: Boolean = false, onClick: () -> Unit) 
                     true,
                     Modifier.weight(1f, fill = false),
                 )
-                if (s.quality.isNotEmpty()) {
-                    val color = Color(0xff2597ad)
+                @Composable
+                fun badge(text: String, color: Color) {
                     Label(
-                        s.quality,
+                        text,
                         9,
                         color,
                         true,
@@ -96,6 +96,8 @@ fun Track(nav: Navigation, s: Song, card: Boolean = false, onClick: () -> Unit) 
                             .padding(horizontal = 3.dp),
                     )
                 }
+                if (s.vip) badge("VIP", Color(0xffdc7433))
+                if (s.quality.isNotEmpty()) badge(s.quality, Color(0xff2597ad))
             }
             Spacer(Modifier.height(3.dp))
             Label(s.artist + if (!card && s.album.isNotEmpty()) " · ${s.album}" else "", 12, muted)

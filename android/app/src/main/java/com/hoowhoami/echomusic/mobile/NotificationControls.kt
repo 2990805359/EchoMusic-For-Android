@@ -1,5 +1,8 @@
 package com.hoowhoami.echomusic.mobile
 
+import androidx.media3.common.Player
+import androidx.media3.session.DefaultMediaNotificationProvider
+import com.google.common.collect.ImmutableList
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -14,6 +17,25 @@ internal class NotificationControls(private val service: PlaybackService) : Medi
     private val like = SessionCommand("echo.like", Bundle.EMPTY)
     private val lyrics = SessionCommand("echo.lyrics", Bundle.EMPTY)
 
+    // Media3 appends custom commands after transport controls in the notification.
+    val provider = object : DefaultMediaNotificationProvider(service) {
+        override fun getMediaButtons(
+            session: MediaSession,
+            commands: Player.Commands,
+            preferences: ImmutableList<CommandButton>,
+            showPauseButton: Boolean,
+        ): ImmutableList<CommandButton> {
+            val buttons = super.getMediaButtons(session, commands, preferences, showPauseButton)
+            return ImmutableList.copyOf(buttons.sortedBy {
+                when (it.sessionCommand) {
+                    like -> 0
+                    lyrics -> 2
+                    else -> 1
+                }
+            })
+        }
+    }
+
     fun state() = Pair(
         service.current?.let { service.pages().liked(it) } == true,
         service.desktop.style.enabled,
@@ -22,7 +44,8 @@ internal class NotificationControls(private val service: PlaybackService) : Medi
     fun buttons(): List<CommandButton> {
         val (liked, enabled) = state()
         return listOf(
-            CommandButton.Builder(if (liked) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED)
+            CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                .setCustomIconResId(if (liked) R.drawable.heart_on else R.drawable.heart_off)
                 .setSessionCommand(like)
                 .setDisplayName(if (liked) "取消喜欢" else "我喜欢")
                 .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)

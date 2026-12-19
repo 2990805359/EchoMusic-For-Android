@@ -125,7 +125,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.19 (Android)")
+                .setUserAgent("EchoMusic/0.1.20 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -186,6 +186,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         val controls = NotificationControls(this)
+        setMediaNotificationProvider(controls.provider)
         session = MediaSession.Builder(this, player)
             .setSessionActivity(intent)
             .setCallback(controls)
@@ -714,11 +715,14 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     fun logout() {
+        val removed = library.logout()
         detachFeed()
-        player.stop()
+        rewardState = null
         notifiedKey = null
         urls.clear()
-        library.logout()
+        player.pause()
+        update()
+        message = if (removed) "已退出登录" else "无法保存退出状态，请检查设备存储空间"
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session

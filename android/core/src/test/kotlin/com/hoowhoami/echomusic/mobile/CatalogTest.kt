@@ -9,6 +9,19 @@ import org.junit.Test
 
 class CatalogTest {
     @Test
+    fun songBadgesSurviveCacheAndDistinguishPaidTracks() {
+        fun song(fields: String) = Song.parse(JSONObject("""{"hash":"abc",$fields}"""))!!
+        val vip = song(""""Privilege":10,"PayType":3,"HQ":{"Hash":"abc"},"Res":{"Hash":"def"}""")
+        assertTrue(vip.vip)
+        assertEquals("Hi-Res", vip.quality)
+        assertEquals(vip, decodeSongs(listOf(vip).encode()).single())
+        assertFalse(song(""""privilege":10,"pay_type":2""").vip)
+        assertEquals("SQ", song(""""relate_goods":[{"quality":"320"},{"level":5}]""").quality)
+        assertEquals("HQ", song(""""trans_param":{"qualitymap":{"bits":"0010"}}""").quality)
+        assertEquals("", Song.restore(obj("title" to "old")).quality)
+    }
+
+    @Test
     fun yrcUsesAbsoluteTimes() {
         val line = Lyrics.parse("[2340,1200](2340,600,0)风(2940,600,0)起").single()
         assertEquals("风起", line.text)

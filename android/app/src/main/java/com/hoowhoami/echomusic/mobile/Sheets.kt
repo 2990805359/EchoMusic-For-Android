@@ -484,7 +484,11 @@ fun LibraryDialog(nav: Navigation) {
                             nav.p.clearQueue()
                             nav.full = false
                         }
-                        "logout" -> nav.p.logout()
+                        "logout" -> {
+                            nav.dialog = ""
+                            nav.p.logout()
+                            return@TextButton
+                        }
                         "history" -> {
                             lib.history = emptyList()
                             lib.save("history", emptyList())

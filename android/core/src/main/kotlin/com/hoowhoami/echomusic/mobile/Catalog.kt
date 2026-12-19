@@ -34,6 +34,7 @@ data class Song(
     val file: String = "",
     val singerId: String = "",
     val quality: String = "",
+    val vip: Boolean = false,
 ) {
     val id
         get() = local.ifEmpty { (if (cloud) "cloud:" else "kg:") + hash.lowercase() + ":" + mix }
@@ -54,6 +55,7 @@ data class Song(
             "file" to file,
             "singerId" to singerId,
             "quality" to quality,
+            "vip" to vip,
         )
 
     companion object {
@@ -73,6 +75,7 @@ data class Song(
                 j.text("file"),
                 j.text("singerId"),
                 j.text("quality"),
+                j.optBoolean("vip"),
             )
 
         // Search, chart, FM, artist, album and saved playlist responses use different schemas.
@@ -152,6 +155,13 @@ data class Song(
                     )
                     .ifEmpty { album.text("sizable_cover", "album_cover", "cover", "img") }
                     .cover()
+            val privilege = field("privilege", "Privilege", "media_privilege", "audio_privilege")
+                .ifEmpty { r.child("privilege_download").text("privilege") }
+                .ifEmpty { raw.text("privilege", "Privilege", "media_privilege") }
+            val payType = (r.optJSONArray("download") ?: raw.optJSONArray("download"))
+                ?.optJSONObject(0)?.text("pay_type", "PayType").orEmpty()
+                .ifEmpty { field("pay_type", "PayType", "payType", "media_pay_type") }
+                .ifEmpty { raw.text("pay_type", "PayType", "media_pay_type") }
             return Song(
                 title,
                 artist,
@@ -180,16 +190,45 @@ data class Song(
                     persons.firstOrNull()?.text("id", "author_id", "singerid").orEmpty().ifEmpty {
                         field("author_id", "singerid", "SingerId")
                     },
-                quality =
-                    when {
-                        r.child("SQ").text("Hash").isNotEmpty() ||
-                            field("hash_flac", "sqhash").isNotEmpty() -> "SQ"
-                        r.child("HQ").text("Hash").isNotEmpty() ||
-                            field("hash_320", "320hash").isNotEmpty() -> "HQ"
-                        else -> ""
-                    },
+                quality = highestQuality(listOf(r, a, raw, base, extra).distinct()),
+                vip = privilege == "10" && payType == "3",
             )
         }
+    }
+}
+
+private fun highestQuality(records: List<JSONObject>): String {
+    var level = 0
+    var mask = 0
+    for (r in records) {
+        val map = r.optJSONObject("qualitymap")
+        if (map != null) {
+            mask = mask or (map.text("attr0").toIntOrNull()?.takeIf { it >= 0 }
+                ?: map.text("bits").takeLast(8).toLongOrNull(16)?.toInt() ?: 0)
+        }
+        fun hasHash(key: String, vararg names: String) =
+            r.optJSONObject(key)?.text("Hash", "hash").orEmpty().isNotEmpty() ||
+                r.text(*names).isNotEmpty()
+        if (hasHash("Res", "hash_high", "reshash", "ResHash")) return "Hi-Res"
+        if (hasHash("SQ", "hash_flac", "sqhash", "SQHash")) level = maxOf(level, 5)
+        if (hasHash("HQ", "hash_320", "320hash", "HQHash")) level = maxOf(level, 4)
+        for (good in (r.optJSONArray("relate_goods") ?: r.optJSONArray("relateGoods")).objects()) {
+            val q = good.text("quality", "Quality", "q").lowercase()
+            if (q.startsWith("viper")) continue
+            val rank = when (q) {
+                "high", "hires", "hi-res", "res" -> 6
+                "flac", "sq" -> 5
+                "320", "hq" -> 4
+                else -> good.text("level", "quality_level", "qualityLevel", "quality").toIntOrNull()
+            }
+            if (rank != null && rank in 4..6) level = maxOf(level, rank)
+        }
+    }
+    return when {
+        level == 6 || mask and 64 != 0 -> "Hi-Res"
+        level == 5 || mask and 32 != 0 -> "SQ"
+        level == 4 || mask and 16 != 0 -> "HQ"
+        else -> ""
     }
 }
 

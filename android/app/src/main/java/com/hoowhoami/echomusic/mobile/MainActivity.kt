@@ -6,6 +6,10 @@ import android.widget.Toast
 import androidx.activity.*
 import androidx.activity.compose.*
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.core.*
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -56,18 +60,29 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             if (Build.VERSION.SDK_INT >= 35)
                 window.decorView.requestedFrameRate = android.view.View.REQUESTED_FRAME_RATE_CATEGORY_HIGH
         }
-        val icons = JSONObject(assets.open("icons.json").bufferedReader().use { it.readText() })
-        bound =
-            bindService(
-                Intent(this, PlaybackService::class.java).setAction("echo.local"),
-                this,
-                BIND_AUTO_CREATE,
-            )
         setContent {
+            var icons by remember { mutableStateOf<JSONObject?>(null) }
+            var reveal by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) {
+                val data = async(Dispatchers.IO) {
+                    JSONObject(assets.open("icons.json").bufferedReader().use { it.readText() })
+                }
+                // Draw the launch screen before starting the service on the main thread.
+                withFrameNanos { }
+                bound = bindService(
+                    Intent(this@MainActivity, PlaybackService::class.java).setAction("echo.local"),
+                    this@MainActivity,
+                    BIND_AUTO_CREATE,
+                )
+                icons = data.await()
+            }
             val player = service
-            if (player == null)
-                Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            else CompositionLocalProvider(LocalIcons provides icons) {
+            val loaded = icons
+            if (player != null && loaded != null) CompositionLocalProvider(LocalIcons provides loaded) {
+                LaunchedEffect(player) {
+                    withFrameNanos { }
+                    reveal = true
+                }
                 EchoMusic(player, openPlayer) { openPlayer = false }
                 if (Build.VERSION.SDK_INT >= 33) {
                     val permission = android.Manifest.permission.POST_NOTIFICATIONS
@@ -86,6 +101,11 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                     }
                 }
             }
+            AnimatedVisibility(
+                visible = !reveal || player == null,
+                enter = EnterTransition.None,
+                exit = fadeOut(tween(240)),
+            ) { LaunchCover() }
         }
     }
 
@@ -100,6 +120,33 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     override fun onDestroy() {
         if (bound) unbindService(this)
         super.onDestroy()
+    }
+}
+
+@Composable
+private fun LaunchCover() {
+    val pulse = rememberInfiniteTransition(label = "launch")
+    val phase by pulse.animateFloat(
+        0f, 6.283185f, infiniteRepeatable(tween(940, easing = LinearEasing)), label = "wave",
+    )
+    Column(
+        Modifier.fillMaxSize().background(Color(0xfffff6ed)),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Image(
+            androidx.compose.ui.res.painterResource(R.mipmap.ic_launcher), "EchoMusic",
+            Modifier.size(96.dp).clip(RoundedCornerShape(22.dp)),
+        )
+        Spacer(Modifier.height(24.dp))
+        Canvas(Modifier.size(48.dp, 28.dp)) {
+            for (i in -2..2) {
+                val x = center.x + i * 8.dp.toPx()
+                val h = (6f + 4f * kotlin.math.sin(phase + i * 1.2f)).dp.toPx()
+                drawLine(Color(0xffba5426), androidx.compose.ui.geometry.Offset(x, center.y - h),
+                    androidx.compose.ui.geometry.Offset(x, center.y + h), 4.dp.toPx(), StrokeCap.Round)
+            }
+        }
     }
 }
 
