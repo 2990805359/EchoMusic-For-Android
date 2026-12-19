@@ -49,11 +49,9 @@ globalThis.invoke = async () => {
     const request = module === "captcha_sent"
       ? options => createRequest({...options, baseURL: "https://login-user.kugou.com",
           cookie: {KUGOU_API_MID:cookie.KUGOU_API_MID}})
-      : module === "youth_day_vip"
-        ? options => createRequest({...options, params: {source_id:90137}})
-        : module === "youth_listen_song"
-          ? options => createRequest({...options, encryptType:"android"})
-          : createRequest
+      : module === "youth_listen_song"
+        ? options => createRequest({...options, encryptType:"android"})
+        : createRequest
     let saved
     const res = await api[module]({...args, cookie}, module !== 'user_cloud_upload' ? request : async options => {
       const response = await request(options)
@@ -69,7 +67,7 @@ globalThis.invoke = async () => {
     return JSON.stringify({body:res.body})
   } catch (e) {
     const code = Number(e?.body?.error_code || e?.body?.errcode) || 0
-    if (module.startsWith("youth_")) return JSON.stringify({error:"奖励请求失败", code})
+    if (module.startsWith("youth_")) return JSON.stringify({error: e?.body?.status === 0 ? "接口状态 0" : "奖励请求失败", code})
     if (module === "login_cellphone" && code === 34175 && Array.isArray(e.body?.data?.info_list)) {
       return JSON.stringify({body: e.body})
     }

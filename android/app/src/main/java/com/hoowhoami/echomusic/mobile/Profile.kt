@@ -49,7 +49,6 @@ fun Profile(nav: Navigation) {
     var info by remember(shelf) { mutableStateOf(JSONObject()) }
     var grade by remember(shelf) { mutableStateOf(JSONObject()) }
     var loading by remember(shelf) { mutableStateOf(true) }
-    var failed by remember(shelf) { mutableStateOf(false) }
     LaunchedEffect(shelf, nav.retry) {
         loading = true
         val stats = async { lib.api.profileData("user_grade_info") }
@@ -57,7 +56,6 @@ fun Profile(nav: Navigation) {
         if (data != null) info = data
         val result = stats.await()
         if (result != null) grade = result
-        failed = data == null || result == null
         loading = false
     }
     val detail = info.optJSONObject("detail") ?: info.child("extendsInfo").optJSONObject("detail") ?: info
@@ -110,7 +108,6 @@ fun Profile(nav: Navigation) {
                 .filter { it.isNotBlank() }.distinct().joinToString(" · "))
         }
         if (loading) LinearProgressIndicator(color = tint)
-        else if (failed) Pill("部分资料加载失败，点击重试", "refresh") { nav.retry++ }
     }
 }
 

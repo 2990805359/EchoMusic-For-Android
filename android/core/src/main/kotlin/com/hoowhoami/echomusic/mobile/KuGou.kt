@@ -92,7 +92,15 @@ open class KuGou(
                     )
                 )
             }
-            val apiClient = if (url.encodedPath == "/v7/send_mobile_code") smsClient else client
+            val apiClient = when {
+                url.encodedPath == "/v7/send_mobile_code" -> smsClient
+                url.encodedPath.startsWith("/youth/") && options.has("rewardTimeout") -> {
+                    val seconds = options.getLong("rewardTimeout").coerceIn(5, 60)
+                    client.newBuilder().callTimeout(seconds, TimeUnit.SECONDS)
+                        .readTimeout(seconds, TimeUnit.SECONDS).retryOnConnectionFailure(false).build()
+                }
+                else -> client
+            }
             return apiClient.newCall(builder.build()).execute().use { res ->
                 if (!res.isSuccessful) throw MusicError("酷狗服务暂不可用（${res.code}）")
                 if (res.header("ssa-code") != null)
@@ -138,7 +146,11 @@ open class KuGou(
                 val code = compiled
                 var failure: MusicError? = null
                 val result =
-                    withTimeout(if (module == "user_cloud_upload") 900_000L else 35_000L) {
+                    withTimeout(when {
+                        module == "user_cloud_upload" -> 900_000L
+                        module.startsWith("youth_") -> args.optLong("rewardTimeout", 20).coerceIn(5, 60) * 1000 + 5000
+                        else -> 35_000L
+                    }) {
                         quickJs {
                             memoryLimit = 64L * 1024 * 1024
                             function<String>("input") { payload.wire() }
@@ -152,7 +164,10 @@ open class KuGou(
                             function<String, String>("http") { raw ->
                                 try {
                                     job.ensureActive()
-                                    exchange(JSONObject(raw)).toString().wire()
+                                    val options = JSONObject(raw)
+                                    if (module.startsWith("youth_") && args.has("rewardTimeout"))
+                                        options.put("rewardTimeout", args.getInt("rewardTimeout"))
+                                    exchange(options).toString().wire()
                                 } catch (e: Exception) {
                                     // Only a fixed description crosses into the UI. Never include a
                                     // URL or request body.

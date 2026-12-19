@@ -251,6 +251,15 @@ fun Settings(nav: Navigation) {
         ) {
             nav.go("插件管理", "extensions")
         }
+        val context = LocalContext.current
+        val notifications = remember(context) { context.getSystemService(android.app.NotificationManager::class.java)!! }
+        var enabled by remember { mutableStateOf(notifications.areNotificationsEnabled()) }
+        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { enabled = notifications.areNotificationsEnabled() }
+        Option("bell", "通知权限", if (enabled) "已开启" else "未开启") {
+            val settings = android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+            val intent = Intent(settings).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+            runCatching { context.startActivity(intent) }.onFailure { p.message = "请在系统应用设置中开启通知" }
+        }
         val pages = LocalPages.current
         Heading("缓存管理")
         Label("页面缓存上限 · 当前账号，按数据大小计算", 13, muted)
@@ -333,7 +342,7 @@ fun Settings(nav: Navigation) {
             nav.sheet = "sleep"
         }
         Heading("关于")
-        Label("EchoMusic · Android 0.1.18", 15, bold = true)
+        Label("EchoMusic · Android 0.1.19", 15, bold = true)
         Label(
             "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
             13,

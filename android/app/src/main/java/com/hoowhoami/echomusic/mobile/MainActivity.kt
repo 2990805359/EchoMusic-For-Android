@@ -27,12 +27,22 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
+internal const val OPEN_PLAYER = "com.hoowhoami.echomusic.mobile.OPEN_PLAYER"
+
 class MainActivity : ComponentActivity(), ServiceConnection {
     private var service by mutableStateOf<PlaybackService?>(null)
     private var bound = false
+    private var openPlayer by mutableStateOf(false)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == OPEN_PLAYER) openPlayer = true
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openPlayer = savedInstanceState == null && intent.action == OPEN_PLAYER &&
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         enableEdgeToEdge()
         // Keep the current resolution. The display policy can still reduce the requested rate.
         @Suppress("DEPRECATION")
@@ -57,7 +67,25 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             val player = service
             if (player == null)
                 Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-            else CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(player) }
+            else CompositionLocalProvider(LocalIcons provides icons) {
+                EchoMusic(player, openPlayer) { openPlayer = false }
+                if (Build.VERSION.SDK_INT >= 33) {
+                    val permission = android.Manifest.permission.POST_NOTIFICATIONS
+                    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                    var resumed by remember { mutableStateOf(false) }
+                    androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
+                        resumed = true
+                        onPauseOrDispose { resumed = false }
+                    }
+                    LaunchedEffect(player.playing, resumed) {
+                        if (resumed && player.playing && !player.library.prefs.getBoolean("notificationAsked", false) &&
+                            checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                            player.library.prefs.edit().putBoolean("notificationAsked", true).apply()
+                            launcher.launch(permission)
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -237,6 +265,7 @@ class Navigation(val p: PlaybackService) {
         get() = stack.lastOrNull()
 
     var full by mutableStateOf(false)
+    var rewardOpen by mutableStateOf(false)
     var lyrics by mutableStateOf(false)
     var sheet by mutableStateOf("")
     var selectingAll by mutableStateOf(false)
@@ -336,8 +365,22 @@ class Navigation(val p: PlaybackService) {
 }
 
 @Composable
-fun EchoMusic(p: PlaybackService) {
+fun EchoMusic(p: PlaybackService, openPlayer: Boolean = false, consumed: () -> Unit = {}) {
     val nav = remember(p) { Navigation(p) }
+    LaunchedEffect(openPlayer, p) {
+        if (openPlayer) {
+            if (p.current != null) {
+                nav.sheet = ""
+                nav.dialog = ""
+                nav.rewardOpen = false
+                p.plugins.mirrors.open = false
+                nav.selection.clear()
+                nav.lyrics = false
+                nav.full = true
+            }
+            consumed()
+        }
+    }
     val pages = p.pages()
     CompositionLocalProvider(LocalPages provides pages) { EchoContent(nav) }
 }

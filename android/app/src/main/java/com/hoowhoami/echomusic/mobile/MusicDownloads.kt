@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
@@ -159,7 +160,7 @@ class MusicDownloads(
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {
-                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.18 (Android)").build()
+                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.19 (Android)").build()
                 client.newCall(request).execute().use { response ->
                     if (response.code == 206) {
                         val range = response.header("Content-Range").orEmpty()
@@ -326,8 +327,15 @@ internal fun QualityChoices(p: PlaybackService, song: Song, playback: Boolean, c
                     if (!available) muted else if (selected) tint else ink, bold = true)
                 if (!available || size.isNotBlank()) Label(if (available) size else "本曲不支持", 13, muted)
             }
-            Label(badge, 12, tint, true, Modifier.background(tint.copy(alpha = .12f),
-                RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+            val badgeColor = when (id) {
+                "128" -> Color(0xff64748b)
+                "320" -> Color(0xff8b5cf6)
+                "flac" -> Color(0xff2563eb)
+                else -> Color(0xfff59e0b)
+            }
+            val shape = RoundedCornerShape(4.dp)
+            Label(badge, 12, badgeColor, true, Modifier.background(badgeColor.copy(.10f), shape)
+                .border(1.dp, badgeColor.copy(.42f), shape).padding(horizontal = 6.dp, vertical = 2.dp))
             Spacer(Modifier.width(12.dp))
             if (selected) Glyph("check", 18, tint) else Spacer(Modifier.width(18.dp))
         }

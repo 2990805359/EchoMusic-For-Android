@@ -43,7 +43,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     internal val desktop by lazy { DesktopLyrics(this, scope) }
     private var rewardState: Rewards? = null
     internal val rewards: Rewards
-        get() = rewardState?.takeIf { it.account === library.shelf && it.day == java.time.LocalDate.now() }
+        get() = rewardState?.takeIf { it.account === library.shelf && it.day == rewardDay() }
             ?: Rewards(library, scope).also { rewardState = it }
 
     val plugins by lazy { ExtensionHost(this) }
@@ -125,7 +125,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.18 (Android)")
+                .setUserAgent("EchoMusic/0.1.19 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -181,7 +181,8 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             PendingIntent.getActivity(
                 this,
                 0,
-                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                Intent(this, MainActivity::class.java).setAction(OPEN_PLAYER)
+                    .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         val controls = NotificationControls(this)

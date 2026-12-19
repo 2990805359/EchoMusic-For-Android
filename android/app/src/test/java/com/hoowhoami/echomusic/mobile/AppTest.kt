@@ -20,6 +20,8 @@ import org.robolectric.annotation.GraphicsMode
 private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
     var fail = false
     var expired = false
+    var claimCode = 0
+    var claimDate = ""
     var liked = false
     val calls = mutableListOf<String>()
     var pending: kotlinx.coroutines.CompletableDeferred<Unit>? = null
@@ -31,7 +33,12 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
         if (module == "get_model") return obj("status" to 1, "data" to JSONArray().put(
             obj("id" to 4, "name" to "音乐厅", "sound" to "http://fs.kugou.com/test.irs")))
         if (module == "playlist_detail") return obj("data" to JSONArray().put(obj("song_count" to 60)))
-        if (module == "youth_day_vip" || module == "youth_listen_song") return obj("status" to 1)
+        if (module == "youth_day_vip") {
+            claimDate = args.getString("receive_day")
+            if (claimCode != 0) throw MusicError("领取失败", claimCode)
+            return obj("status" to 1)
+        }
+        if (module == "youth_listen_song") return obj("status" to 1)
         if (module == "rank_list")
             return obj("data" to obj("list" to JSONArray().put(obj("rankid" to 5, "rankname" to "TOP500"))))
         if (module == "top_playlist" && args.has("category_id"))
@@ -764,6 +771,67 @@ class AppTest {
     }
 
     @Test
+    fun notificationOpensCurrentSongOnce() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        service.play(listOf(Song("测试单曲", "歌手", hash = "ABC")), autoplay = false)
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        val pending = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) {
+                EchoMusic(service, pending.value) { pending.value = false }
+            }
+        }
+        compose.onNodeWithContentDescription("收起播放页").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.runOnIdle { pending.value = true }
+        compose.onNodeWithContentDescription("收起播放页").assertIsDisplayed()
+        compose.runOnIdle {
+            Assert.assertFalse(pending.value)
+            Assert.assertEquals("测试单曲", service.current?.title)
+            Assert.assertFalse(service.player.playWhenReady)
+        }
+    }
+
+    @Test
+    fun rewardFailuresRetryAndLogsSurviveReopen() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val lib = service.library
+        lib.shelf = AccountShelf("751")
+        val api = lib.api as Fixture
+        compose.runOnIdle {
+            val rewards = service.rewards
+            api.claimCode = 20018
+            rewards.submit(false)
+            Assert.assertFalse(rewards.claimed)
+            Assert.assertTrue(rewards.claimError.contains("登录已失效"))
+            api.claimCode = 131001
+            rewards.submit(false)
+            Assert.assertEquals(rewardDay().toString(), api.claimDate)
+            Assert.assertTrue(rewards.claimed)
+            Assert.assertFalse(rewards.reported)
+            rewards.advanced("987", 6, 40, 25)
+            Assert.assertEquals(987L, rewards.mix(null))
+            Assert.assertEquals(432L, rewards.mix(Song("歌", "歌手", "ABC", "432")))
+            rewards.openedAd()
+            rewards.confirmWatch(true)
+            repeat(85) { rewards.log("记录 $it") }
+            lib.shelf = AccountShelf("752")
+            Assert.assertTrue(service.rewards.logs.isEmpty())
+            lib.shelf = AccountShelf("751")
+            Assert.assertEquals(80, service.rewards.logs.size)
+            Assert.assertTrue(service.rewards.logs.first().endsWith("记录 84"))
+            Assert.assertEquals(1, service.rewards.watched)
+            Assert.assertEquals(25, service.rewards.timeout)
+            service.rewards.clearLogs()
+            Assert.assertTrue(service.rewards.logs.isEmpty())
+        }
+    }
+
+    @Test
     fun dailyRewardsUseCurrentAccount() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -781,8 +849,12 @@ class AppTest {
             compose.onNodeWithContentDescription("酷狗奖励").performClick()
             compose.onNodeWithText("每日奖励领取").assertIsDisplayed()
             if (tab == "首页") {
-                compose.onNodeWithText("上报").assertIsNotEnabled()
-                compose.onNodeWithText("领取").performClick()
+                compose.onNodeWithText("高级设置与诊断").performScrollTo().performClick()
+                compose.onNodeWithContentDescription("增加请求超时（秒）").performScrollTo().performClick()
+                compose.onNodeWithText("保存设置").assertIsDisplayed().performClick()
+                compose.runOnIdle { Assert.assertEquals(21, service.rewards.timeout) }
+                compose.onNodeWithText("上报").performScrollTo().assertIsNotEnabled()
+                compose.onNodeWithText("领取").performScrollTo().performClick()
                 compose.onNodeWithText("今日已完成").assertIsDisplayed()
                 compose.runOnIdle {
                     service.rewards.completed(Song("测试歌曲", "歌手", "hash", "98765"))

@@ -1,6 +1,14 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.18，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.19，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.19 标准版
+
+- 点击系统媒体通知打开当前歌曲的播放页。Android 13 及以上在前台播放时申请通知权限，设置中可查看系统授权状态。
+- 个人主页保留右上角刷新，移除底部重试提示。播放音质的 SD、HQ、SQ、HR 标记沿用桌面端固定配色。
+- 奖励助手增加高级设置与诊断，支持手动 MixSongID、广告观看目标与间隔、请求超时和按账号保存最近 80 条日志。自动听歌上报仍只使用自然播完的歌曲。
+- 每日奖励按北京时间提交当天日期，区分确认领取、已领取和失败。广告需在酷狗概念版观看，返回后可记录进度，手动记录不代表到账。
+- 版本号 20。
 
 ## 0.1.18 标准版
 

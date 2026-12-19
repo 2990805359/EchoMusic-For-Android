@@ -49,12 +49,13 @@ class ApiTest {
             val path = request.text("url")
             paths.add(path)
             assertEquals("POST", request.text("method").uppercase())
-            if (path.endsWith("receive_vip_listen_song"))
-                assertEquals(90137, request.child("params").getInt("source_id"))
-            else assertTrue(request.get("data").toString().contains("45678"))
+            if (path.endsWith("receive_vip_listen_song")) {
+                assertEquals(90139, request.child("params").getInt("source_id"))
+                assertEquals("2026-12-17", request.child("params").getString("receive_day"))
+            } else assertTrue(request.get("data").toString().contains("45678"))
             obj("data" to obj("status" to 1), "headers" to JSONObject())
         }
-        api.call("youth_day_vip")
+        api.call("youth_day_vip", obj("receive_day" to "2026-12-17"))
         api.call("youth_listen_song", obj("mixsongid" to 45678))
         assertEquals(listOf("/youth/v1/recharge/receive_vip_listen_song", "/youth/v2/report/listen_song"), paths)
     }
