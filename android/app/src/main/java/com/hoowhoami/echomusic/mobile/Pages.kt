@@ -11,6 +11,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.*
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -43,9 +44,16 @@ fun Mine(nav: Navigation) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (loggedIn) {
-                        if (lib.avatar.isBlank()) Glyph("user-circle", 42, tint)
-                        else Cover(lib.avatar, 42, 21)
-                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            Modifier.size(48.dp).clip(CircleShape)
+                                .clickable { nav.go("个人主页", "profile") }
+                                .semantics { contentDescription = "查看个人主页" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (lib.avatar.isBlank()) Glyph("user-circle", 42, tint)
+                            else Cover(lib.avatar, 42, 21)
+                        }
+                        Spacer(Modifier.width(6.dp))
                     }
                     Column(Modifier.weight(1f)) {
                         Label(
@@ -149,6 +157,7 @@ fun Page(nav: Navigation, e: Entry) {
         "login" -> Login(nav)
         "recognize" -> Recognize(nav)
         "import" -> ImportList(nav)
+        "profile" -> Profile(nav)
         "settings" -> Settings(nav)
         "extensions" -> Plugins(nav)
         "about",
@@ -324,7 +333,7 @@ fun Settings(nav: Navigation) {
             nav.sheet = "sleep"
         }
         Heading("关于")
-        Label("EchoMusic · Android 0.1.17", 15, bold = true)
+        Label("EchoMusic · Android 0.1.18", 15, bold = true)
         Label(
             "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
             13,

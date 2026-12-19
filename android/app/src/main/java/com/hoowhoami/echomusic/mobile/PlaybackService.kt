@@ -50,6 +50,21 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     lateinit var library: Library
     lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
+    private var cacheOwner: AccountShelf? = null
+    private var cacheJob: Job? = null
+    private lateinit var cache: PageCache
+
+    // The notification and UI share one account-scoped list, even after the activity closes.
+    internal fun pages(): PageCache {
+        if (cacheOwner !== library.shelf) {
+            cacheJob?.cancel()
+            val job = SupervisorJob(scope.coroutineContext[Job])
+            cacheJob = job
+            cacheOwner = library.shelf
+            cache = PageCache(CoroutineScope(scope.coroutineContext + job), library.api, library.prefs)
+        }
+        return cache
+    }
     private val sources = ConcurrentHashMap<String, Song>()
     private val urls = ConcurrentHashMap<String, Pair<Long, AudioRoutes>>()
     var queue by mutableStateOf(emptyList<Song>())
@@ -110,7 +125,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.17 (Android)")
+                .setUserAgent("EchoMusic/0.1.18 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -169,7 +184,15 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
-        session = MediaSession.Builder(this, player).setSessionActivity(intent).build()
+        val controls = NotificationControls(this)
+        session = MediaSession.Builder(this, player)
+            .setSessionActivity(intent)
+            .setCallback(controls)
+            .setMediaButtonPreferences(controls.buttons())
+            .build()
+        scope.launch {
+            snapshotFlow { controls.state() }.collect { session.setMediaButtonPreferences(controls.buttons()) }
+        }
         addSession(session)
         player.addListener(this)
         player.volume = 1f
@@ -224,6 +247,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 .setTitle(song.title)
                 .setArtist(song.artist)
                 .setAlbumTitle(song.album)
+                .setSubtitle(listOf(song.artist, song.album).filter { it.isNotBlank() }.joinToString(" - "))
                 .setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC)
         if (song.cover.isNotEmpty()) meta.setArtworkUri(Uri.parse(song.cover))
         return MediaItem.Builder()

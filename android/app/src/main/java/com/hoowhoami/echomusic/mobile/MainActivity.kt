@@ -338,10 +338,7 @@ class Navigation(val p: PlaybackService) {
 @Composable
 fun EchoMusic(p: PlaybackService) {
     val nav = remember(p) { Navigation(p) }
-    val pages = key(p.library.shelf) {
-        val scope = rememberCoroutineScope()
-        remember { PageCache(scope, p.library.api, p.library.prefs) }
-    }
+    val pages = p.pages()
     CompositionLocalProvider(LocalPages provides pages) { EchoContent(nav) }
 }
 
@@ -549,7 +546,7 @@ private fun EchoContent(nav: Navigation) {
                     }
                 }
                 if (nav.selection.isNotEmpty()) SelectionBar(nav)
-                else if (nav.page?.kind != "mv") {
+                else if (page?.kind != "mv" && nav.stack.none { it.kind == "settings" }) {
                     if (p.current != null) MiniPlayer(nav)
                     if (page == null)
                         Row(Modifier.fillMaxWidth().height(65.dp)) {

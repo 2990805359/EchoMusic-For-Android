@@ -8,7 +8,7 @@ const modules = `
  playlist_detail album_songs artist_audios_new playlist_track_all playlist_track_all_new
  everyday_recommend everyday_style_recommend personal_fm recommend_songs
  youth_day_vip youth_listen_song user_verify song_auth song_url_auth song_url search_lyric lyric
- user_playlist user_vip_detail user_detail user_history user_cloud user_cloud_url user_cloud_upload import_playlist
+ user_playlist user_vip_detail user_detail user_grade_info user_history user_cloud user_cloud_url user_cloud_upload import_playlist
  comment_music comment_floor login_qr_key login_qr_check captcha_sent login_cellphone
  longaudio_search longaudio_album_audios video_url
  playlist_tracks_add playlist_tracks_del playlist_add playlist_update playlist_del
@@ -119,8 +119,12 @@ async function build(){
             return result
           }` : path==='./generate_simulate' ?
           'exports.generateSimulate = () => { throw "请在酷狗客户端完成验证" }' :
-          'module.exports = {}'
-        return {contents}
+          path==="crypto" ? `
+          exports.createHash = algorithm => {
+            if (algorithm !== "md5") throw Error("Unsupported digest")
+            return {update: value => ({digest: () => require("crypto-js/md5")(value).toString()})}
+          }` : "module.exports = {}"
+        return {contents, resolveDir: __dirname}
       })
       build.onLoad({filter:/util[\\/]config\.json$/}, ({path})=>{
         const config = JSON.parse(fs.readFileSync(path))

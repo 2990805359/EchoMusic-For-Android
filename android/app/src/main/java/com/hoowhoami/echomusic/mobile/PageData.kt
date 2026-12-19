@@ -185,18 +185,21 @@ internal class PageCache(
         return song.mix in mixes || hashes[song.hash.lowercase()]?.any { it.matchesLiked(song) } == true
     }
 
-    fun toggleLike(nav: Navigation, song: Song) {
-        val shelf = nav.library.shelf
+    fun toggleLike(nav: Navigation, song: Song) =
+        toggleLike(nav.p, song, { nav.go("登录酷狗", "login") }) { nav.p.message = it }
+
+    fun toggleLike(p: PlaybackService, song: Song, login: () -> Unit, feedback: (String) -> Unit) {
+        val shelf = p.library.shelf
         val entry = likedEntry
         val songs = likedSongs
         val remove = liked(song)
         when {
             song.local.isNotEmpty() || song.cloud || song.hash.isBlank() ->
-                nav.p.message = "仅支持将酷狗在线歌曲添加到我喜欢"
-            !nav.library.signedIn -> nav.go("登录酷狗", "login")
-            savingLike -> nav.p.message = "正在更新我喜欢…"
+                feedback("仅支持将酷狗在线歌曲添加到我喜欢")
+            !p.library.signedIn -> login()
+            savingLike -> feedback("正在更新我喜欢…")
             entry == null || songs == null -> {
-                nav.p.message = if (shelf.loading) "正在读取酷狗歌单…" else "未找到酷狗的我喜欢歌单，请刷新后重试"
+                feedback(if (shelf.loading) "正在读取酷狗歌单…" else "未找到酷狗的我喜欢歌单，请刷新后重试")
                 if (!shelf.loading) shelf.refresh()
             }
             else -> scope.launch {
@@ -205,7 +208,7 @@ internal class PageCache(
                     if (songs.error.isNotEmpty()) songs.refresh()
                     snapshotFlow { songs.loading }.first { !it }
                     if (songs.error.isNotEmpty()) throw MusicError(songs.error)
-                    if (nav.library.shelf !== shelf || entry != likedEntry) return@launch
+                    if (p.library.shelf !== shelf || entry != likedEntry) return@launch
                     val existing = songs.data.firstOrNull { it.matchesLiked(song) }
                     // A refresh may have completed after the tap. Respect the displayed action.
                     if (remove != (existing != null)) return@launch
@@ -213,11 +216,11 @@ internal class PageCache(
                     ensureActive()
                     if (existing == null) songs.data = listOf(song.copy(file = "")) + songs.data
                     else songs.data = songs.data - existing
-                    nav.p.message = if (existing == null) "已添加到酷狗我喜欢" else "已从酷狗我喜欢移除"
+                    feedback(if (existing == null) "已添加到酷狗我喜欢" else "已从酷狗我喜欢移除")
                     shelf.refresh()
                 } catch (e: Exception) {
                     ensureActive()
-                    nav.p.message = e.readable()
+                    feedback(e.readable())
                 } finally {
                     savingLike = false
                 }

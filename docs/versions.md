@@ -1,6 +1,13 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.17，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.18，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.18 标准版
+
+- 设置及其子页面隐藏应用内迷你播放条，返回后恢复。后台播放和系统媒体控制保持可用。
+- 登录后点击「我的」头像查看个人主页，支持刷新酷狗资料和听歌统计。
+- 通知中心的系统媒体卡片增加「我喜欢」和「桌面歌词」。首次使用桌面歌词需先在歌词设置中授权悬浮窗。可见按钮和位置取决于系统。
+- 版本号 19。
 
 ## 0.1.17 标准版
 

@@ -26,6 +26,8 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
         calls.add(module)
+        if (module == "user_detail") return obj("data" to obj("province" to "吉林省", "city" to "长春市", "gender" to 1))
+        if (module == "user_grade_info") return obj("data" to obj("p_grade" to 1, "d_sec" to 30480))
         if (module == "get_model") return obj("status" to 1, "data" to JSONArray().put(
             obj("id" to 4, "name" to "音乐厅", "sound" to "http://fs.kugou.com/test.irs")))
         if (module == "playlist_detail") return obj("data" to JSONArray().put(obj("song_count" to 60)))
@@ -169,6 +171,47 @@ class AppTest {
         compose.runOnIdle {
             Assert.assertEquals("128", lib.downloadQuality)
             Assert.assertTrue((lib.api as Fixture).calls.contains("user_verify"))
+        }
+    }
+
+    @Test
+    fun profileAndSettingsDuringPlayback() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        service.library.shelf = AccountShelf("17")
+        service.library.username = "Echo"
+        service.play(listOf(Song("测试曲", "歌手", hash = "ABC")), autoplay = false)
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithText("我的").performClick()
+        compose.onNodeWithContentDescription("查看个人主页").performClick()
+        compose.onNodeWithText("个人主页").assertIsDisplayed()
+        compose.onNodeWithText("吉林省 · 长春市").assertExists()
+        compose.onNodeWithText("8 小时 28 分钟").assertExists()
+        compose.onNodeWithText("Lv.1").assertExists()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithContentDescription("播放队列").assertIsDisplayed()
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithContentDescription("播放队列").assertDoesNotExist()
+        compose.onNodeWithText("插件管理").performClick()
+        compose.onNodeWithContentDescription("播放队列").assertDoesNotExist()
+        repeat(2) { compose.onNodeWithContentDescription("返回").performClick() }
+        compose.onNodeWithContentDescription("播放队列").assertIsDisplayed()
+        compose.runOnIdle {
+            Assert.assertEquals("测试曲", service.current?.title)
+            val controls = NotificationControls(service)
+            Assert.assertEquals(listOf("我喜欢", "开启桌面歌词"), controls.buttons().map { it.displayName })
+            service.desktop.configure(service.desktop.style.copy(enabled = true))
+            Assert.assertEquals("关闭桌面歌词", controls.buttons().last().displayName)
+            controls.perform(controls.buttons().last().sessionCommand!!)
+            Assert.assertFalse(service.desktop.style.enabled)
+            service.pages().syncLikes(Entry("我喜欢", "mine", "777"))
+            controls.perform(controls.buttons().first().sessionCommand!!)
+            Assert.assertTrue((service.library.api as Fixture).liked)
+            Assert.assertEquals("取消喜欢", controls.buttons().first().displayName)
         }
     }
 

@@ -13,6 +13,22 @@ class ApiTest {
     private val install = UUID.randomUUID().toString().replace("-", "")
 
     @Test
+    fun profileUsesReadOnlyRequests() = runBlocking {
+        val paths = mutableListOf<String>()
+        val api = KuGou(bundle, install, { obj("userid" to "17", "token" to "sample") }) { request ->
+            paths.add(request.text("url"))
+            val body = JSONObject(request.getString("data"))
+            assertEquals(17, body.getInt("userid"))
+            assertFalse(body.has("diff_sec"))
+            assertTrue(body.getString("p").isNotBlank())
+            obj("data" to obj("status" to 1), "headers" to JSONObject())
+        }
+        api.call("user_detail")
+        api.call("user_grade_info")
+        assertEquals(listOf("/v3/get_my_info", "/v2/get_grade_info"), paths)
+    }
+
+    @Test
     fun bundledApi() = runBlocking {
         val api =
             KuGou(bundle, install, { JSONObject() }) { request ->
