@@ -17,6 +17,7 @@ import org.robolectric.annotation.GraphicsMode
 
 private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
     var fail = false
+    var expired = false
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
         if (module == "user_vip_detail")
@@ -26,7 +27,7 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
                     obj(
                         "user_type" to 16,
                         "su_vip_begin_time" to "2025-08-08 12:00:00",
-                        "su_vip_end_time" to "2029-08-08 12:00:00",
+                        "su_vip_end_time" to if (expired) "2020-08-08 12:00:00" else "2029-08-08 12:00:00",
                     ),
             )
         if (module == "user_playlist") {
@@ -214,6 +215,51 @@ class AppTest {
             service.plugins.uninstall(VINYL)
             Assert.assertFalse(service.plugins.active(VINYL))
         }
+    }
+
+    @Test
+    fun sourceDetailsAndCustomRepository() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            view = LocalView.current
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithText("我的").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("插件管理").performClick()
+        compose.onNodeWithText("官方插件源").performClick()
+        compose.onNodeWithText("添加自定义仓库源").performClick()
+        compose.onNodeWithText("仓库地址").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("频谱可视化").performClick()
+        compose.onNodeWithText("插件详情").assertIsDisplayed()
+        capture("plugin-detail")
+        compose.onNodeWithText("安装安卓适配版").performClick()
+        compose.onNodeWithText("管理已安装插件").assertIsDisplayed()
+        compose.runOnIdle { service.plugins.uninstall(SPECTRUM) }
+    }
+
+    @Test
+    fun expiredVipOnHomeAndAccount() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        (service.library.api as Fixture).expired = true
+        service.library.shelf = AccountShelf("17")
+        service.library.username = "Echo"
+        compose.setContent {
+            view = LocalView.current
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithText("VIP 已过期").assertIsDisplayed()
+        capture("expired-home")
+        compose.onNodeWithText("我的").performClick()
+        compose.onNodeWithText("VIP 已过期").performClick()
+        compose.onNodeWithText("已过期").assertIsDisplayed()
     }
 
     @Test

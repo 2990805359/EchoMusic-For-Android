@@ -95,7 +95,7 @@ fun MiniPlayer(nav: Navigation) {
             Cover(s.cover, 46, 10)
             Column(Modifier.padding(horizontal = 9.dp).weight(1f)) {
                 Label(s.title, 15, bold = true)
-                Label(s.artist, 12, muted)
+                Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 12, muted)
             }
             if (p.plugins.actions.any { it.kind == "player" })
                 Action("puzzle", "插件操作", size = 20, touch = 38) { nav.sheet = "plugins" }
@@ -208,7 +208,7 @@ fun PlayerScreen(nav: Navigation) {
             ) {
                 Column(Modifier.weight(1f).clickable { nav.more(s) }) {
                     Label(s.title, 21, Color.White, true)
-                    Label(s.artist, 14, mist)
+                    Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 14, mist)
                 }
                 if (s.mix.isNotEmpty())
                     Action("message-circle", "评论", Color.White, 23) {

@@ -76,7 +76,7 @@ class Library(
                 installation,
                 { account ?: JSONObject() },
             )
-    var shelf by mutableStateOf(AccountShelf(account?.text("userid").orEmpty()))
+    var shelf by mutableStateOf(AccountShelf(account?.text("userid").orEmpty(), prefs))
         internal set
 
     var username by mutableStateOf(account?.text("nickname").orEmpty())
@@ -98,7 +98,7 @@ class Library(
         val sealed = withContext(Dispatchers.IO) { Account.seal(user.toString()) }
         prefs.edit().putString("account", sealed).apply()
         account = user
-        shelf = AccountShelf(user.text("userid"))
+        shelf = AccountShelf(user.text("userid"), prefs)
         username = name
         avatar = user.text("pic")
     }
@@ -269,7 +269,44 @@ class Library(
 }
 
 // Each login gets its own shelf. A late result can only update the old, detached shelf.
-class AccountShelf(val owner: String) {
+class AccountShelf(val owner: String, private val preferences: android.content.SharedPreferences? = null) {
+    var terms by mutableStateOf(emptyList<VipTerm>())
+        private set
+    var vipLoading by mutableStateOf(false)
+        private set
+    var vipFailed by mutableStateOf(false)
+        private set
+    var now by mutableLongStateOf(System.currentTimeMillis())
+    suspend fun refreshVip(api: KuGou) {
+        if (owner.isBlank() || vipLoading) return
+        vipLoading = true
+        try {
+            val fresh = api.call("user_vip_detail").vipTerms()
+            val checkedAt = System.currentTimeMillis()
+            // Some responses omit lapsed products. Only carry over a known end
+            // time from this account, never a cached active entitlement.
+            val previousEnds = Membership.entries.mapNotNull { type ->
+                val key = "vipEnd.$owner.${type.name}"
+                val current = fresh.filter { it.type == type }.maxByOrNull { it.expires ?: Long.MAX_VALUE }
+                if (current != null) {
+                    preferences?.edit()?.putLong(key, current.expires ?: 0L)?.apply()
+                    return@mapNotNull null
+                }
+                val end = preferences?.getLong(key, 0L) ?: 0L
+                if (end !in 1..checkedAt) return@mapNotNull null
+                VipTerm(type, "", vipDate(end.toString()), end, false)
+            }
+            terms = fresh + previousEnds
+            vipFailed = false
+        } catch (_: Exception) {
+            currentCoroutineContext().ensureActive()
+            vipFailed = true
+        } finally {
+            now = System.currentTimeMillis()
+            vipLoading = false
+        }
+    }
+
     var lists by mutableStateOf<List<AccountList>>(emptyList())
         private set
 

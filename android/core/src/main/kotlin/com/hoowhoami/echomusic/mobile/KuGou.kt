@@ -16,7 +16,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
-class MusicError(message: String, val code: Int = 0, val challenge: Boolean = false) :
+class MusicError(message: String, val code: Int = 0, val challenge: Boolean = false, val rights: Boolean = false) :
     IOException(message)
 
 fun obj(vararg pairs: Pair<String, Any?>) =

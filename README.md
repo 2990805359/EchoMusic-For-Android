@@ -1,6 +1,13 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.5，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.6，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.6 测试版
+
+- 在「我的 → 设置 → 插件管理 → 官方插件源」点开项目，可查看插件详情。在应用内下载兼容插件，或安装已随包提供的安卓适配版。点击「添加自定义仓库源」导入 GitHub 仓库或 HTTPS 索引。具体格式见 [插件指南](PLUGINS.md)。
+- 首页和「我的」共用会员状态。已知到期时间已过且无其他有效会员时，钻石变灰并显示「VIP 已过期」。无到期记录时不推断历史状态。
+- 音频地址返回状态 2 时，先为高音质尝试标准音质，再请求酷狗提供的免费片段。试听长度由曲目及服务端决定。未授权的地址不用于播放。没有片段时提示不可试听，区分已过期、未确认会员状态和网络异常。
+- 两个 APK 的版本号均为 7。与 0.1.5 使用相同的本地调试签名环境，更新时选用原来安装的版本。使用并存版构建参数 `-PparallelInstall` 可生成 EchoMusic 预览。
 
 ## 0.1.5 测试版
 

@@ -54,6 +54,43 @@ class StreamTest {
         assertEquals(3, stages.size)
     }
 
+    private fun restricted(free: Boolean, sample: Boolean) = fake { req ->
+        when (req.text("url")) {
+            "/v1/user_verify" -> obj("status" to 1, "data" to obj("auth" to "account"))
+            "/v1/authorization" -> obj("status" to 1, "data" to obj("auth" to "track", "open_time" to 99))
+            "/tracker/v5/url" ->
+                if (free && req.child("params").text("quality") == "128")
+                    obj("status" to 1, "url" to "https://test.example/standard")
+                else obj("status" to 2, "url" to "https://test.example/denied")
+            "/v5/url" -> {
+                assertEquals(1, req.child("params").getInt("IsFreePart"))
+                assertFalse(req.child("params").has("auth"))
+                obj("status" to if (sample) 1 else 2, "url" to "https://test.example/clip")
+            }
+            else -> throw AssertionError("unexpected request")
+        }
+    }
+
+    @Test fun highQualityFallsBackToStandard() = runBlocking {
+        val route = restricted(true, false).playbackRoutes(track, "flac")
+        assertTrue(route.standardFallback)
+        assertFalse(route.preview)
+        assertEquals(listOf("https://test.example/standard"), route.secure)
+    }
+
+    @Test fun onlyAuthorizedPreview() = runBlocking {
+        val route = restricted(false, true).playbackRoutes(track, "128")
+        assertTrue(route.preview)
+        assertEquals(listOf("https://test.example/clip"), route.secure)
+    }
+
+    @Test fun noClip() {
+        val error = assertThrows(MusicError::class.java) {
+            runBlocking { restricted(false, false).playbackRoutes(track, "128") }
+        }
+        assertTrue(error.rights)
+    }
+
     @Test
     fun rejectsInvalidOrDeniedUrls() {
         assertTrue(obj("status" to 3, "url" to "https://deny.example/audio").audioUrls().isEmpty())

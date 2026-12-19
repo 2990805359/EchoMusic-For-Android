@@ -73,6 +73,9 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     var failureText by mutableStateOf("")
         private set
 
+    var playbackLabel by mutableStateOf("")
+        private set
+    private var notifiedKey: String? = null
     var failedSong by mutableStateOf<String?>(null)
     var endAfterSong by mutableStateOf(false)
     var castDevice by mutableStateOf<Renderer?>(null)
@@ -116,7 +119,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.4 (Android)")
+                .setUserAgent("EchoMusic/0.1.6 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -248,6 +251,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             update()
             save()
         }
+        notifiedKey = null
         collection = origin
         failedSong = null
         offerCompatibility = false
@@ -479,6 +483,22 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         player.pause()
         failureText = explainPlayback(error, current?.local?.isNotBlank() == true)
         if (canUseOriginal && !compatibility) failureText = "音频连接失败 · 可尝试原始线路"
+        if (generateSequence<Throwable>(error) { it.cause }.take(12).filterIsInstance<MusicError>().any { it.rights }) {
+            val shelf = library.shelf
+            if (shelf.terms.vipExpired()) failureText = "VIP 已过期，这首歌暂时无法试听"
+            else if (shelf.owner.isNotEmpty()) {
+                val failed = current?.id
+                scope.launch {
+                    if (!shelf.vipLoading) shelf.refreshVip(library.api)
+                    else while (shelf.vipLoading) delay(100)
+                    if (library.shelf === shelf && failedSong == failed && current?.id == failed) {
+                        if (shelf.terms.vipExpired()) failureText = "VIP 已过期，这首歌暂时无法试听"
+                        message = failureText
+                    }
+                }
+                return
+            }
+        }
         if (!offerCompatibility) message = failureText
     }
 
@@ -495,7 +515,21 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 (player.playbackState == Player.STATE_BUFFERING ||
                     player.playbackState == Player.STATE_IDLE)
         position = player.currentPosition.coerceAtLeast(0)
-        duration = player.duration.takeIf { it > 0 } ?: current?.ms ?: 0
+        val key = current?.id + "|" + library.quality
+        val routes = urls[key]?.second
+        playbackLabel = when {
+            routes?.preview == true -> "试听"
+            routes?.standardFallback == true -> "标准音质"
+            else -> ""
+        }
+        if (notifiedKey != key && playing && routes != null) {
+            notifiedKey = key
+            if (playbackLabel.isNotEmpty()) {
+                val prefix = if (library.shelf.terms.vipExpired()) "VIP 已过期，" else ""
+                message = prefix + if (routes.preview) "正在播放试听片段" else "已切换到标准音质"
+            }
+        }
+        duration = player.duration.takeIf { it > 0 } ?: if (routes?.preview == true) 0 else current?.ms ?: 0
     }
 
     private fun save() {
@@ -515,6 +549,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
 
     fun logout() {
         player.stop()
+        notifiedKey = null
         urls.clear()
         library.logout()
     }

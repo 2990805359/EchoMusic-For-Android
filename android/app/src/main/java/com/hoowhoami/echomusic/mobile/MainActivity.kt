@@ -210,6 +210,7 @@ class Navigation(val p: PlaybackService) {
     val library
         get() = p.library
 
+    var pluginDetail by mutableStateOf<org.json.JSONObject?>(null)
     var tab by mutableIntStateOf(0)
     val stack = mutableStateListOf<Entry>()
     val page
@@ -241,6 +242,7 @@ class Navigation(val p: PlaybackService) {
         when {
             sheet.isNotEmpty() -> sheet = ""
             full -> full = false
+            page?.kind == "extensions" && pluginDetail != null -> pluginDetail = null
             stack.isNotEmpty() -> stack.removeAt(stack.lastIndex)
             else -> tab = 0
         }
@@ -271,10 +273,26 @@ class Navigation(val p: PlaybackService) {
 fun EchoMusic(p: PlaybackService) {
     val nav = remember(p) { Navigation(p) }
     val lib = p.library
+    val scope = rememberCoroutineScope()
     val shelf = lib.shelf
+    if (shelf.owner.isNotEmpty()) {
+        androidx.lifecycle.compose.LifecycleResumeEffect(shelf) {
+            val task = scope.launch {
+                while (isActive) {
+                    shelf.refreshVip(lib.api)
+                    repeat(30) {
+                        val now = System.currentTimeMillis()
+                        val next = shelf.terms.mapNotNull { it.expires }.filter { it > now }.minOrNull()
+                        delay(if (next == null) 10000L else minOf(10000L, next - now))
+                        shelf.now = System.currentTimeMillis()
+                    }
+                }
+            }
+            onPauseOrDispose { task.cancel() }
+        }
+    }
     LaunchedEffect(shelf, shelf.revision) { shelf.load(lib.api) }
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val picker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty())
@@ -400,7 +418,7 @@ fun EchoMusic(p: PlaybackService) {
                                 ) {
                                     Action("arrow-left", "返回") { nav.back() }
                                     Label(
-                                        page.title,
+                                        if (page.kind == "extensions" && nav.pluginDetail != null) "插件详情" else page.title,
                                         19,
                                         bold = true,
                                         modifier = Modifier.weight(1f),

@@ -16,25 +16,15 @@ import kotlinx.coroutines.*
 fun VipBadge(lib: Library) {
     val account = lib.shelf
     var opened by remember(account) { mutableStateOf(false) }
-    var attempt by remember(account) { mutableIntStateOf(0) }
-    var loading by remember(account) { mutableStateOf(true) }
-    var failed by remember(account) { mutableStateOf(false) }
-    var terms by remember(account) { mutableStateOf<List<VipTerm>>(emptyList()) }
-    LaunchedEffect(account, attempt) {
-        loading = true
-        failed = false
-        try {
-            terms = lib.api.call("user_vip_detail").vipTerms()
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            failed = true
-        } finally {
-            loading = false
-        }
-    }
-    val badge = terms.firstOrNull()?.type
-    val tone = badge?.let { Color(it.tone) } ?: muted
-    val fg = lerp(ink, tone, .68f)
+    val scope = rememberCoroutineScope()
+    val loading = account.vipLoading
+    val failed = account.vipFailed
+    val terms = account.terms
+    val now = account.now
+    val expired = terms.vipExpired(now)
+    val badge = terms.firstOrNull { it.active(now) }?.type
+    val tone = if (expired) Color(0xff93979e) else badge?.let { Color(it.tone) } ?: muted
+    val fg = if (expired) tone else lerp(ink, tone, .68f)
     val shape = RoundedCornerShape(5.dp)
     Box(
         Modifier.height(30.dp)
@@ -54,6 +44,7 @@ fun VipBadge(lib: Library) {
             Label(
                 badge?.label
                     ?: when {
+                        expired -> "VIP 已过期"
                         loading -> "VIP …"
                         failed -> "VIP 查询"
                         else -> "NOVIP"
@@ -76,12 +67,13 @@ fun VipBadge(lib: Library) {
                     if (failed) Label("无法刷新会员信息，请稍后重试", 14, muted, lines = 2)
                     if (terms.isNotEmpty() || !loading && !failed)
                         for (type in Membership.entries) {
-                            val term = terms.find { it.type == type }
+                            val term = terms.find { it.type == type && it.active(now) } ?: terms.find { it.type == type }
+                            val active = term?.active(now) == true
                             Row(
                                 Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Glyph("diamond", 20, if (term == null) muted else Color(type.tone))
+                                Glyph("diamond", 20, if (!active) muted else Color(type.tone))
                                 Label(
                                     type.label,
                                     15,
@@ -89,9 +81,9 @@ fun VipBadge(lib: Library) {
                                     modifier = Modifier.weight(1f).padding(start = 8.dp),
                                 )
                                 Label(
-                                    if (term == null) "未开通" else "已开通",
+                                    if (active) "已开通" else if (term == null) "未开通" else "已过期",
                                     13,
-                                    if (term == null) muted else tint,
+                                    if (!active) muted else tint,
                                 )
                             }
                             if (term != null) {
@@ -103,7 +95,7 @@ fun VipBadge(lib: Library) {
             },
             confirmButton = { TextButton(onClick = { opened = false }) { Text("关闭") } },
             dismissButton = {
-                TextButton(enabled = !loading, onClick = { attempt++ }) { Text("刷新") }
+                TextButton(enabled = !loading, onClick = { scope.launch { account.refreshVip(lib.api) } }) { Text("刷新") }
             },
         )
 }

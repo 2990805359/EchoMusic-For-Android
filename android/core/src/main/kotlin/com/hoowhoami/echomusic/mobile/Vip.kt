@@ -1,7 +1,6 @@
 package com.hoowhoami.echomusic.mobile
 
-import java.time.Instant
-import java.time.ZoneId
+import java.time.*
 import java.time.format.DateTimeFormatter
 import org.json.JSONObject
 
@@ -13,9 +12,35 @@ enum class Membership(val label: String, val tone: Long) {
     MUSIC("畅听VIP", 0xff07c160),
 }
 
-data class VipTerm(val type: Membership, val from: String, val until: String)
+data class VipTerm(
+    val type: Membership, val from: String, val until: String,
+    val expires: Long? = null, val enabled: Boolean = true,
+) {
+    fun expired(now: Long) = expires?.let { it <= now } == true
+    fun active(now: Long) = enabled && !expired(now)
+}
 
-private fun vipDate(value: String): String {
+fun List<VipTerm>.vipExpired(now: Long = System.currentTimeMillis()) =
+    none { it.active(now) } && any { it.expired(now) }
+
+private fun vipEnd(value: String): Long? {
+    if (value.isBlank() || value.startsWith("0000")) return null
+    val n = value.toLongOrNull()
+    if (n != null) return when {
+        n <= 0 -> null
+        n < 10000000000L -> n * 1000L
+        else -> n
+    }
+    val iso = value.replace(' ', 'T').replace('/', '-')
+    val zone = ZoneId.of("Asia/Shanghai")
+    return runCatching { OffsetDateTime.parse(iso).toInstant().toEpochMilli() }
+        .recoverCatching {
+            if (iso.length == 10) LocalDate.parse(iso).plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            else LocalDateTime.parse(iso).atZone(zone).toInstant().toEpochMilli()
+        }.getOrNull()
+}
+
+internal fun vipDate(value: String): String {
     if (value.isBlank() || value == "0" || value.startsWith("0000")) return ""
     val timestamp = value.toLongOrNull()
     return runCatching {
@@ -42,24 +67,22 @@ fun JSONObject.vipTerms(): List<VipTerm> {
     if (listOf("user_type", "vip_type", "busi_vip").none { v.has(it) }) throw MusicError("未收到会员状态")
     val products = v.optJSONArray("busi_vip").objects()
     val result = mutableListOf<VipTerm>()
-    fun add(type: Membership, source: JSONObject = v, prefix: String = "") {
+    fun add(type: Membership, enabled: Boolean, source: JSONObject = v, prefix: String = "") {
+        val end = vipEnd(source.text(prefix + "vip_end_time"))
+        if (!enabled && (end == null || end > System.currentTimeMillis())) return
         result +=
             VipTerm(
                 type,
                 vipDate(source.text(prefix + "vip_begin_time")),
-                vipDate(source.text(prefix + "vip_end_time")),
+                vipDate(source.text(prefix + "vip_end_time")), end, enabled,
             )
     }
     val flags = v.optInt("user_type", 0)
-    if (flags >= 0 && (flags and 16) != 0) add(Membership.SUPER, prefix = "su_")
-    if (v.optInt("vip_type") == 6) add(Membership.DELUXE)
+    add(Membership.SUPER, flags >= 0 && (flags and 16) != 0, prefix = "su_")
+    add(Membership.DELUXE, v.optInt("vip_type") == 6)
     for ((key, type) in listOf("svip" to Membership.CONCEPT, "tvip" to Membership.MUSIC)) {
-        products
-            .firstOrNull {
-                it.text("product_type") == key &&
-                    (it.optInt("is_vip") == 1 || it.optBoolean("is_vip"))
-            }
-            ?.let { add(type, it) }
+        products.filter { it.text("product_type") == key }
+            .forEach { add(type, it.optInt("is_vip") == 1 || it.optBoolean("is_vip"), it) }
     }
     return result
 }

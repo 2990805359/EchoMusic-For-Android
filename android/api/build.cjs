@@ -7,7 +7,7 @@ const modules = `
  search audio_match search_hot search_suggest top_song top_playlist rank_list rank_audio
  album_songs artist_audios_new playlist_track_all playlist_track_all_new
  everyday_recommend everyday_style_recommend personal_fm recommend_songs
- user_verify song_auth song_url_auth search_lyric lyric
+ user_verify song_auth song_url_auth song_url search_lyric lyric
  user_playlist user_vip_detail user_detail user_history user_cloud user_cloud_url user_cloud_upload import_playlist
  comment_music comment_floor login_qr_key login_qr_check captcha_sent login_cellphone
  longaudio_search longaudio_album_audios video_url
@@ -79,7 +79,7 @@ globalThis.invoke = async () => {
          module === "login_cellphone" ? "登录失败，请检查验证码或重新获取" : "无法查询扫码状态")
       return JSON.stringify({error: error + (code ? '（' + code + '）' : ''), code, challenge})
     }
-    if (["user_verify", "song_auth", "song_url_auth", "user_cloud_url"].includes(module)) {
+    if (["user_verify", "song_auth", "song_url_auth", "song_url", "user_cloud_url"].includes(module)) {
       return JSON.stringify({error:"酷狗未返回可播放的音频", code})
     }
     if (module === "playlist_update" || module === "playlist_del" || module === "import_playlist" || module === "user_cloud_upload")
