@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -171,7 +172,6 @@ fun PlayerScreen(nav: Navigation) {
                     Action("puzzle", "插件操作", Color.White, 23) { nav.sheet = "plugins" }
                 Action("dots", "歌曲选项", Color.White, 25) { nav.more(s) }
             }
-            Progress(p)
             BoxWithConstraints(
                 Modifier.weight(1f).fillMaxWidth(),
                 contentAlignment = Alignment.Center,
@@ -268,6 +268,7 @@ fun PlayerScreen(nav: Navigation) {
                     )
                 }
             }
+            Progress(p)
             Row(
                 Modifier.fillMaxWidth().height(74.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -327,13 +328,29 @@ fun Progress(p: PlaybackService, compact: Boolean = false) {
                 dragging?.let { p.seek((it * duration).toLong()) }
                 dragging = null
             },
-            thumb = { Box(Modifier.size(if (compact) 10.dp else 14.dp).background(color, CircleShape)) },
+            thumb = {
+                if (compact) Spacer(Modifier.size(10.dp))
+                else Box(Modifier.size(14.dp).background(Color.White, CircleShape))
+            },
             track = {
-                Box(
+                if (compact) {
+                    val background = tile
+                    // Keep the knob and fill endpoint on the same pixel at every density.
+                    Canvas(Modifier.fillMaxWidth().height(10.dp)) {
+                        val rtl = layoutDirection == LayoutDirection.Rtl
+                        val start = Offset(if (rtl) size.width else 0f, center.y)
+                        val end = Offset(size.width - start.x, center.y)
+                        val knob = start + (end - start) * value
+                        val width = 4.dp.toPx()
+                        drawLine(background, start, end, width, StrokeCap.Round)
+                        drawLine(color, start, knob, width, StrokeCap.Round)
+                        drawCircle(color, 5.dp.toPx(), knob)
+                    }
+                } else Box(
                     Modifier.fillMaxWidth()
                         .height(4.dp)
                         .clip(CircleShape)
-                        .background(if (compact) tile else Color.White.copy(.28f))
+                        .background(Color.White.copy(.28f))
                 ) {
                     Box(Modifier.fillMaxWidth(value).fillMaxHeight().background(color))
                 }

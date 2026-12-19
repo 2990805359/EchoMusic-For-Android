@@ -419,12 +419,17 @@ class AppTest {
             }
         }
         val slider = SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.SetProgress)
+        fun centerY(node: SemanticsNodeInteraction) = node.fetchSemanticsNode().boundsInRoot.center.y
+        Assert.assertTrue(centerY(compose.onNode(slider)) < centerY(compose.onNodeWithText("红心测试")))
         compose.onNode(slider).performTouchInput { swipeRight() }
         compose.runOnIdle {
             Assert.assertTrue(service.position > 100000)
             Assert.assertFalse(nav.full)
             nav.full = true
         }
+        val fullY = centerY(compose.onNode(slider))
+        Assert.assertTrue(fullY > centerY(compose.onNodeWithText("红心测试")))
+        Assert.assertTrue(fullY < centerY(compose.onNodeWithContentDescription("下一首")))
         compose.onNode(slider).performTouchInput { swipeLeft() }
         compose.runOnIdle { Assert.assertTrue(service.position < 100000) }
         compose.onNodeWithContentDescription("我喜欢").performClick()
