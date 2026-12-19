@@ -14,6 +14,7 @@ import org.json.JSONObject
 class Remote<T>(
     private val scope: CoroutineScope,
     initial: T,
+    private val onResult: (suspend (T) -> Unit)? = null,
     private val fetch: suspend Remote<T>.() -> T,
 ) {
     var data by mutableStateOf(initial)
@@ -30,14 +31,22 @@ class Remote<T>(
     private var started = false
     private var job: Job? = null
 
+    var appending by mutableStateOf(false)
+        private set
+
     fun ensureLoaded() {
-        if (!started) refresh()
+        if (!started || (!hasResult && !loading)) refresh()
     }
 
-    fun refresh(restart: Boolean = false) {
+    fun refresh(restart: Boolean = false) = load(restart || appending, false, fetch)
+
+    fun append(next: suspend Remote<T>.() -> T) = load(false, true, next)
+
+    private fun load(restart: Boolean, more: Boolean, request: suspend Remote<T>.() -> T) {
         if (job?.isActive == true && !restart) return
         job?.cancel()
-        refreshing = started
+        refreshing = started && !more
+        appending = more
         started = true
         loading = true
         loaded = 0
@@ -45,17 +54,20 @@ class Remote<T>(
         notifyFailure = false
         job = scope.launch {
             try {
-                val result = fetch()
+                val result = request()
+                ensureActive()
+                onResult?.invoke(result)
                 ensureActive()
                 data = result
                 hasResult = true
             } catch (ex: Exception) {
                 ensureActive()
                 error = ex.readable()
-                notifyFailure = hasResult
+                notifyFailure = hasResult && !more
             } finally {
                 if (isActive) {
                     loading = false
+                    appending = false
                     refreshing = false
                 }
             }
@@ -64,10 +76,66 @@ class Remote<T>(
 }
 
 // Each account (including guest mode) gets a fresh cache. A tab switch keeps jobs alive.
-internal class PageCache(private val scope: CoroutineScope, private val api: KuGou) {
-    private val styles = LinkedHashMap<String, Remote<JSONObject>>(16, .75f, true)
-    private val releases = mutableMapOf<String, Remote<JSONObject>>()
-    private val playlists = LinkedHashMap<Pair<String, String>, Remote<List<Song>>>(16, .75f, true)
+internal class PageCache(
+    private val scope: CoroutineScope,
+    private val api: KuGou,
+    private val prefs: android.content.SharedPreferences? = null,
+) {
+    private class Slot(val request: Remote<*>, var bytes: Long = 0)
+    private val entries = LinkedHashMap<List<Any?>, Slot>(16, .75f, true)
+    var limitMb by mutableIntStateOf(prefs?.getInt("pageCacheMb", 16) ?: 16)
+        private set
+    var used by mutableLongStateOf(0L)
+        private set
+
+    fun resize(mb: Int) {
+        limitMb = mb
+        prefs?.edit()?.putInt("pageCacheMb", mb)?.apply()
+        trim()
+    }
+
+    fun clear() {
+        entries.clear()
+        used = 0
+    }
+
+    private fun trim() {
+        while (entries.size > 128 || used > limitMb * 1048576L) {
+            used -= entries.remove(entries.keys.first())!!.bytes
+        }
+    }
+
+    // Each namespace has one result type. Late responses cannot refill a cleared cache.
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> cached(key: List<Any?>, initial: T, bytes: (T) -> Long, fetch: suspend Remote<T>.() -> T): Remote<T> {
+        entries[key]?.let { return it.request as Remote<T> }
+        lateinit var slot: Slot
+        val request = Remote(scope, initial, { result ->
+            val size = withContext(Dispatchers.Default) { bytes(result) }
+            if (entries[key] === slot) {
+                used += size - slot.bytes
+                slot.bytes = size
+                trim()
+            }
+        }, fetch)
+        slot = Slot(request)
+        entries[key] = slot
+        trim()
+        return request
+    }
+
+    fun json(keys: List<Any?>, fetch: suspend () -> JSONObject) =
+        cached(listOf("json") + keys, JSONObject(), { it.toString().toByteArray().size.toLong() }) { fetch() }
+
+    fun search(entry: Entry) = cached(listOf("search", entry), SearchResults(), { it.bytes }) {
+        api.searchBatch(entry, SearchResults())
+    }
+
+    fun lyrics(song: Song, revision: Int, lib: Library) =
+        cached<List<Line>?>(listOf("lyrics", song.id, revision), null, { lines ->
+            lines.orEmpty().sumOf { it.toString().toByteArray().size.toLong() }
+        }) { lib.loadLyrics(song) }
+
     private var likedEntry: Entry? = null
     private var likedSongs by mutableStateOf<Remote<List<Song>>?>(null)
     private var savingLike = false
@@ -120,38 +188,29 @@ internal class PageCache(private val scope: CoroutineScope, private val api: KuG
         }
     }
 
-    val initial = Remote(scope, JSONObject()) { api.call("everyday_style_recommend") }
-    val albums = Remote(scope, JSONObject()) { api.call("top_playlist", obj("withsong" to 0)) }
+    val initial get() = style("")
+    val albums get() = json(listOf("homeAlbums")) { api.call("top_playlist", obj("withsong" to 0)) }
 
-    fun style(tag: String) = if (tag.isEmpty()) initial else styles.cached(tag) {
-        Remote(scope, JSONObject()) {
-            api.call("everyday_style_recommend", obj("tagids" to tag))
-        }
+    fun style(tag: String) = json(listOf("style", tag)) {
+        if (tag.isEmpty()) api.call("everyday_style_recommend")
+        else api.call("everyday_style_recommend", obj("tagids" to tag))
     }
 
-    fun releases(tag: String) = releases.getOrPut(tag) {
-        Remote(scope, JSONObject()) { api.call("top_song", obj("tab" to tag)) }
-    }
+    fun releases(tag: String) = json(listOf("releases", tag)) { api.call("top_song", obj("tab" to tag)) }
 
     fun playlist(entry: Entry): Remote<List<Song>> {
         if (entry.kind == likedEntry?.kind && entry.id == likedEntry?.id) likedSongs?.let { return it }
-        return playlists.cached(entry.kind to entry.id) {
-            Remote(scope, emptyList()) {
-                api.playlist(entry.id, entry.kind == "mine") { loaded = it }
-            }
+        return cached<List<Song>>(listOf("playlist", entry.kind, entry.id), emptyList(), { songs ->
+            songs.sumOf { it.json().toString().toByteArray().size.toLong() }
+        }) {
+            api.playlist(entry.id, entry.kind == "mine") { loaded = it }
         }
     }
 
     fun playlistChanged(entry: Entry) {
         if (entry.id != likedEntry?.id || entry.kind != likedEntry?.kind)
-            playlists[entry.kind to entry.id]?.refresh(restart = true)
+            entries[listOf("playlist", entry.kind, entry.id)]?.request?.refresh(restart = true)
     }
-
-    private fun <K, V> LinkedHashMap<K, V>.cached(key: K, create: () -> V): V =
-        getOrPut(key) {
-            if (size >= 16) remove(keys.first())
-            create()
-        }
 }
 
 internal val LocalPages = staticCompositionLocalOf<PageCache> { error("Missing page cache") }

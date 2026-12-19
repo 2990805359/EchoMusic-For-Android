@@ -254,11 +254,17 @@ class Navigation(val p: PlaybackService) {
         }
     }
 
+    fun editSearch(text: String) {
+        searchText = text
+        searchFor = ""
+        if (text.isBlank()) searchType = "song"
+    }
+
     fun search(term: String) {
         searchText = term.trim()
         searchFor = searchText
         if (searchFor.isNotEmpty()) library.search(searchFor)
-        retry++
+        else searchType = "song"
     }
 
     fun more(s: Song) {
@@ -295,7 +301,7 @@ fun EchoMusic(p: PlaybackService) {
     val nav = remember(p) { Navigation(p) }
     val pages = key(p.library.shelf) {
         val scope = rememberCoroutineScope()
-        remember { PageCache(scope, p.library.api) }
+        remember { PageCache(scope, p.library.api, p.library.prefs) }
     }
     CompositionLocalProvider(LocalPages provides pages) { EchoContent(nav) }
 }
@@ -526,8 +532,8 @@ private fun EchoContent(nav: Navigation) {
             }
             androidx.compose.animation.AnimatedVisibility(
                 nav.full && p.current != null,
-                enter = androidx.compose.animation.slideInVertically { it },
-                exit = androidx.compose.animation.slideOutVertically { it },
+                enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(290)) { it },
+                exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(230)) { it },
             ) {
                 PlayerScreen(nav)
             }

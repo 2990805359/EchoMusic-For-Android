@@ -26,6 +26,18 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
         calls.add(module)
+        if (module == "search" && args.optString("keywords") == "分页") {
+            val page = args.getInt("page")
+            if (page == 6 && fail) throw MusicError("续载失败")
+            val rows = JSONArray()
+            for (n in (if (page == 1) 1..50 else 51..60))
+                rows.put(obj("songname" to "曲目$n", "hash" to "h$n"))
+            return obj("data" to obj("lists" to rows, "total" to 60))
+        }
+        if (module == "search_suggest") {
+            val hint = args.getString("keywords") + "柏宇"
+            return obj("data" to JSONArray().put(obj("RecordDatas" to JSONArray().put(obj("HintInfo" to hint)))))
+        }
         if (module == "playlist_tracks_add" || module == "playlist_tracks_del") {
             Assert.assertEquals("777", args.getString("listid"))
             if (module == "playlist_tracks_del") Assert.assertEquals("42", args.getString("fileids"))
@@ -111,6 +123,83 @@ class AppTest {
     @After
     fun releaseSession() {
         cleanup()
+    }
+
+    @Test
+    fun searchScrollAndRetry() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val api = service.library.api as Fixture
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithText("搜索音乐、歌手、专辑").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("分页")
+        compose.onNodeWithContentDescription("搜索").performClick()
+        fun awaitText(text: String) = compose.waitUntil(5000) {
+            compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+        awaitText("曲目1")
+        api.fail = true
+        val list = compose.onNode(hasScrollToIndexAction())
+        list.performScrollToIndex(49)
+        compose.waitUntil(5000) { api.calls.count { it == "search" } >= 2 }
+        list.performScrollToIndex(51)
+        compose.waitUntil(5000) {
+            list.performScrollToIndex(51)
+            compose.onAllNodesWithText("加载失败，点击重试").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("曲目50").assertIsDisplayed()
+        api.fail = false
+        compose.onNodeWithText("加载失败，点击重试").performScrollTo().performClick()
+        compose.waitUntil(5000) {
+            list.performScrollToIndex(51)
+            compose.onAllNodesWithText("曲目51").fetchSemanticsNodes().isNotEmpty()
+        }
+        list.performScrollToIndex(59)
+        compose.onNodeWithText("曲目60").assertIsDisplayed()
+        compose.onNodeWithText("下一页").assertDoesNotExist()
+        Assert.assertEquals(3, api.calls.count { it == "search" })
+    }
+
+    @Test
+    fun searchEditingAndPageCache() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val api = service.library.api as Fixture
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithText("搜索音乐、歌手、专辑").performClick()
+        val field = compose.onNode(hasSetTextAction())
+        field.performTextInput("陈")
+        compose.mainClock.advanceTimeBy(350)
+        compose.onNodeWithText("陈柏宇").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("雪夜").fetchSemanticsNodes().isNotEmpty() }
+        field.performTextReplacement("陈柏")
+        compose.onNodeWithText("雪夜").assertDoesNotExist()
+        field.performTextReplacement("陈")
+        compose.mainClock.advanceTimeBy(350)
+        compose.onNodeWithText("陈柏宇").performClick()
+        compose.onNodeWithText("雪夜").assertIsDisplayed()
+        field.performTextClearance()
+        compose.onNodeWithText("本地音乐").assertIsDisplayed()
+        compose.onNodeWithText("雪夜").assertDoesNotExist()
+        Assert.assertEquals(1, api.calls.count { it == "search" })
+        Assert.assertEquals(1, api.calls.count { it == "search_hot" })
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("8 MB").performClick()
+        Assert.assertEquals(8, service.library.prefs.getInt("pageCacheMb", -1))
+        compose.onNodeWithText("清除页面缓存").performClick()
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("搜索音乐、歌手、专辑").performClick()
+        compose.onNodeWithText("本地音乐").assertIsDisplayed()
+        Assert.assertEquals(2, api.calls.count { it == "search_hot" })
     }
 
     @Test

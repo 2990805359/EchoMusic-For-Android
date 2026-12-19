@@ -491,8 +491,8 @@ object Lyrics {
 }
 
 // A search shard can return songs while its album index is unavailable.
-suspend fun KuGou.albums(query: String, page: Int): JSONObject {
-    val params = obj("keywords" to query, "page" to page, "pagesize" to 50)
+suspend fun KuGou.albums(query: String, page: Int, size: Int = 50): JSONObject {
+    val params = obj("keywords" to query, "page" to page, "pagesize" to size)
     try {
         val result = call("search", params.put("type", "album").put("category", "1"))
         if (result.rows().any { it.entry("album") != null }) return result

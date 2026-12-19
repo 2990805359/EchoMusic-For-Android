@@ -121,31 +121,31 @@ fun PlayerScreen(nav: Navigation) {
     val pages = LocalPages.current
     val liked = pages.liked(s)
     val coverColor = if (p.plugins.active(COVER_COLOR)) artworkColor(s.cover) else null
-    var rows by remember(s.id) { mutableStateOf<List<Line>?>(null) }
-    var failed by remember(s.id, nav.lyricRevision) { mutableStateOf(false) }
-    var loading by remember(s.id, nav.lyricRevision) { mutableStateOf(true) }
-    LaunchedEffect(s.id, nav.lyricRevision) {
-        try {
-            rows = lib.loadLyrics(s)
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            if (rows.isNullOrEmpty()) {
-                failed = true
-                rows = emptyList()
-            } else p.message = "刷新失败，已保留原歌词"
-        } finally {
-            loading = false
-        }
+    val lyrics = remember(pages, s.id, nav.lyricRevision) { pages.lyrics(s, nav.lyricRevision, lib) }
+    var previous by remember(pages, s.id) { mutableStateOf<List<Line>?>(null) }
+    val loading = lyrics.loading
+    val failed = lyrics.error.isNotEmpty()
+    val rows = lyrics.data ?: previous ?: if (failed) emptyList() else null
+    LaunchedEffect(lyrics) { lyrics.ensureLoaded() }
+    LaunchedEffect(lyrics.data, failed) {
+        lyrics.data?.let { previous = it }
+        if (failed && !previous.isNullOrEmpty()) p.message = "刷新失败，已保留原歌词"
     }
     Box(
-        Modifier.fillMaxSize()
+        Modifier.fillMaxSize().clipToBounds()
             .background(Brush.verticalGradient(listOf(coverColor ?: Color(0xff405b75), if (coverColor != null) Color(0xff10141d) else Color(0xff1e344b))))
     ) {
         if (s.cover.isNotBlank() && android.os.Build.VERSION.SDK_INT >= 31) {
+            // Upscale a thumbnail with bilinear filtering instead of blurring a full-screen layer.
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val backdrop = remember(context, s.cover) {
+                coil.request.ImageRequest.Builder(context).data(s.cover)
+                    .size(12, 24).precision(coil.size.Precision.EXACT).build()
+            }
             AsyncImage(
-                s.cover,
+                backdrop,
                 null,
-                Modifier.fillMaxSize().scale(1.35f).blur(72.dp).alpha(.33f),
+                Modifier.fillMaxSize().alpha(.33f),
                 contentScale = ContentScale.Crop,
             )
             Box(Modifier.fillMaxSize().background(Color(0xff0b1e2e).copy(.34f)))
@@ -197,7 +197,7 @@ fun PlayerScreen(nav: Navigation) {
                         val compact = h < maxOf(240f, line.value * 3 + 144f)
                         val captionHeight = if (compact) maxOf(38.dp, line + 10.dp)
                             else maxOf(92.dp, line * 3 + 24.dp)
-                        val reserve = if (captions) captionHeight.value + 8 else 8f
+                        val reserve = if (captions || (!wide && rows == null && h > 103)) captionHeight.value + 8 else 8f
                         val size =
                             minOf(
                                     (h - reserve) * .94f,

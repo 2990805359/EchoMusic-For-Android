@@ -243,6 +243,19 @@ fun Settings(nav: Navigation) {
         ) {
             nav.go("插件管理", "extensions")
         }
+        val pages = LocalPages.current
+        Heading("缓存管理")
+        Label("页面缓存上限 · 当前账号，按数据大小计算", 13, muted)
+        Horizontal {
+            listOf(4, 8, 16, 32, 64).forEach { mb ->
+                Pill("$mb MB", active = pages.limitMb == mb) { pages.resize(mb) }
+            }
+        }
+        Option("trash", "清除页面缓存", "%.2f MB".format(pages.used / 1048576.0)) {
+            pages.clear()
+            p.message = "已清除页面缓存"
+        }
+        Label("退出应用后释放，不影响下载、歌单和搜索历史", 12, muted)
         Heading("外观")
         Option("playlist", "隐藏默认歌单", if (lib.hideDefault) "开" else "关") {
             lib.hideDefault = !lib.hideDefault
@@ -317,7 +330,7 @@ fun Settings(nav: Navigation) {
             nav.sheet = "sleep"
         }
         Heading("关于")
-        Label("EchoMusic · Android 0.1.10", 15, bold = true)
+        Label("EchoMusic · Android 0.1.11", 15, bold = true)
         Label(
             "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
             13,
@@ -333,10 +346,11 @@ fun Settings(nav: Navigation) {
 
 @Composable
 fun Comments(nav: Navigation, e: Entry) {
-    var page by remember { mutableIntStateOf(1) }
+    var page by androidx.compose.runtime.saveable.rememberSaveable(e) { mutableIntStateOf(1) }
+    val requestedPage = page
     val result =
-        remote(e, page, revision = nav.retry) {
-            val args = obj("mixsongid" to e.id, "page" to page, "pagesize" to 30)
+        remote(e, requestedPage, revision = nav.retry) {
+            val args = obj("mixsongid" to e.id, "page" to requestedPage, "pagesize" to 30)
             if (e.kind == "comments") nav.library.api.call("comment_music", args)
             else
                 nav.library.api.call(
@@ -415,7 +429,7 @@ fun Comments(nav: Navigation, e: Entry) {
 @Composable
 fun Video(nav: Navigation, hash: String) {
     val ctx = LocalContext.current
-    val result = remote(hash, revision = nav.retry) { nav.library.api.call("video_url", obj("hash" to hash)) }
+    val result = remote(hash, cache = false, revision = nav.retry) { nav.library.api.call("video_url", obj("hash" to hash)) }
     val data = result.data.child("data")
     val url =
         (data.optJSONObject(hash.lowercase())

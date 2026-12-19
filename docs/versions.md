@@ -1,6 +1,13 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.10，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.11，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.11 测试版
+
+- 在线搜索首批请求 50 条，接近底部时自动追加 10 条。输入或删字会更新联想，点右侧箭头可填入继续编辑。清空后回到搜索历史和热搜。
+- 全屏播放页使用裁剪的缩略图背景和固定时长滑动过渡，复用已加载的歌词。
+- 设置中的「缓存管理」可查看和清除本次界面的页面数据，并调整上限（默认 16 MB）。以响应或序列化数据的字节数估算，最多保留 128 项，优先淘汰最久未访问的数据。切换账号或重建界面会释放缓存。正在显示的内容及我喜欢同步状态可独立保留。图片、播放地址、下载文件和用户记录不计入页面缓存。
+- 标准版和并存预览版的版本号均为 12。
 
 ## 0.1.10 测试版
 
