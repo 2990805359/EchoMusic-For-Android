@@ -125,7 +125,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.20 (Android)")
+                .setUserAgent("EchoMusic/0.1.21 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -717,6 +717,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     fun logout() {
         val removed = library.logout()
         detachFeed()
+        rewardState?.stop()
         rewardState = null
         notifiedKey = null
         urls.clear()

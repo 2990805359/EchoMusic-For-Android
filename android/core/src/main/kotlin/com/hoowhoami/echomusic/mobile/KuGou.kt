@@ -61,6 +61,7 @@ open class KuGou(
         fun request(options: JSONObject): JSONObject = send(options, null)
 
         internal fun send(options: JSONObject, chunk: ByteArray?): JSONObject {
+            if (options.optBoolean("socialQr")) return socialRequest(options)
             val url =
                 (options.getString("baseURL").trimEnd('/').replaceFirst("http://", "https://") +
                         options.getString("url"))
@@ -161,10 +162,17 @@ open class KuGou(
                                         (it.toInt() and 255).toString(16).padStart(2, '0')
                                     }
                             }
+                            function<String>("resolveUrl") { (base, path) ->
+                                base.toString().toHttpUrl().resolve(path.toString())?.toString().orEmpty()
+                            }
                             function<String, String>("http") { raw ->
                                 try {
                                     job.ensureActive()
                                     val options = JSONObject(raw)
+                                    if (options.optString("url").startsWith("https://") &&
+                                        module in setOf("login_qq_qr_create", "login_qq_qr_check", "login_wx_check")) {
+                                        options.put("socialQr", true)
+                                    }
                                     if (module.startsWith("youth_") && args.has("rewardTimeout"))
                                         options.put("rewardTimeout", args.getInt("rewardTimeout"))
                                     exchange(options).toString().wire()

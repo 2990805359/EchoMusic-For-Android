@@ -50,18 +50,30 @@ private fun LoginForm(nav: Navigation, method: Int, qr: QrRefresh, select: (Int)
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Horizontal {
-            Pill("验证码登录", active = method == 0) { select(0) }
-            Pill("扫码登录", active = method == 1) { select(1) }
-            Pill("QQ 登录", "brand-qq", method == 2) { select(2) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            listOf("验证码登录", "扫码登录", "QQ 登录", "微信登录").forEachIndexed { index, title ->
+                val selected = method == index
+                Column(
+                    Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                        .background(if (selected) tint.copy(alpha = .13f) else tile)
+                        .clickable { select(index) }.padding(vertical = 9.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val color = if (selected) tint else ink
+                    Glyph(listOf("device-mobile", "qrcode", "brand-qq", "brand-wechat")[index], 19, color)
+                    Label(title, 12, color, selected)
+                }
+            }
         }
         when (method) {
             0 -> SmsLogin(nav)
             1 -> QrLogin(nav, qr)
-            else -> QqLinkedLogin(nav, qr)
+            2 -> QrLogin(nav, qr, "QQ")
+            3 -> WechatLogin(nav, qr)
         }
         Label(
-            "登录请求由本机直接发送至酷狗。登录信息使用 Android 密钥库加密保存。",
+            "登录信息使用 Android 密钥库加密保存。",
             13,
             muted,
             lines = 4,
@@ -82,37 +94,54 @@ private suspend fun Navigation.completeLogin(data: org.json.JSONObject) {
 }
 
 @Composable
-private fun QrLogin(nav: Navigation, refresh: QrRefresh) {
+private fun QrLogin(nav: Navigation, refresh: QrRefresh, provider: String = "酷狗", server: String? = null) {
+    if (provider != "酷狗") Label(provider + "扫码登录", 19, bold = true)
     val attempt = refresh.attempt
     DisposableEffect(refresh) {
         refresh.visible = true
         onDispose { refresh.visible = false }
     }
-    var image by remember(attempt) { mutableStateOf<ImageBitmap?>(null) }
-    var message by remember(attempt) { mutableStateOf("正在获取二维码…") }
-    var failed by remember(attempt) { mutableStateOf(false) }
-    LaunchedEffect(attempt) {
+    var image by remember(refresh, attempt) { mutableStateOf<ImageBitmap?>(null) }
+    var message by remember(refresh, attempt) { mutableStateOf("正在获取二维码…") }
+    var failed by remember(refresh, attempt) { mutableStateOf(false) }
+    LaunchedEffect(refresh, attempt) {
         refresh.loading = true
         try {
             val api = nav.library.api
-            val key = api.call("login_qr_key").child("data").text("qrcode", "key")
-            if (key.isBlank()) throw MusicError("未能获取二维码")
-            image =
-                withContext(Dispatchers.Default) {
-                    qr(
-                        "https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=" +
-                            android.net.Uri.encode(key)
-                    )
+            val session = when (provider) {
+                "微信" -> wechatApi(requireNotNull(server))
+                "QQ" -> api.call("login_qq_qr_create")
+                else -> api.call("login_qr_key").child("data")
+            }
+            val key = session.text("qrcode", "key")
+            image = withContext(Dispatchers.Default) {
+                when (provider) {
+                    "QQ" -> decodeQr(key)
+                    "微信" -> {
+                        val raw = session.child("qrcode").text("qrcodebase64")
+                        if (raw.isNotBlank()) decodeQr(raw)
+                        else {
+                            val uuid = session.text("uuid")
+                            require(uuid.isNotBlank())
+                            qr("https://open.weixin.qq.com/connect/confirm?uuid=" + android.net.Uri.encode(uuid))
+                        }
+                    }
+                    else -> {
+                        if (key.isBlank()) throw MusicError("未能获取二维码")
+                        qr("https://h5.kugou.com/apps/loginQRCode/html/index.html?qrcode=" + android.net.Uri.encode(key))
+                    }
                 }
+            }
             refresh.loading = false
-            message = SCAN_WAIT
-            val account =
-                withTimeoutOrNull(150_000) { api.waitForScan(key) { message = it } }
-                    ?: throw MusicError("等待扫码超时，请重新获取")
+            message = if (provider == "酷狗") SCAN_WAIT else "请使用" + provider + "扫码并确认登录"
+            val account = withTimeoutOrNull(150_000) {
+                if (provider == "酷狗") api.waitForScan(key) { message = it }
+                else api.waitForSocialScan(session, server) { message = it }
+            } ?: throw MusicError("等待扫码超时，请重新获取")
             nav.completeLogin(account)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            message = e.readable()
+            message = if (e is MusicError) e.readable() else provider + "二维码加载失败，请重试"
             failed = true
             refresh.loading = false
             image = null
@@ -123,7 +152,7 @@ private fun QrLogin(nav: Navigation, refresh: QrRefresh) {
         contentAlignment = Alignment.Center,
     ) {
         val code = image
-        if (code != null) Image(code, "登录二维码", Modifier.fillMaxSize())
+        if (code != null) Image(code, provider + "登录二维码", Modifier.fillMaxSize().background(Color.White).padding(10.dp))
         else if (failed) Glyph("qrcode", 68, muted) else CircularProgressIndicator()
     }
     Label(message, 15, lines = 3)
@@ -263,36 +292,31 @@ private fun SmsLogin(nav: Navigation) {
     }
 }
 
+
+private fun decodeQr(raw: String): ImageBitmap {
+    val bytes = android.util.Base64.decode(raw.substringAfter(','), android.util.Base64.DEFAULT)
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    require(bounds.outWidth in 1..2048 && bounds.outHeight in 1..2048)
+    return requireNotNull(android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)).asImageBitmap()
+}
+
 @Composable
-private fun QqLinkedLogin(nav: Navigation, qr: QrRefresh) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    var ready by remember { mutableStateOf(false) }
-    var missing by remember { mutableStateOf(false) }
-    Label("使用 QQ 关联的酷狗账号", 19, bold = true)
-    if (!ready) {
-        Label(
-            "请先在另一台设备的酷狗音乐或酷狗概念版中选择 QQ 登录。确认是你要使用的账号，再用该酷狗客户端扫码授权 EchoMusic。",
-            14,
-            muted,
-            lines = 6,
-        )
-        Label("此方式需要酷狗客户端确认，不能直接用 QQ 扫码。", 13, tint, lines = 3)
-        Button(onClick = { ready = true }) { Text("已用 QQ 登录酷狗，显示授权码") }
-        TextButton(
-            onClick = {
-                val target =
-                    listOf("com.kugou.android.lite", "com.kugou.android").firstNotNullOfOrNull {
-                        context.packageManager.getLaunchIntentForPackage(it)
-                    }
-                missing = target == null || runCatching { context.startActivity(target) }.isFailure
-            }
-        ) {
-            Text("打开本机酷狗查看账号")
-        }
-        if (missing) Label("未检测到酷狗客户端，可在另一台设备登录。", 13, muted, lines = 2)
+private fun WechatLogin(nav: Navigation, refresh: QrRefresh) {
+    val prefs = nav.library.prefs
+    var address by remember { mutableStateOf(prefs.getString("wxServer", "").orEmpty()) }
+    var server by remember { mutableStateOf(address) }
+    if (server.isNotEmpty()) {
+        QrLogin(nav, refresh, "微信", server)
+        TextButton(onClick = { server = "" }) { Text("更改微信登录服务") }
     } else {
-        Label("请用已通过 QQ 登录的酷狗客户端扫码并确认", 14, muted, lines = 2)
-        QrLogin(nav, qr)
-        TextButton(onClick = { ready = false }) { Text("返回账号说明") }
+        Label("微信扫码登录", 19, bold = true)
+        Label("请输入自己部署的桌面端酷狗 API 的 HTTPS 地址。该服务会处理授权码和登录凭据，请勿使用陌生服务。", 14, muted, lines = 6)
+        OutlinedTextField(address, { address = it.trim() }, singleLine = true, label = { Text("桌面端 API 地址") })
+        Button(enabled = address.startsWith("https://") && android.net.Uri.parse(address).host?.isNotBlank() == true,
+            onClick = {
+                server = address.trimEnd('/')
+                prefs.edit().putString("wxServer", server).apply()
+            }) { Text("显示微信二维码") }
     }
 }

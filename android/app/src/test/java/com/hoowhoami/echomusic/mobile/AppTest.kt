@@ -71,6 +71,8 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
         }
         if (module == "top_song") pending?.await()
         if (module == "playlist_track_all_new" && fail) throw MusicError("歌单读取失败")
+        if (module == "youth_union_vip") return obj("data" to obj("busi_vip" to JSONArray().put(
+            obj("product_type" to "svip", "is_vip" to 1, "vip_end_time" to "2099-01-01 00:00:00"))))
         if (module == "user_vip_detail")
             return obj(
                 "status" to 1,
@@ -225,7 +227,8 @@ class AppTest {
         compose.onNodeWithText("退出登录").performScrollTo().performClick()
         compose.onNodeWithText("确定").performClick()
         compose.onNodeWithText("退出登录").assertDoesNotExist()
-        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithContentDescription("返回").assertDoesNotExist()
+        compose.onNodeWithContentDescription("播放队列").assertIsDisplayed()
         compose.onNodeWithText("登录酷狗").assertIsDisplayed()
         compose.runOnIdle {
             Assert.assertFalse(service.library.prefs.contains("account"))
@@ -664,7 +667,9 @@ class AppTest {
         compose.onNode(hasScrollAction() and hasAnyDescendant(hasText("华语经典"))).performTouchInput { swipeDown() }
         compose.onNodeWithText("重新加载歌单").assertIsDisplayed()
         compose.onNodeWithText("华语经典").assertIsDisplayed()
-        compose.runOnIdle { service.logout() }
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("退出登录").performScrollTo().performClick()
+        compose.onNodeWithText("确定").performClick()
         compose.onNodeWithText("华语经典").assertDoesNotExist()
         compose.onNodeWithText("登录酷狗").assertIsDisplayed()
     }
@@ -688,6 +693,7 @@ class AppTest {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
         val service = controller.get()
+        service.play(listOf(Song("测试曲", "歌手", hash = "ABC")), autoplay = false)
         val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
         compose.setContent {
             view = LocalView.current
@@ -697,9 +703,13 @@ class AppTest {
         compose.onNodeWithText("登录酷狗").performClick()
         compose.onNodeWithText("扫码登录").assertIsDisplayed()
         compose.onNodeWithText("获取验证码").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("播放队列").assertDoesNotExist()
         capture("login")
+        compose.onNodeWithText("微信登录").performClick()
+        compose.onNodeWithText("微信扫码登录").assertIsDisplayed()
         compose.onNodeWithText("QQ 登录").performClick()
-        compose.onNodeWithText("使用 QQ 关联的酷狗账号").assertIsDisplayed()
+        compose.onNodeWithText("QQ扫码登录").assertIsDisplayed()
+        compose.onNodeWithContentDescription("播放队列").assertDoesNotExist()
         compose.onNodeWithText("验证码登录").performClick()
         val inputs = compose.onAllNodes(hasSetTextAction())
         inputs[0].performTextInput("13900000000")
@@ -871,11 +881,12 @@ class AppTest {
                 compose.runOnIdle {
                     service.rewards.completed(Song("测试歌曲", "歌手", "hash", "98765"))
                 }
-                compose.onNodeWithText("补领今日未完成").performScrollTo().performClick()
+                compose.onNodeWithText("领取每日奖励").performScrollTo().performClick()
                 compose.runOnIdle {
                     Assert.assertTrue(service.rewards.reported)
                     val calls = (lib.api as Fixture).calls
                     Assert.assertEquals(1, calls.count { it == "youth_day_vip" })
+                    Assert.assertTrue("youth_union_vip" in calls)
                     Assert.assertEquals(1, calls.count { it == "youth_listen_song" })
                 }
             }

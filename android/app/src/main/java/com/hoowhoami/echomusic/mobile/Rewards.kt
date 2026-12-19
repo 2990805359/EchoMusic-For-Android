@@ -81,8 +81,8 @@ internal class Rewards(private val lib: Library, private val scope: CoroutineSco
     }
 
     fun start() {
-        if (autoClaim && !claimed && !done("checked")) {
-            prefs.edit().putString(prefix + "checked", day.toString()).apply()
+        monitorAd()
+        if (autoClaim && !claimed) {
             submit(false)
         }
     }
@@ -108,14 +108,48 @@ internal class Rewards(private val lib: Library, private val scope: CoroutineSco
         saveLogs()
     }
 
+    private var monitor: Job? = null
+    private fun conceptEnd() = account.terms.filter { it.type == Membership.CONCEPT && it.active(System.currentTimeMillis()) }
+        .mapNotNull { it.expires }.maxOrNull() ?: 0L
+
+    fun stop() {
+        monitor?.cancel()
+        running.values.toList().forEach { it.cancel() }
+    }
+
+    private fun monitorAd() {
+        if (!valid() || !waitingForAd || monitor?.isActive == true) return
+        val baseline = prefs.getLong(prefix + "adBaseline", -1)
+        val deadline = prefs.getLong(prefix + "adDeadline", 0)
+        if (System.currentTimeMillis() >= deadline) return
+        monitor = scope.launch {
+            while (valid() && waitingForAd && System.currentTimeMillis() < deadline) {
+                delay(interval.coerceAtLeast(15) * 1000L)
+                if (System.currentTimeMillis() >= deadline) break
+                if (!valid() || !waitingForAd || account.vipLoading) continue
+                refresh()
+                if (!valid() || account.vipFailed) continue
+                // An extension cannot identify its source. Never infer an ad count from it.
+                if (baseline >= 0 && conceptEnd() > baseline) {
+                    log("检测到概念 VIP 有效期延长，请核对观看次数", "成功")
+                    break
+                }
+            }
+        }
+    }
+
     fun openedAd() {
         waitingForAd = true
-        prefs.edit().putString(prefix + "adOpened", day.toString()).apply()
+        prefs.edit().putString(prefix + "adOpened", day.toString())
+            .putLong(prefix + "adBaseline", if (account.vipFailed || account.vipLoading) -1L else conceptEnd())
+            .putLong(prefix + "adDeadline", System.currentTimeMillis() + 300_000L).apply()
+        monitorAd()
         log("已打开酷狗概念版 · 等待观看确认")
     }
 
     fun confirmWatch(completed: Boolean) {
         if (!valid() || !waitingForAd) return
+        monitor?.cancel()
         waitingForAd = false
         val edit = prefs.edit().remove(prefix + "adOpened")
         if (completed) {
@@ -130,7 +164,7 @@ internal class Rewards(private val lib: Library, private val scope: CoroutineSco
 
     suspend fun refresh() {
         if (!valid() || account.vipLoading) return
-        account.refreshVip(lib.api)
+        account.refreshVip(lib.api, concept = true)
         val vip = account.terms.filter { it.type == Membership.CONCEPT }.maxByOrNull { it.expires ?: 0 }
         when {
             account.vipFailed -> log("会员状态查询失败", "错误")
@@ -153,7 +187,7 @@ internal class Rewards(private val lib: Library, private val scope: CoroutineSco
 
     fun submit(listen: Boolean, song: Song? = null) {
         val key = if (listen) "listen" else "claim"
-        val title = if (listen) "听歌上报" else "每日奖励"
+        val title = if (listen) "听歌上报" else "每日概念 VIP"
         val mix = mix(song)
         if (!valid() || key in running || (if (listen) reported || mix == null else claimed)) return
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -178,7 +212,11 @@ internal class Rewards(private val lib: Library, private val scope: CoroutineSco
                 if (listen) reported = true else claimed = true
                 log("$title · $result", "成功")
                 while (account.vipLoading) delay(100)
+                if (!valid()) return@launch
                 refresh()
+                if (!listen && valid() && (account.vipFailed || conceptEnd() == 0L)) {
+                    log("已提交领取，暂未确认概念 VIP 生效，请稍后刷新", "提示")
+                }
             } catch (e: Exception) {
                 if (!isActive) {
                     log("$title · 已停止")
@@ -231,9 +269,10 @@ internal fun RewardButton(nav: Navigation) {
         RewardSettings(rewards, song) { advanced = false }
         return
     }
-    val complete = listOf(rewards.claimed, rewards.reported).count { it }
     val active = rewards.running.isNotEmpty()
     val vip = account.terms.filter { it.type == Membership.CONCEPT }.maxByOrNull { it.expires ?: 0 }
+    val pendingVip = rewards.claimed && (account.vipFailed || vip?.active(account.now) != true)
+    val complete = listOf(rewards.claimed && !pendingVip, rewards.reported).count { it }
     AlertDialog(
         onDismissRequest = { nav.rewardOpen = false },
         title = {
@@ -282,6 +321,8 @@ internal fun RewardButton(nav: Navigation) {
                             Column(Modifier.weight(1f)) {
                                 Label(if (listen) "听歌上报" else "每日奖励领取", 15)
                                 Label(when {
+                                    !listen && pendingVip ->
+                                        "已提交，概念 VIP 待确认"
                                     done -> "今日已完成"
                                     job != null -> "处理中…"
                                     listen -> rewards.mix(song)?.let { "MixSongID $it" } ?: "请播放在线歌曲或填写 MixSongID"
@@ -289,21 +330,23 @@ internal fun RewardButton(nav: Navigation) {
                                     else -> "以酷狗返回结果为准"
                                 }, 12, if (done) tint else muted, lines = 2)
                             }
-                            TextButton(enabled = !done && (!listen || rewards.mix(song) != null), onClick = {
-                                if (job != null) job.cancel() else rewards.submit(listen, song)
-                            }) { Text(if (job != null) "停止" else if (done) "完成" else if (listen) "上报" else "领取") }
+                            TextButton(enabled = (!listen && pendingVip && !account.vipLoading) || !done && (!listen || rewards.mix(song) != null), onClick = {
+                                if (job != null) job.cancel()
+                                else if (!listen && pendingVip) scope.launch { rewards.refresh() }
+                                else rewards.submit(listen, song)
+                            }) { Text(if (job != null) "停止" else if (!listen && pendingVip) "核对" else if (done) "完成" else if (listen) "上报" else "领取") }
                         }
                     }
                     AdProgress(rewards)
                     Button(onClick = { rewards.runPending(song) }, modifier = Modifier.fillMaxWidth(),
                         enabled = active || !rewards.claimed || !rewards.reported && rewards.mix(song) != null) {
-                        Text(if (active) "停止全部任务" else "补领今日未完成")
+                        Text(if (active) "停止全部任务" else "领取每日奖励")
                     }
                     nav.p.current?.let { Label("当前歌曲 · ${it.title} · ${it.artist}", 13, muted, lines = 2) }
                     HorizontalDivider()
                     Label("自动化设置", 16, bold = true)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Label("启动时补领每日奖励", 14, modifier = Modifier.weight(1f))
+                        Label("启动时领取每日奖励", 14, modifier = Modifier.weight(1f))
                         Switch(rewards.autoClaim, { rewards.configure(claim = it) })
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -338,7 +381,7 @@ private fun AdProgress(rewards: Rewards) {
             Label("广告奖励", 15, bold = true, modifier = Modifier.weight(1f))
             Label("已观看 ${rewards.watched}/${rewards.target}", 12, tint)
         }
-        Label("在酷狗概念版观看后返回确认。次数由你记录，到账以酷狗为准。", 12, muted, lines = 5)
+        Label("打开概念版观看后，后台自动核对 VIP 有效期，最多 5 分钟。观看次数需手动确认。", 12, muted, lines = 5)
         if (rewards.waitingForAd) {
             Row {
                 TextButton(onClick = { rewards.confirmWatch(true) }) { Text("已看完") }

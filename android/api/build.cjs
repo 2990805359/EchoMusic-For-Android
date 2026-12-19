@@ -7,9 +7,9 @@ const modules = `
  get_model privilege_lite search audio_match search_hot search_suggest top_song top_playlist rank_list rank_audio
  playlist_detail album_songs artist_audios_new playlist_track_all playlist_track_all_new
  everyday_recommend everyday_style_recommend personal_fm recommend_songs
- youth_day_vip youth_listen_song user_verify song_auth song_url_auth song_url search_lyric lyric
+ youth_union_vip youth_day_vip youth_listen_song user_verify song_auth song_url_auth song_url search_lyric lyric
  user_playlist user_vip_detail user_detail user_grade_info user_history user_cloud user_cloud_url user_cloud_upload import_playlist
- comment_music comment_floor login_qr_key login_qr_check captcha_sent login_cellphone
+ comment_music comment_floor login_qq_qr_create login_qq_qr_check login_wx_check login_qr_key login_qr_check captcha_sent login_cellphone
  longaudio_search longaudio_album_audios video_url
  playlist_tracks_add playlist_tracks_del playlist_add playlist_update playlist_del
 `.trim().split(/\s+/)
@@ -18,6 +18,14 @@ const out = path.resolve(__dirname, '../app/src/main/assets')
 const entry = `
 globalThis.self = globalThis
 globalThis.ascii = s => s.replace(/[^ -~]/g, c => String.fromCharCode(92)+'u'+c.charCodeAt(0).toString(16).padStart(4,'0'))
+globalThis.URLSearchParams = class {
+  constructor(values){this.values=values}
+  toString(){return Object.entries(this.values).map(([k,v])=>encodeURIComponent(k)+'='+encodeURIComponent(v)).join('&')}
+}
+globalThis.URL = class {
+  constructor(path,base){this.href=path.startsWith('auth://tauth.qq.com/') ? path : resolveUrl(base,path)}
+  toString(){return this.href}
+}
 globalThis.navigator = {}
 globalThis.window = undefined
 globalThis.console = {log(){}, info(){}, warn(){}, error(){}, debug(){}}
@@ -100,6 +108,10 @@ async function build(){
     nodePaths:[path.resolve('node_modules')], legalComments:'eof',
     plugins:[{name:'android', setup(build){
       // Use the default FM mode only. Do not bundle the optional native token extension.
+      // Keep the temporary QQ cookies separate from the KuGou login request.
+      build.onLoad({filter:/login_qq_qr_check[.]js$/},({path})=>({
+        contents:fs.readFileSync(path,"utf8").replace('cookieToString(params?.cookie)', 'cookieToString(params.qqCookie)')
+      }))
       build.onLoad({filter:/personal_fm\.js$/},({path})=>({contents:fs.readFileSync(path,"utf8").replace(/const U_INFO_KEY[\s\S]*?const parseJSONParam =/,"const buildUInfo = () => { throw Error(); }; const parseJSONParam =")}))
       build.onResolve({filter:/^(axios|url|crypto|\.\/generate_simulate)$/}, ({path})=>({path, namespace:'native'}))
       build.onLoad({filter:/.*/,namespace:'native'}, ({path})=>{
@@ -127,12 +139,12 @@ async function build(){
       build.onLoad({filter:/util[\\/]config\.json$/}, ({path})=>{
         const config = JSON.parse(fs.readFileSync(path))
         return {loader:'json', contents:JSON.stringify(Object.fromEntries(
-            ['apiver','appid','liteAppid','clientver','liteClientver','srcappid'].map(k=>[k,config[k]])
+            ['apiver','appid','liteAppid','clientver','liteClientver','srcappid','qq_lite_appid','qq_appid'].map(k=>[k,config[k]])
         ))}
       })
     }}]
   })
-  const names = 'home search heart heart-filled music music-plus playlist list-details clock history skip-back skip-forward player-skip-back player-skip-forward player-play player-pause player-play-filled player-pause-filled player-track-next player-track-prev volume volume-2 volume-3 player-stop brand-netease-music message-circle share dots arrow-left chevron-down chevron-right chevron-left chevron-up x plus minus check moon sun settings adjustments adjusters sliders playlist-add playlist-x repeat repeat-once arrows-shuffle sort-ascending switch-horizontal player-record disc headphones microphone radio compass user user-circle cloud folder folder-plus device-mobile logout login qrcode star trash arrow-down arrow-up refresh dots-vertical download filter external-link album chart-bar video device-tv bolt calendar headphones-filled player-playlist bars-three menu-2 bell info-circle pencil copy palette language world equal-sign wave-sine waves clock-pause grip-vertical brand-android diamond puzzle brand-qq clipboard-list vinyl'.split(' ')
+  const names = 'home search heart heart-filled music music-plus playlist list-details clock history skip-back skip-forward player-skip-back player-skip-forward player-play player-pause player-play-filled player-pause-filled player-track-next player-track-prev volume volume-2 volume-3 player-stop brand-netease-music message-circle share dots arrow-left chevron-down chevron-right chevron-left chevron-up x plus minus check moon sun settings adjustments adjusters sliders playlist-add playlist-x repeat repeat-once arrows-shuffle sort-ascending switch-horizontal player-record disc headphones microphone radio compass user user-circle cloud folder folder-plus device-mobile logout login qrcode star trash arrow-down arrow-up refresh dots-vertical download filter external-link album chart-bar video device-tv bolt calendar headphones-filled player-playlist bars-three menu-2 bell info-circle pencil copy palette language world equal-sign wave-sine waves clock-pause grip-vertical brand-android diamond puzzle brand-qq brand-wechat clipboard-list vinyl'.split(' ')
   const file = {}
   for(const name of names){
     const filled = name.endsWith('-filled')

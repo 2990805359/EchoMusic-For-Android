@@ -160,7 +160,7 @@ class MusicDownloads(
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {
-                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.20 (Android)").build()
+                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.21 (Android)").build()
                 client.newCall(request).execute().use { response ->
                     if (response.code == 206) {
                         val range = response.header("Content-Range").orEmpty()

@@ -1,6 +1,13 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.20，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.21，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.21 标准版
+
+- 退出账号回到未登录的「我的」，暂停并保留播放队列。登录页隐藏迷你播放条。
+- QQ 直接扫码。微信首次使用需填写自己部署的桌面端 KuGouMusicApi 的 HTTPS 根地址。服务需支持概念版的 /login/wx/create 和 /login/openplat，关闭请求参数日志和响应缓存。该服务会处理授权码和账号凭据。请勿填写陌生地址。微信应用密钥不打包进 APK。
+- 每日奖励按北京时间请求一天概念 VIP，并查询 svip 状态。未确认生效时会显示待确认。广告需在概念版实际观看，播放服务在进程存活时最多自动核对 5 分钟有效期，次数仍由用户确认。
+- 版本号 22。
 
 ## 0.1.20 标准版
 

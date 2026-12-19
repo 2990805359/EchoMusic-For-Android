@@ -293,11 +293,11 @@ class AccountShelf(val owner: String, private val preferences: android.content.S
     var vipFailed by mutableStateOf(false)
         private set
     var now by mutableLongStateOf(System.currentTimeMillis())
-    suspend fun refreshVip(api: KuGou) {
+    suspend fun refreshVip(api: KuGou, concept: Boolean = false) {
         if (owner.isBlank() || vipLoading) return
         vipLoading = true
         try {
-            val fresh = api.call("user_vip_detail").vipTerms()
+            val fresh = api.call(if (concept) "youth_union_vip" else "user_vip_detail").vipTerms()
             val checkedAt = System.currentTimeMillis()
             // Some responses omit lapsed products. Only carry over a known end
             // time from this account, never a cached active entitlement.

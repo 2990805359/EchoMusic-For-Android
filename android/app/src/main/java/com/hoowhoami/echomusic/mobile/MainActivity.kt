@@ -351,6 +351,18 @@ class Navigation(val p: PlaybackService) {
 
     fun go(title: String, kind: String, id: String = "") = open(Entry(title, kind, id))
 
+    fun logout() {
+        dialog = ""
+        sheet = ""
+        full = false
+        rewardOpen = false
+        selection.clear()
+        playerReturns.clear()
+        stack.clear()
+        tab = 2
+        p.logout()
+    }
+
     fun back() {
         when {
             sheet.isNotEmpty() -> sheet = ""
@@ -637,7 +649,7 @@ private fun EchoContent(nav: Navigation) {
                 }
                 if (nav.selection.isNotEmpty()) SelectionBar(nav)
                 else if (page?.kind != "mv" && nav.stack.none { it.kind == "settings" }) {
-                    if (p.current != null) MiniPlayer(nav)
+                    if (page?.kind != "login" && p.current != null) MiniPlayer(nav)
                     if (page == null)
                         Row(Modifier.fillMaxWidth().height(65.dp)) {
                             listOf("首页" to "home", "发现" to "compass", "我的" to "music")
