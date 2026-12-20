@@ -258,10 +258,10 @@ fun Home(nav: Navigation) {
             item {
                 Spacer(Modifier.height(12.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Label(if (lib.signedIn) "Hi, ${lib.username} $greeting" else greeting, 26, bold = true, modifier = Modifier.weight(1f))
+                    Label(if (lib.signedIn) "Hi, ${lib.username.trim()}" else greeting, 26, bold = true, modifier = Modifier.weight(1f))
                     if (lib.signedIn) VipBadge(lib)
                 }
-                Label("由此开启好心情 ~", 14, muted, modifier = Modifier.padding(top = 5.dp, bottom = 22.dp))
+                Label(if (lib.signedIn) "$greeting，愿你有个好心情 ~" else "由此开启好心情 ~", 14, muted, modifier = Modifier.padding(top = 5.dp, bottom = 22.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Shortcut("每日推荐", "为你量身定制", now.dayOfMonth.toString(), tint, Modifier.weight(1f)) {
                         nav.go("每日推荐", "daily")

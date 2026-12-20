@@ -125,7 +125,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.22 (Android)")
+                .setUserAgent("EchoMusic/0.1.23 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -139,12 +139,13 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                     val temporary = overrideFor(song.id)
                     val quality = temporary ?: library.prefs.getString("quality", "128") ?: "128"
                     val effect = if (temporary == null) songEffect else "none"
-                    val key = song.id + "|" + quality + "|" + effect
+                    val fallback = library.playbackFallback
+                    val key = "${song.id}|$quality|$effect|$fallback"
                     val now = SystemClock.elapsedRealtime()
                     val routes =
                         urls[key]?.takeIf { it.first > now }?.second
                             ?: try {
-                                runBlocking { library.api.playbackRoutes(song, quality, effect = effect) }
+                                runBlocking { library.api.playbackRoutes(song, quality, effect = effect, fallback = fallback) }
                                     .also {
                                         urls[key] = SystemClock.elapsedRealtime() + 180_000L to it
                                     }
@@ -493,7 +494,8 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     val currentQuality get() = overrideFor(current?.id) ?: library.quality
     private fun routeKey(id: String?): String {
         val quality = overrideFor(id)
-        return if (quality != null) "$id|$quality|none" else "$id|${library.quality}|$songEffect"
+        val base = if (quality != null) "$id|$quality|none" else "$id|${library.quality}|$songEffect"
+        return "$base|${library.playbackFallback}"
     }
 
     fun selectQuality(song: Song, id: String) {
@@ -684,16 +686,16 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         playbackLabel = when {
             routes != null && routes.effect != "none" -> songEffects[routes.effect].orEmpty()
             routes?.preview == true -> "试听"
-            routes?.standardFallback == true -> "标准音质"
+            routes?.fallbackQuality != null -> qualityNames[routes.fallbackQuality].orEmpty()
             else -> ""
         }
         if (notifiedKey != key && playing && routes != null) {
             notifiedKey = key
-            if (trackQuality == null && songEffect != "none" && routes.effect == "none" && !routes.preview && !routes.standardFallback) {
+            if (trackQuality == null && songEffect != "none" && routes.effect == "none" && !routes.preview && routes.fallbackQuality == null) {
                 message = "本曲暂无所选音效，正在播放原声"
-            } else if (routes.preview || routes.standardFallback) {
+            } else if (routes.preview || routes.fallbackQuality != null) {
                 val prefix = if (library.shelf.terms.vipExpired()) "VIP 已过期，" else ""
-                message = prefix + if (routes.preview) "正在播放试听片段" else "已切换到标准音质"
+                message = prefix + if (routes.preview) "正在播放试听片段" else "已切换到$playbackLabel"
             }
         }
         duration = player.duration.takeIf { it > 0 } ?: if (routes?.preview == true) 0 else current?.ms ?: 0

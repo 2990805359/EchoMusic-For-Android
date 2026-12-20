@@ -92,15 +92,45 @@ class StreamTest {
 
     @Test fun highQualityFallsBackToStandard() = runBlocking {
         val route = restricted(true, false).playbackRoutes(track, "flac")
-        assertTrue(route.standardFallback)
+        assertEquals("128", route.fallbackQuality)
         assertFalse(route.preview)
         assertEquals(listOf("https://test.example/standard"), route.secure)
     }
 
-    @Test fun downloadsDoNotSilentlyDowngradeOrSaveClips() {
-        assertThrows(MusicError::class.java) {
-            runBlocking { restricted(true, true).playbackRoutes(track, "flac", download = true) }
+    @Test fun unavailableQualityTriesHighestLowerOrExplicitChoice() = runBlocking {
+        val attempts = mutableListOf<String>()
+        val api = fake { req ->
+            when (req.text("url")) {
+                "/v1/user_verify" -> obj("status" to 1, "data" to obj("auth" to "account"))
+                "/v1/authorization" -> obj("status" to 1, "data" to obj("auth" to "track", "open_time" to 99))
+                "/tracker/v5/url" -> {
+                    val level = req.child("params").text("quality")
+                    attempts += level
+                    if (level == "high") obj("status" to 1)
+                    else obj("status" to 1, "url" to "https://test.example/$level")
+                }
+                else -> error("unexpected request")
+            }
         }
+        assertEquals("flac", api.playbackRoutes(track, "high").fallbackQuality)
+        assertEquals(listOf("high", "flac"), attempts)
+        attempts.clear()
+        assertEquals("320", api.playbackRoutes(track, "high", download = true, fallback = "320").fallbackQuality)
+        assertEquals(listOf("high", "320"), attempts)
+    }
+
+    @Test fun qualityPreferences() {
+        assertEquals(listOf("high", "flac", "320", "128"), qualityOrder("high", "auto"))
+        assertEquals(listOf("320", "128"), qualityOrder("320", "auto"))
+        assertEquals(listOf("high", "128"), qualityOrder("high", "128"))
+        assertEquals(listOf("flac", "high", "320", "128"), qualityOrder("flac", "high"))
+        assertEquals(listOf("320", "128"), qualityOrder("320", "320"))
+    }
+
+    @Test fun downloadsUseAuthorizedFallbackButNeverSaveClips() {
+        val route = runBlocking { restricted(true, true).playbackRoutes(track, "flac", download = true) }
+        assertEquals("128", route.fallbackQuality)
+        assertEquals(listOf("https://test.example/standard"), route.secure)
         assertThrows(MusicError::class.java) {
             runBlocking { restricted(false, true).playbackRoutes(track, "128", download = true) }
         }

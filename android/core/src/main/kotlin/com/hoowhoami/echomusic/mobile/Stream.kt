@@ -18,7 +18,7 @@ data class AudioRoutes(
     val originalHttp: List<String>,
     val nativeCount: Int = secure.size,
     val preview: Boolean = false,
-    val standardFallback: Boolean = false,
+    val fallbackQuality: String? = null,
     val effect: String = "none",
 ) {
     fun candidates(compatibility: Boolean) =
@@ -136,7 +136,17 @@ private suspend fun KuGou.playRequest(
     return response
 }
 
-suspend fun KuGou.playbackRoutes(s: Song, quality: String, download: Boolean = false, effect: String = "none"): AudioRoutes {
+private val qualityLevels = listOf("128", "320", "flac", "high")
+
+internal fun qualityOrder(requested: String, fallback: String): List<String> {
+    val first = requested.ifBlank { "128" }
+    val start = qualityLevels.indexOf(fallback).takeIf { it >= 0 } ?: (qualityLevels.indexOf(first) - 1)
+    return listOf(first) + (start downTo 0).map { qualityLevels[it] }.filterNot { it == first }
+}
+
+suspend fun KuGou.playbackRoutes(
+    s: Song, quality: String, download: Boolean = false, effect: String = "none", fallback: String = "auto",
+): AudioRoutes {
     if (s.local.isNotEmpty()) return AudioRoutes(listOf(s.local), emptyList())
     val args = obj("hash" to s.hash, "album_id" to s.albumId, "album_audio_id" to s.mix)
     val result =
@@ -162,16 +172,20 @@ suspend fun KuGou.playbackRoutes(s: Song, quality: String, download: Boolean = f
                     if (e.challenge || e.code in listOf(20017, 20018)) throw e
                 }
             }
-            val requested = quality.ifBlank { "128" }
-            val first = playRequest("获取音频地址", "song_url_auth", args.put("quality", requested))
-            if (first.optInt("status") != 2) first
-            else {
-                if (download) throw MusicError("当前音质不可下载，请检查权限或调整下载音质", rights = true)
-                if (requested != "128") {
-                    val standard = playRequest("标准音质", "song_url_auth", args.put("quality", "128"))
-                    if (standard.optInt("status") != 2 && standard.audioUrls().isNotEmpty())
-                        return standard.audioRoutes().copy(standardFallback = true)
+            var denied = false
+            for ((index, level) in qualityOrder(quality, fallback).withIndex()) {
+                val response = playRequest("获取音频地址", "song_url_auth", args.put("quality", level))
+                if (response.optInt("status") == 2) {
+                    denied = true
+                    continue
                 }
+                val routes = response.audioRoutes()
+                if (routes.secure.isNotEmpty())
+                    return routes.copy(fallbackQuality = level.takeIf { index > 0 })
+            }
+            if (download) throw MusicError("没有可下载的音质，请检查权限或调整下载音质", rights = denied)
+            if (!denied) throw MusicError("未返回可用的音频地址，请检查歌曲权限和音质")
+            run {
                 // A paywall response is never itself a playable URL. Request only the
                 // service-provided free segment, using the same track and account.
                 val sample = try {

@@ -240,119 +240,166 @@ fun Page(nav: Navigation, e: Entry) {
 }
 
 @Composable
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Label(title, 14, tint, bold = true, modifier = Modifier.padding(start = 8.dp, top = 18.dp, bottom = 8.dp))
+    Column(
+        Modifier.fillMaxWidth().background(tile, RoundedCornerShape(18.dp)).padding(6.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun SettingChoice(
+    icon: String, title: String, choices: Map<String, String>, current: String,
+    hint: String = "", choose: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    Option(icon, title, if (current == "auto") "自动降档" else choices[current].orEmpty()) { open = true }
+    if (open) AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Label(title, 19, bold = true) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (hint.isNotEmpty()) Label(hint, 13, muted, lines = 5, modifier = Modifier.padding(bottom = 8.dp))
+                choices.forEach { (value, name) ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { choose(value); open = false }
+                            .heightIn(min = 48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Label(name, 15, if (value == current) tint else ink, modifier = Modifier.weight(1f), lines = 3)
+                        if (value == current) Glyph("check", 20, tint, "已选中")
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { open = false }) { Text("取消") } },
+    )
+}
+
+@Composable
+internal fun QualitySettings(lib: Library, download: Boolean) {
+    val action = if (download) "下载" else "播放"
+    SettingChoice(
+        if (download) "download" else "wave-sine",
+        if (download) "批量下载音质" else "播放音质",
+        qualityNames, if (download) lib.downloadQuality else lib.quality,
+        if (download) "单曲下载时可单独选择音质。" else "下次加载歌曲时生效。",
+    ) {
+        if (download) lib.downloadQuality = it else lib.quality = it
+        lib.saveSettings()
+    }
+    SettingChoice(
+        "repeat", "${action}备用音质",
+        mapOf("auto" to "所选音质以下的最高可用音质") + qualityNames,
+        if (download) lib.downloadFallback else lib.playbackFallback,
+        "所选音质不可用时，按此设置$action。指定的备用音质也不可用时，继续逐档降低。",
+    ) {
+        if (download) lib.downloadFallback = it else lib.playbackFallback = it
+        lib.saveSettings()
+    }
+}
+
+@Composable
 fun Settings(nav: Navigation) {
     val lib = nav.library
     val p = nav.p
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Option(
-            "puzzle",
-            "插件管理",
-            if (p.plugins.safe) "安全模式" else "已安装 ${p.plugins.installed.size}",
-        ) {
-            nav.go("插件管理", "extensions")
-        }
-        val context = LocalContext.current
-        val notifications = remember(context) { context.getSystemService(android.app.NotificationManager::class.java)!! }
-        var enabled by remember { mutableStateOf(notifications.areNotificationsEnabled()) }
-        LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { enabled = notifications.areNotificationsEnabled() }
-        Option("bell", "通知权限", if (enabled) "已开启" else "未开启") {
-            val settings = android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
-            val intent = Intent(settings).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-            runCatching { context.startActivity(intent) }.onFailure { p.message = "请在系统应用设置中开启通知" }
-        }
-        val pages = LocalPages.current
-        Heading("缓存管理")
-        Label("页面缓存上限 · 当前账号，按数据大小计算", 13, muted)
-        Horizontal {
-            listOf(4, 8, 16, 32, 64).forEach { mb ->
-                Pill("$mb MB", active = pages.limitMb == mb) { pages.resize(mb) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
+        SettingsGroup("播放设置") {
+            QualitySettings(lib, download = false)
+            SettingChoice("list-details", "点击歌曲时", mapOf("list" to "切换到所在列表", "one" to "只插入这一首"),
+                if (lib.insertSingle) "one" else "list", "只插入这一首时，播放结束后继续原队列。") {
+                lib.insertSingle = it == "one"
+                lib.saveSettings()
+            }
+            Option("headphones", "曲首曲尾淡入淡出", if (p.fade) "开启" else "关闭") { p.useFade(!p.fade) }
+            Option("player-play", "播放速度", "${p.speed}×") { nav.sheet = "speed" }
+            Option("repeat", "播放模式", modes[p.mode]) { nav.sheet = "mode" }
+            Option("adjustments", "歌曲音效", "均衡器与音效") { nav.sheet = "effects" }
+            Option("device-tv", "DLNA 投放") { nav.sheet = "cast" }
+            Option("language", "歌词设置") { nav.sheet = "lyrics" }
+            Option(
+                "moon",
+                "定时停止",
+                when {
+                    p.endAfterSong -> "本首结束"
+                    p.timer > 0 -> time(p.timer * 1000L)
+                    else -> "关闭"
+                },
+            ) {
+                nav.sheet = "sleep"
             }
         }
-        Option("trash", "清除页面缓存", "%.2f MB".format(pages.used / 1048576.0)) {
-            pages.clear()
-            p.message = "已清除页面缓存"
+        SettingsGroup("下载设置") {
+            DownloadSettings(nav)
         }
-        Label("退出应用后释放，不影响下载、歌单和搜索历史", 12, muted)
-        DownloadSettings(nav)
-        Heading("外观")
-        Horizontal {
-            listOf("跟随系统", "浅色", "深色").forEachIndexed { i, title ->
-                Pill(title, active = lib.theme == i) {
-                    lib.theme = i
-                    lib.saveSettings()
+        SettingsGroup("外观") {
+            SettingChoice("moon", "显示模式", mapOf("0" to "跟随系统", "1" to "浅色", "2" to "深色"), lib.theme.toString()) {
+                lib.theme = it.toInt()
+                lib.saveSettings()
+            }
+            // Keep persisted color IDs stable across upgrades.
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                listOf(1 to "蓝色", 0 to "橙色", 2 to "绿色", 3 to "粉色", 4 to "紫色").forEach { (i, name) ->
+                    Box(
+                        Modifier.size(43.dp).clip(CircleShape).background(accents[i])
+                            .semantics { contentDescription = name; selected = lib.accent == i }
+                            .clickable { lib.accent = i; lib.saveSettings() },
+                        Alignment.Center,
+                    ) {
+                        if (lib.accent == i) Glyph("check", 22, Color.White, "已选中")
+                    }
                 }
             }
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Label("黑胶唱片", 15, modifier = Modifier.weight(1f))
+                Switch(p.plugins.vinyl, { p.plugins.setVinylEnabled(it) })
+            }
+            if (p.plugins.vinyl) SettingChoice(
+                "repeat", "唱片转速", listOf(12, 24, 36).associate { it.toString() to "${it}秒/圈" },
+                p.plugins.period.toString(),
+            ) { p.plugins.settings(seconds = it.toInt()) }
         }
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            accents.forEachIndexed { i, c ->
-                Box(
-                    Modifier.size(43.dp).clip(CircleShape).background(c).clickable {
-                        lib.accent = i
-                        lib.saveSettings()
-                    },
-                    Alignment.Center,
-                ) {
-                    if (lib.accent == i) Glyph("check", 22, Color.White, "已选中")
-                }
+        SettingsGroup("缓存管理") {
+            val pages = LocalPages.current
+            SettingChoice("list-details", "页面缓存上限", listOf(4, 8, 16, 32, 64).associate { it.toString() to "$it MB" },
+                pages.limitMb.toString(), "仅限当前账号，退出应用后释放。") { pages.resize(it.toInt()) }
+            Option("trash", "清除页面缓存", "%.2f MB".format(pages.used / 1048576.0)) {
+                pages.clear()
+                p.message = "已清除页面缓存"
             }
         }
-        Heading("播放设置")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Label("黑胶唱片", 15, modifier = Modifier.weight(1f))
-            Switch(p.plugins.vinyl, { p.plugins.setVinylEnabled(it) })
-        }
-        if (p.plugins.vinyl) Horizontal {
-            listOf(12, 24, 36).forEach { sec ->
-                Pill("${sec}秒/圈", active = p.plugins.period == sec) { p.plugins.settings(seconds = sec) }
+        SettingsGroup("通用") {
+            Option(
+                "puzzle",
+                "插件管理",
+                if (p.plugins.safe) "安全模式" else "已安装 ${p.plugins.installed.size}",
+            ) {
+                nav.go("插件管理", "extensions")
+            }
+            val context = LocalContext.current
+            val notifications = remember(context) { context.getSystemService(android.app.NotificationManager::class.java)!! }
+            var enabled by remember { mutableStateOf(notifications.areNotificationsEnabled()) }
+            LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { enabled = notifications.areNotificationsEnabled() }
+            Option("bell", "通知权限", if (enabled) "已开启" else "未开启") {
+                val settings = android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS
+                val intent = Intent(settings).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                runCatching { context.startActivity(intent) }.onFailure { p.message = "请在系统应用设置中开启通知" }
             }
         }
-        Label("点击歌曲时", 15)
-        Horizontal {
-            listOf("切换到所在列表", "只插入这一首").forEachIndexed { i, title ->
-                Pill(title, active = lib.insertSingle == (i == 1)) {
-                    lib.insertSingle = i == 1
-                    lib.saveSettings()
-                }
-            }
+        SettingsGroup("关于") {
+            Label("EchoMusic · Android 0.1.23", 15, bold = true, modifier = Modifier.padding(8.dp))
+            Label(
+                "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
+                13,
+                muted,
+                lines = 4,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+            Option("info-circle", "开源协议", "GPL v3") { nav.go("GNU GPL v3", "about") }
+            Option("list-details", "第三方声明") { nav.go("第三方声明", "licenses") }
+            if (lib.signedIn) Option("logout", "退出登录", lib.username) { nav.dialog = "logout" }
         }
-        Label(if (lib.insertSingle) "立即播放所选歌曲，结束后继续原队列。" else "用歌曲所在的完整列表替换临时队列。", 12, muted, lines = 2)
-        Option("headphones", "曲首曲尾淡入淡出", if (p.fade) "开启" else "关闭") { p.useFade(!p.fade) }
-        QualityOptions("播放音质", lib.quality) {
-            lib.quality = it
-            lib.saveSettings()
-        }
-        Label("下次加载歌曲时生效，可用音质取决于账号权限。", 12, muted, lines = 2)
-        Option("player-play", "播放速度", "${p.speed}×") { nav.sheet = "speed" }
-        Option("repeat", "播放模式", modes[p.mode]) { nav.sheet = "mode" }
-        Option("adjustments", "歌曲音效", "均衡器 / 音效 / 音效广场") { nav.sheet = "effects" }
-        Option("device-tv", "DLNA 投放") { nav.sheet = "cast" }
-        Option("language", "歌词设置") { nav.sheet = "lyrics" }
-        Option(
-            "moon",
-            "定时停止",
-            when {
-                p.endAfterSong -> "本首结束"
-                p.timer > 0 -> time(p.timer * 1000L)
-                else -> "关闭"
-            },
-        ) {
-            nav.sheet = "sleep"
-        }
-        Heading("关于")
-        Label("EchoMusic · Android 0.1.22", 15, bold = true)
-        Label(
-            "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
-            13,
-            muted,
-            lines = 4,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-        Option("info-circle", "开源协议", "GPL v3") { nav.go("GNU GPL v3", "about") }
-        Option("list-details", "第三方声明") { nav.go("第三方声明", "licenses") }
-        if (lib.signedIn) Option("logout", "退出登录", lib.username) { nav.dialog = "logout" }
     }
 }
 

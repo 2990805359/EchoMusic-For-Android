@@ -113,7 +113,7 @@ class Library(
     }
 
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))
-    var accent by mutableIntStateOf(prefs.getInt("accent", 0))
+    var accent by mutableIntStateOf(prefs.getInt("accent", 1))
     val displayedLists get() = shelf.lists
     var downloadTree by mutableStateOf(prefs.getString("downloadTree", null))
         private set
@@ -131,6 +131,8 @@ class Library(
         local = (listOf(track) + local).distinctBy { it.id }
         save("local", local)
     }
+    var playbackFallback by mutableStateOf(prefs.getString("playbackFallback", "auto") ?: "auto")
+    var downloadFallback by mutableStateOf(prefs.getString("downloadFallback", "auto") ?: "auto")
     var downloadQuality by mutableStateOf(prefs.getString("downloadQuality", "128") ?: "128")
     var quality by mutableStateOf(prefs.getString("quality", "128") ?: "128")
     var translation by mutableStateOf(prefs.getBoolean("translation", true))
@@ -157,6 +159,8 @@ class Library(
             .putInt("accent", accent)
             .putString("quality", quality)
             .putString("downloadQuality", downloadQuality)
+            .putString("playbackFallback", playbackFallback)
+            .putString("downloadFallback", downloadFallback)
             .putBoolean("translation", translation)
             .putBoolean("roma", roma)
             .putInt("lyricSize", lyricSize)

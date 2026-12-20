@@ -30,17 +30,7 @@ import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-internal val qualityNames = linkedMapOf("128" to "标准", "320" to "高品", "flac" to "无损", "high" to "Hi-Res")
-
-@Composable
-internal fun QualityOptions(title: String, current: String, choose: (String) -> Unit) {
-    Label(title, 15)
-    Horizontal {
-        qualityNames.forEach { (id, label) ->
-            Pill(label, active = current == id) { choose(id) }
-        }
-    }
-}
+internal val qualityNames = linkedMapOf("128" to "标准", "320" to "高品质", "flac" to "无损", "high" to "Hi-Res")
 
 @Composable
 internal fun DownloadSettings(nav: Navigation) {
@@ -54,15 +44,11 @@ internal fun DownloadSettings(nav: Navigation) {
     }
     val tree = lib.downloadTree?.let(Uri::parse)
     val defaultPath = if (Build.VERSION.SDK_INT >= 29) "Music/EchoMusic" else "应用专属音乐目录"
-    Heading("下载设置")
-    QualityOptions("批量下载音质", lib.downloadQuality) {
-        lib.downloadQuality = it
-        lib.saveSettings()
-    }
-    Option("folder", "下载位置") { chooser.launch(tree) }
-    Label(tree?.let { DocumentsContract.getTreeDocumentId(it) } ?: defaultPath, 13, muted, lines = 3)
+    QualitySettings(lib, download = true)
+    Option("folder", "下载位置", if (tree == null) defaultPath else "自定义") { chooser.launch(tree) }
+    if (tree != null) Label(DocumentsContract.getTreeDocumentId(tree), 13, muted,
+        modifier = Modifier.padding(horizontal = 8.dp), lines = 3)
     if (tree != null) Pill("恢复默认位置") { lib.setDownloadLocation(null) }
-    Label("下载完成后自动加入本地音乐。更改位置只影响以后的下载。", 12, muted, lines = 2)
 }
 
 @Composable
@@ -91,6 +77,7 @@ class MusicDownloads(
     private fun enqueue(songs: List<Song>, quality: String) {
         val lib = service.library
         val tree = lib.downloadTree?.let(Uri::parse)
+        val fallback = lib.downloadFallback
         val targets = songs.distinctBy { it.id }.filter {
             it.local.isEmpty() && it.hash.isNotBlank() && it.id !in active
         }
@@ -102,6 +89,8 @@ class MusicDownloads(
         val shelf = lib.shelf
         scope.launch {
             var saved = 0
+            var switched = 0
+            var actual = quality
             var failed = 0
             var skipped = songs.size - targets.size
             var detail = ""
@@ -116,9 +105,13 @@ class MusicDownloads(
                         }) {
                             skipped++
                         } else {
-                            val routes = lib.api.playbackRoutes(song, quality, download = true)
+                            val routes = lib.api.playbackRoutes(song, quality, download = true, fallback = fallback)
                             val uri = save(song, tree, routes)
                             lib.addDownload(song, uri)
+                            routes.fallbackQuality?.let {
+                                switched++
+                                actual = it
+                            }
                             saved++
                         }
                     }
@@ -135,9 +128,9 @@ class MusicDownloads(
                 }
             }
             service.message = when {
-                songs.size > 1 -> "已下载 $saved 首，跳过 $skipped 首，失败 $failed 首"
+                songs.size > 1 -> "已下载 $saved 首，跳过 $skipped 首，失败 $failed 首" + if (switched > 0) "，其中 $switched 首使用备用音质" else ""
                 failed > 0 -> detail
-                saved > 0 -> "《${targets.first().title}》已下载到本地音乐"
+                saved > 0 -> "《${targets.first().title}》已下载到本地音乐" + if (switched > 0) " · ${qualityNames[actual]}" else ""
                 else -> "这首歌已在本地音乐中"
             }
         }
@@ -160,7 +153,7 @@ class MusicDownloads(
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {
-                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.22 (Android)").build()
+                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.23 (Android)").build()
                 client.newCall(request).execute().use { response ->
                     if (response.code == 206) {
                         val range = response.header("Content-Range").orEmpty()

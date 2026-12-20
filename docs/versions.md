@@ -1,6 +1,15 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.22，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.23，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.23 标准版
+
+- 首页将分时问候移到昵称下方，给昵称和 VIP 徽标留出更多空间。
+- 播放与下载可分别设置备用音质。默认在低于所选音质的档位中选择最高可用音质，也可指定标准、高品质、无损或 Hi-Res。指定档位不可用时继续逐档降低。
+- 单曲和批量下载共用下载备用音质，下载时不保存试听片段。
+- 设置页按播放、下载、外观、缓存、通用和关于分组，点按设置行即可选择音质、缓存上限或唱片转速。
+- 蓝色排在主题色首位并作为默认颜色，升级后保留已保存的配色。
+- 版本号 24。
 
 ## 0.1.22 标准版
 

@@ -222,7 +222,7 @@ class AppTest {
         compose.onNodeWithContentDescription("播放队列").assertIsDisplayed()
         compose.onNodeWithContentDescription("设置").performClick()
         compose.onNodeWithContentDescription("播放队列").assertDoesNotExist()
-        compose.onNodeWithText("插件管理").performClick()
+        compose.onNodeWithText("插件管理").performScrollTo().performClick()
         compose.onNodeWithContentDescription("播放队列").assertDoesNotExist()
         repeat(2) { compose.onNodeWithContentDescription("返回").performClick() }
         compose.onNodeWithContentDescription("播放队列").assertIsDisplayed()
@@ -353,6 +353,9 @@ class AppTest {
         cleanup = { controller.destroy() }
         val service = controller.get()
         val lib = service.library
+        Assert.assertEquals(1, lib.accent)
+        Assert.assertEquals("auto", lib.playbackFallback)
+        Assert.assertEquals("auto", lib.downloadFallback)
         lib.quality = "320"
         lib.saveSettings()
         Assert.assertEquals("128", lib.downloadQuality)
@@ -361,12 +364,19 @@ class AppTest {
             CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
         }
         compose.onNodeWithContentDescription("设置").performClick()
-        compose.onAllNodesWithText("无损")[0].performScrollTo().performClick()
-        compose.onNodeWithText("播放速度").performScrollTo()
-        compose.onAllNodesWithText("标准")[1].assertIsDisplayed().performClick()
+        fun select(title: String, option: String) {
+            compose.onNodeWithText(title).performScrollTo().performClick()
+            compose.onAllNodesWithText(option).onLast().performClick()
+        }
+        select("批量下载音质", "无损")
+        select("下载备用音质", "Hi-Res")
+        select("播放音质", "标准")
+        select("播放备用音质", "高品质")
         compose.runOnIdle {
             val restored = Library(service, Fixture())
             Assert.assertEquals("flac", restored.downloadQuality)
+            Assert.assertEquals("high", restored.downloadFallback)
+            Assert.assertEquals("320", restored.playbackFallback)
             Assert.assertEquals("128", restored.quality)
         }
     }
@@ -554,9 +564,10 @@ class AppTest {
         compose.onNodeWithContentDescription("设置").performClick()
         compose.onNodeWithText("隐藏默认歌单").assertDoesNotExist()
         compose.onNodeWithText("下载位置").assertExists()
+        compose.onNodeWithText("页面缓存上限").performScrollTo().performClick()
         compose.onNodeWithText("8 MB").performClick()
         Assert.assertEquals(8, service.library.prefs.getInt("pageCacheMb", -1))
-        compose.onNodeWithText("清除页面缓存").performClick()
+        compose.onNodeWithText("清除页面缓存").performScrollTo().performClick()
         compose.onNodeWithContentDescription("返回").performClick()
         compose.onNodeWithText("搜索音乐、歌手、专辑").performClick()
         compose.onNodeWithText("本地音乐").assertIsDisplayed()
@@ -756,7 +767,8 @@ class AppTest {
         compose.onNodeWithContentDescription("设置").performClick()
         compose.onNodeWithText("黑胶唱片").performScrollTo().assertIsDisplayed()
         compose.onNode(isToggleable() and hasAnySibling(hasText("黑胶唱片"))).performClick()
-        compose.onNodeWithText("36秒/圈").performScrollTo().performClick()
+        compose.onNodeWithText("唱片转速").performScrollTo().performClick()
+        compose.onNodeWithText("36秒/圈").performClick()
         compose.runOnIdle {
             Assert.assertTrue(service.plugins.vinyl)
             Assert.assertEquals(36, service.plugins.period)
@@ -798,7 +810,7 @@ class AppTest {
         }
         compose.onNodeWithText("我的").performClick()
         compose.onNodeWithContentDescription("设置").performClick()
-        compose.onNodeWithText("插件管理").performClick()
+        compose.onNodeWithText("插件管理").performScrollTo().performClick()
         compose.onNodeWithText("已安装").assertIsDisplayed()
         compose.onNodeWithText("官方插件源").assertDoesNotExist()
         compose.onNodeWithText("可用插件").assertDoesNotExist()
