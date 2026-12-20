@@ -181,6 +181,9 @@ internal class ImpulseProcessor : BaseAudioProcessor() {
     }
 
     override fun queueInput(input: ByteBuffer) {
+        // Media3 can poll with EMPTY_BUFFER, also used as our initial output buffer.
+        // Leave pending frames for the next input or onQueueEndOfStream().
+        if (!input.hasRemaining()) return
         val ir = selected
         val out = replaceOutputBuffer(input.remaining() + frames * inputAudioFormat.bytesPerFrame)
         if (ir !== active) {

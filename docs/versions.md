@@ -1,6 +1,14 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.21，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.22，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.22 标准版
+
+- 修复点击播放时音效处理器收到空缓冲区引发的播放器异常 1004。
+- 酷狗奖励助手分别显示概念 VIP 和畅听 VIP 的有效期。申请后核对概念 VIP 是否延长，仅有畅听 VIP 时可尝试升级。
+- 自动化设置保留进入应用自动领取和听完歌曲自动上报，移除累计听歌 3 分钟申请、听完自动领取及相关说明。旧设置不再触发领取。
+- 移除「今日任务」标题和进度条，保留日期、任务计数与两项任务状态。
+- 版本号 23。
 
 ## 0.1.21 标准版
 
