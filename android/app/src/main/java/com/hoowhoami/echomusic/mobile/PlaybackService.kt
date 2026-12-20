@@ -83,7 +83,14 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     var speed by mutableFloatStateOf(1f)
     var timer by mutableIntStateOf(0)
     var message by mutableStateOf("")
-    var fade by mutableStateOf(false)
+    internal val experience by lazy { PlaybackExperience(library.prefs) }
+    private lateinit var overlap: Overlap
+    private var skipJob: Job? = null
+    private var skips = 0
+    private var mvId by mutableStateOf<String?>(null)
+    private val activeRoutes = ConcurrentHashMap<String, AudioRoutes>()
+    internal fun routeFor(id: String?) = id?.let { activeRoutes[it] }
+    var loudness by mutableStateOf<Loudness?>(null)
         private set
 
     var failureText by mutableStateOf("")
@@ -114,7 +121,6 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         library = createLibrary()
         restoreImpulse(scope)
         songEffect = library.prefs.getString("songEffect", null)?.takeIf { it in songEffects } ?: "none"
-        fade = library.prefs.getBoolean("fade", false)
         // Resolution happens on ExoPlayer's loader thread, including while the activity is gone.
         // This client has no account headers. Never follow HTTPS to plaintext.
         val http =
@@ -125,7 +131,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.23 (Android)")
+                .setUserAgent("EchoMusic/0.1.24 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -136,17 +142,30 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             DataSource.Factory {
                 PlaybackSource(upstream.createDataSource()) { uri ->
                     val song = sources[uri.lastPathSegment] ?: throw MusicError("歌曲已从队列移除")
-                    val temporary = overrideFor(song.id)
+                    val temporary = overrideFor(song.id)?.takeIf { it !in viperNames || library.viper }
                     val quality = temporary ?: library.prefs.getString("quality", "128") ?: "128"
                     val effect = if (temporary == null) songEffect else "none"
                     val fallback = library.playbackFallback
-                    val key = "${song.id}|$quality|$effect|$fallback"
+                    val mv = mvId == song.id
+                    val shelf = library.shelf
+                    val key = if (mv) "${song.id}|mv" else "${song.id}|$quality|$effect|$fallback"
                     val now = SystemClock.elapsedRealtime()
                     val routes =
-                        urls[key]?.takeIf { it.first > now }?.second
+                        urls[key]?.takeIf { it.first > now && quality !in viperNames }?.second
                             ?: try {
-                                runBlocking { library.api.playbackRoutes(song, quality, effect = effect, fallback = fallback) }
+                                runBlocking {
+                                    if (mv) library.api.mvRoutes(song)
+                                    else {
+                                        if (quality in viperNames && shelf.owner.isNotBlank() && shelf.terms.isEmpty()) {
+                                            if (!shelf.vipLoading) shelf.refreshVip(library.api)
+                                            else while (shelf.vipLoading) delay(50)
+                                        }
+                                        library.api.playbackRoutes(song, quality, effect = effect, fallback = fallback,
+                                            terms = shelf.terms.takeUnless { shelf.vipFailed }.orEmpty())
+                                    }
+                                }
                                     .also {
+                                        if (shelf !== library.shelf) throw MusicError("账号已切换，请重试")
                                         urls[key] = SystemClock.elapsedRealtime() + 180_000L to it
                                     }
                             } catch (e: IOException) {
@@ -157,6 +176,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                             } catch (e: Exception) {
                                 throw MusicError("解析播放响应失败，请重试")
                             }
+                    activeRoutes[song.id] = routes
                     routes.candidates(true)
                 }
             }
@@ -178,6 +198,13 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_LOCAL)
                 .build()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+        overlap = Overlap {
+            ExoPlayer.Builder(this).setMediaSourceFactory(DefaultMediaSourceFactory(resolver)).build().apply {
+                trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+            }
+        }
         val intent =
             PendingIntent.getActivity(
                 this,
@@ -208,7 +235,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 saved,
                 library.prefs.getInt("index", 0),
                 library.prefs.getLong("position", 0),
-                false,
+                experience.autoPlay,
                 library.prefs.getString("collection", null),
             )
             restoring = false
@@ -229,13 +256,14 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         until = 0
                     }
                 }
-                if (fade && playing && duration > 3000) {
-                    val factor = minOf(position, duration - position).coerceIn(0L, 900L) / 900f
-                    player.volume = factor
-                }
+                if (player.skipSilenceEnabled != (experience.transition == "gapless"))
+                    player.skipSilenceEnabled = experience.transition == "gapless"
+                applyVolume(overlap.tick(this@PlaybackService))
+                if (!experience.skip) skipJob?.cancel()
+                if (playing && position > 3000) skips = 0
                 if (playing) plugins.notifyPlayback("timeupdate")
                 if (++ticks % 25 == 0 && playing) save()
-                delay(if (playing && fade) 55 else if (playing) 160 else 650)
+                delay(if (playing && (position < experience.fadeMs || duration - position < 20000)) 40 else if (playing) 160 else 350)
             }
         }
     }
@@ -344,6 +372,11 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         page: PagedResults? = null,
     ) {
         if (songs.isEmpty()) return
+        overlap.clear()
+        skipJob?.cancel()
+        skips = 0
+        mvId = null
+        activeRoutes.keys.retainAll(songs.map { it.id }.toSet())
         detachFeed()
         if (current != null && !restoring) {
             update()
@@ -375,6 +408,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
 
     fun resume() {
         if (current == null) return
+        skipJob?.cancel()
         failedSong = null
         if (player.playbackState == Player.STATE_ENDED) player.seekTo(index, 0)
         if (player.playbackState == Player.STATE_IDLE) player.prepare()
@@ -396,6 +430,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     fun seek(ms: Long) {
+        overlap.clear()
         player.seekTo(ms.coerceAtLeast(0))
         update()
     }
@@ -433,10 +468,12 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         save()
     }
 
-    fun useFade(value: Boolean) {
-        fade = value
-        player.volume = 1f
-        library.prefs.edit().putBoolean("fade", value).apply()
+    private fun applyVolume(outgoing: Float = 1f) {
+        impulse.detectBeat = experience.transition == "rhythm"
+        val gain = experience.gain(loudness)
+        impulse.boost = gain.coerceAtLeast(1f)
+        val intro = if (experience.fadeIn) (position.toFloat() / experience.fadeMs).coerceIn(0f, 1f) else 1f
+        player.volume = minOf(1f, gain) * intro * outgoing
     }
 
     fun move(from: Int, to: Int) {
@@ -455,6 +492,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         queue = emptyList()
         collection = null
         sources.clear()
+        activeRoutes.clear()
         urls.clear()
         failedSong = null
         sleep(0)
@@ -491,16 +529,19 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     private var trackQuality by mutableStateOf<Pair<String, String>?>(null)
     private fun overrideFor(id: String?) = trackQuality?.takeIf { it.first == id }?.second
     val currentEffect get() = if (overrideFor(current?.id) == null) songEffect else "none"
-    val currentQuality get() = overrideFor(current?.id) ?: library.quality
+    private var resolvedQuality by mutableStateOf<String?>(null)
+    val currentQuality get() = resolvedQuality ?: overrideFor(current?.id) ?: library.quality
     private fun routeKey(id: String?): String {
+        if (mvId != null && mvId == id) return "$id|mv"
         val quality = overrideFor(id)
         val base = if (quality != null) "$id|$quality|none" else "$id|${library.quality}|$songEffect"
         return "$base|${library.playbackFallback}"
     }
 
     fun selectQuality(song: Song, id: String) {
-        if (song != current || song.cloud || song.local.isNotEmpty() || id !in qualityNames) return
-        if (overrideFor(song.id) == id && player.playerError == null) return
+        if (song != current || song.cloud || song.local.isNotEmpty() || (id !in qualityNames && !(library.viper && id in viperNames))) return
+        if (overrideFor(song.id) == id && currentQuality == id && mvId == null && player.playerError == null) return
+        mvId = null
         trackQuality = song.id to id
         reloadSource()
     }
@@ -508,6 +549,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     fun selectEffect(id: String) {
         if (id !in songEffects || (id == songEffect && trackQuality == null)) return
         trackQuality = null
+        mvId = null
         songEffect = id
         library.prefs.edit().putString("songEffect", id).apply()
         val song = current ?: return
@@ -515,9 +557,12 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         reloadSource()
     }
 
-    private fun reloadSource() {
+    private fun reloadSource(start: Long? = null) {
+        overlap.clear()
+        skipJob?.cancel()
+        current?.let { activeRoutes.remove(it.id) }
         notifiedKey = null
-        val ms = player.currentPosition.coerceAtLeast(0)
+        val ms = start ?: player.currentPosition.coerceAtLeast(0)
         player.stop()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
@@ -586,6 +631,11 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+        skipJob?.cancel()
+        if (mediaItem?.mediaId != mvId) mvId = null
+        val elapsed = if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) overlap.handoff(player)
+            else { overlap.clear(); 0L }
+        if (elapsed > 0) player.seekTo(elapsed)
         // onEvents can batch two rapid skips, including a return to the original song.
         if (trackQuality != null && overrideFor(mediaItem?.mediaId) == null) trackQuality = null
     }
@@ -596,7 +646,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     private fun completedTrack(song: Song?) {
-        if (song == null || song.local.isNotEmpty() || song.cloud || playbackLabel == "试听") return
+        if (song == null || song.local.isNotEmpty() || song.cloud || playbackLabel in listOf("试听", "MV 音频")) return
         if (library.shelf.owner.isNotBlank()) rewards.completed(song)
     }
 
@@ -616,9 +666,13 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             plugins.notifyPlayback("ended")
         }
         if (events.contains(Player.EVENT_PLAYER_ERROR)) plugins.notifyPlayback("error")
-        if (p.isPlaying) failedSong = null
+        if (p.isPlaying) {
+            failedSong = null
+            skipJob?.cancel()
+            if (events.contains(Player.EVENT_IS_PLAYING_CHANGED)) applyVolume()
+        }
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
-            player.volume = 1f
+            applyVolume()
             if (failedSong != current?.id) {
                 failedSong = null
             }
@@ -643,8 +697,57 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         update()
         val key = routeKey(current?.id)
         urls.remove(key)
-        failedSong = current?.id
+        val song = current
+        val blocked = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<MusicError>()
+            .any { it.challenge || it.code in listOf(20017, 20018) }
+        val wasRequested = player.playWhenReady
+        val previous = song?.let { activeRoutes.remove(it.id) }
+        val lower = previous?.quality?.let { qualityOrder(it, "auto").drop(1).firstOrNull { level ->
+            library.viper || level !in viperNames
+        } }
         player.pause()
+        overlap.clear()
+        if (wasRequested && !blocked && song != null && lower != null && library.playbackFallback == "auto" &&
+            error.errorCode in 2000..4999 && previous?.preview == false && mvId == null) {
+            val ms = position
+            scope.launch {
+                yield()
+                if (current == song && player.playerError === error) {
+                    trackQuality = song.id to lower
+                    message = "音源不可用，尝试${(qualityNames + viperNames)[lower]}"
+                    reloadSource(ms)
+                    resume()
+                }
+            }
+            return
+        }
+        if (wasRequested && !blocked && experience.mv && song != null && !song.cloud &&
+            song.local.isBlank() && song.mv.isNotBlank() && mvId != song.id) {
+            mvId = song.id
+            message = "音频播放失败，正在尝试 MV 音轨"
+            scope.launch {
+                yield()
+                if (current == song && player.playerError === error) {
+                    reloadSource(0)
+                    resume()
+                }
+            }
+            return
+        }
+        failedSong = song?.id
+        skipJob?.cancel()
+        if (wasRequested && !blocked && experience.skip && queue.size > 1 && skips < experience.limit &&
+            !endAfterSong && player.hasNextMediaItem()) {
+            skipJob = scope.launch {
+                yield()
+                delay(experience.delaySeconds * 1000L)
+                if (experience.skip && current == song && player.playerError === error && !endAfterSong &&
+                    player.hasNextMediaItem() && skips < experience.limit) {
+                    skips++
+                    step(true)
+                }
+            }
+        }
         failureText = explainPlayback(error, current?.local?.isNotBlank() == true)
         if (generateSequence<Throwable>(error) { it.cause }.take(12).filterIsInstance<MusicError>().any { it.rights }) {
             val shelf = library.shelf
@@ -682,11 +785,14 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                     player.playbackState == Player.STATE_IDLE)
         position = player.currentPosition.coerceAtLeast(0)
         val key = routeKey(current?.id)
-        val routes = urls[key]?.second
+        val routes = routeFor(current?.id)
+        loudness = routes?.loudness
+        resolvedQuality = routes?.fallbackQuality ?: routes?.quality
         playbackLabel = when {
+            routes?.mv == true -> "MV 音频"
             routes != null && routes.effect != "none" -> songEffects[routes.effect].orEmpty()
             routes?.preview == true -> "试听"
-            routes?.fallbackQuality != null -> qualityNames[routes.fallbackQuality].orEmpty()
+            routes?.fallbackQuality != null -> (qualityNames + viperNames)[routes.fallbackQuality].orEmpty()
             else -> ""
         }
         if (notifiedKey != key && playing && routes != null) {
@@ -717,11 +823,15 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     fun logout() {
+        skipJob?.cancel()
+        overlap.clear()
+        mvId = null
         val removed = library.logout()
         detachFeed()
         rewardState?.stop()
         rewardState = null
         notifiedKey = null
+        activeRoutes.clear()
         urls.clear()
         player.pause()
         update()
@@ -731,6 +841,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        overlap.clear()
         desktop.hide()
         plugins.stop()
         scope.cancel()

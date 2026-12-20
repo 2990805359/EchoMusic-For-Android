@@ -63,7 +63,7 @@ fun CastControls(p: PlaybackService) {
                 Button(onClick = {
                     chosen = null
                     launchAction {
-                        val url = p.library.api.playbackRoutes(song, p.library.quality, fallback = p.library.playbackFallback).secure.first()
+                        val url = p.library.api.playbackRoutes(song, p.library.quality, fallback = p.library.playbackFallback, terms = p.library.shelf.terms).secure.first()
                         if (p.current != song) throw MusicError("歌曲已变化，请重新选择")
                         Dlna.send(target, "SetAVTransportURI", url)
                         Dlna.send(target, "Play")

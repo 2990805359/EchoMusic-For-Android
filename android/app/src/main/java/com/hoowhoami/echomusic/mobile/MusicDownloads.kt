@@ -153,7 +153,7 @@ class MusicDownloads(
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {
-                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.23 (Android)").build()
+                val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/0.1.24 (Android)").build()
                 client.newCall(request).execute().use { response ->
                     if (response.code == 206) {
                         val range = response.header("Content-Range").orEmpty()
@@ -284,19 +284,20 @@ internal fun QualityChoices(p: PlaybackService, song: Song, playback: Boolean, c
     Label(song.title + if (playback) " · 仅本首生效" else " · 仅本次下载", 13, muted)
     if (playback && p.songEffect != "none")
         Label("选择音质后，本首将使用原声音源", 13, muted)
-    val qualities by produceState(emptyMap<String, org.json.JSONObject>(), song.id) {
-        if (!song.cloud) try {
-            value = p.library.api.call("privilege_lite", obj("hash" to song.hash, "album_id" to song.albumId))
-                .optJSONArray("quality_vip").objects()
-                .firstOrNull { it.text("hash").equals(song.hash, ignoreCase = true) }
-                ?.optJSONArray("qualities").objects().associateBy { it.text("quality") }
+    val shelf = p.library.shelf
+    val checkedAt = shelf.now
+    val qualities by produceState<Map<String, org.json.JSONObject>?>(null, song.id, shelf) {
+        value = try {
+            if (song.cloud) emptyMap() else p.library.api.qualitiesFor(song)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
+            emptyMap()
         }
     }
-    val badges = listOf("SD", "HQ", "SQ", "HR")
-    qualityNames.entries.forEachIndexed { index, (id, title) ->
-        val info = qualities[id]
+    val badges = listOf("SD", "HQ", "SQ", "HR", "VPT", "VPC", "VPA")
+    val names = if (playback && p.library.viper) qualityNames + viperNames else qualityNames
+    names.entries.forEachIndexed { index, (id, title) ->
+        val info = qualities?.get(id)
         val size = info?.text("size_text").orEmpty()
         val badge = badges[index]
         if (!playback) {
@@ -306,7 +307,12 @@ internal fun QualityChoices(p: PlaybackService, song: Song, playback: Boolean, c
             }
             return@forEachIndexed
         }
-        val available = info?.optString("exists") !in listOf("0", "false")
+        val reason = when {
+            qualities == null -> "正在查询音质…"
+            qualities.isNullOrEmpty() && id !in viperNames -> ""
+            else -> qualityRestriction(id, info, if (shelf.vipFailed) emptyList() else shelf.terms.filter { it.active(checkedAt) })
+        }
+        val available = reason.isEmpty()
         val selected = p.currentQuality == id
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
@@ -318,12 +324,15 @@ internal fun QualityChoices(p: PlaybackService, song: Song, playback: Boolean, c
             Column(Modifier.weight(1f)) {
                 Label(if (id == "320") "高品质" else title, 16,
                     if (!available) muted else if (selected) tint else ink, bold = true)
-                if (!available || size.isNotBlank()) Label(if (available) size else "本曲不支持", 13, muted)
+                if (!available || size.isNotBlank()) Label(if (available) size else reason, 13, muted)
             }
             val badgeColor = when (id) {
                 "128" -> Color(0xff64748b)
                 "320" -> Color(0xff8b5cf6)
                 "flac" -> Color(0xff2563eb)
+                "viper_tape" -> Color(0xffe11d48)
+                "viper_clear" -> Color(0xff0891b2)
+                "viper_atmos" -> Color(0xff9061df)
                 else -> Color(0xfff59e0b)
             }
             val shape = RoundedCornerShape(4.dp)

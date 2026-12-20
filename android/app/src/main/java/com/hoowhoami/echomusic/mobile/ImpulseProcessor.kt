@@ -162,6 +162,9 @@ internal class Convolver(samples: FloatArray, ratio: Double) {
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class ImpulseProcessor : BaseAudioProcessor() {
+    @Volatile var boost = 1f
+    @Volatile var detectBeat = false
+    val rhythm = BeatMeter()
     var selected by mutableStateOf<Impulse?>(null)
     var mix by mutableFloatStateOf(.4f)
     private var active: Impulse? = null
@@ -174,6 +177,7 @@ internal class ImpulseProcessor : BaseAudioProcessor() {
         else AudioProcessor.AudioFormat.NOT_SET
 
     override fun onFlush() {
+        rhythm.reset()
         frames = 0
         active = null
         filters = emptyArray()
@@ -184,6 +188,7 @@ internal class ImpulseProcessor : BaseAudioProcessor() {
         // Media3 can poll with EMPTY_BUFFER, also used as our initial output buffer.
         // Leave pending frames for the next input or onQueueEndOfStream().
         if (!input.hasRemaining()) return
+        if (detectBeat) rhythm.accept(input, inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
         val ir = selected
         val out = replaceOutputBuffer(input.remaining() + frames * inputAudioFormat.bytesPerFrame)
         if (ir !== active) {
@@ -193,7 +198,11 @@ internal class ImpulseProcessor : BaseAudioProcessor() {
                 Convolver(ir.channels[it % ir.channels.size], inputAudioFormat.sampleRate.toDouble() / ir.rate)
             }
         }
-        if (ir == null) out.put(input)
+        val gain = boost
+        if (ir == null && gain == 1f) out.put(input)
+        else if (ir == null) while (input.hasRemaining()) {
+            out.putShort((input.short * gain).roundToInt().coerceIn(-32768, 32767).toShort())
+        }
         else while (input.hasRemaining()) {
             for (channel in data) channel[frames] = input.short.toFloat()
             if (++frames == BLOCK) writeBlock(out)
@@ -207,7 +216,7 @@ internal class ImpulseProcessor : BaseAudioProcessor() {
             filters[i].process(data[i], mix)
         }
         for (j in 0 until frames) for (channel in data)
-            out.putShort(channel[j].roundToInt().coerceIn(-32768, 32767).toShort())
+            out.putShort((channel[j] * boost).roundToInt().coerceIn(-32768, 32767).toShort())
         frames = 0
     }
 

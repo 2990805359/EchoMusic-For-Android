@@ -3,6 +3,7 @@ package com.hoowhoami.echomusic.mobile
 import android.content.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
 import androidx.compose.material3.*
@@ -251,10 +252,13 @@ private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> 
 @Composable
 private fun SettingChoice(
     icon: String, title: String, choices: Map<String, String>, current: String,
-    hint: String = "", choose: (String) -> Unit,
+    hint: String = "", inlineHint: Boolean = false, choose: (String) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
-    Option(icon, title, if (current == "auto") "自动降档" else choices[current].orEmpty()) { open = true }
+    if (inlineHint) ExperienceRow(icon, title, hint, { open = true }) {
+        Label(choices[current].orEmpty(), 13, muted, modifier = Modifier.widthIn(max = 118.dp), lines = 2)
+        Glyph("chevron-right", 17, muted)
+    } else Option(icon, title, if (current == "auto") "自动降档" else choices[current].orEmpty()) { open = true }
     if (open) AlertDialog(
         onDismissRequest = { open = false },
         title = { Label(title, 19, bold = true) },
@@ -279,24 +283,108 @@ private fun SettingChoice(
 
 @Composable
 internal fun QualitySettings(lib: Library, download: Boolean) {
-    val action = if (download) "下载" else "播放"
-    SettingChoice(
-        if (download) "download" else "wave-sine",
-        if (download) "批量下载音质" else "播放音质",
-        qualityNames, if (download) lib.downloadQuality else lib.quality,
-        if (download) "单曲下载时可单独选择音质。" else "下次加载歌曲时生效。",
-    ) {
-        if (download) lib.downloadQuality = it else lib.quality = it
+    if (!download) {
+        val names = linkedMapOf("128" to "标准", "320" to "HQ高品质", "flac" to "SQ无损品质", "high" to "Hi-Res品质")
+        if (lib.viper) names.putAll(viperNames)
+        SettingChoice("wave-sine", "默认音质", names, lib.quality,
+            "新歌曲使用此音质，当前歌曲可在播放页单独调整。", true) {
+            lib.quality = it
+            lib.saveSettings()
+        }
+        ExperienceSwitch("headphones", "开启蝰蛇音质", "显示蝰蛇母带、超清和全景声，需歌曲支持和相应权益。", lib.viper) {
+            lib.viper = it
+            if (!it && lib.quality in viperNames) lib.quality = "high"
+            lib.saveSettings()
+        }
+        ExperienceSwitch("repeat", "智能兼容模式", "首选音质不可用时，自动逐档尝试较低音质。", lib.playbackFallback == "auto") {
+            lib.playbackFallback = if (it) "auto" else "off"
+            lib.saveSettings()
+        }
+        return
+    }
+    SettingChoice("download", "批量下载音质", qualityNames, lib.downloadQuality, "单曲下载时可单独选择音质。") {
+        lib.downloadQuality = it
         lib.saveSettings()
     }
-    SettingChoice(
-        "repeat", "${action}备用音质",
-        mapOf("auto" to "所选音质以下的最高可用音质") + qualityNames,
-        if (download) lib.downloadFallback else lib.playbackFallback,
-        "所选音质不可用时，按此设置$action。指定的备用音质也不可用时，继续逐档降低。",
-    ) {
-        if (download) lib.downloadFallback = it else lib.playbackFallback = it
+    SettingChoice("repeat", "下载备用音质", mapOf("auto" to "所选音质以下的最高可用音质") + qualityNames,
+        lib.downloadFallback, "所选音质不可用时按此设置下载，指定的备用音质不可用时继续逐档降低。") {
+        lib.downloadFallback = it
         lib.saveSettings()
+    }
+}
+
+@Composable
+private fun ExperienceRow(icon: String, title: String, hint: String, click: () -> Unit, checked: Boolean? = null, end: @Composable () -> Unit) {
+    val action = if (checked == null) Modifier.clickable(onClick = click)
+        else Modifier.toggleable(checked, role = Role.Switch) { click() }
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).then(action).padding(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Glyph(icon, 21, tint)
+            Spacer(Modifier.width(12.dp))
+            Label(title, 15, modifier = Modifier.weight(1f), lines = 2)
+            end()
+        }
+        Label(hint, 12, muted, modifier = Modifier.padding(start = 33.dp, top = 3.dp), lines = 4)
+    }
+}
+
+@Composable
+private fun ExperienceSwitch(icon: String, title: String, hint: String, checked: Boolean, change: (Boolean) -> Unit) {
+    ExperienceRow(icon, title, hint, { change(!checked) }, checked) {
+        Switch(checked, null, colors = SwitchDefaults.colors(checkedTrackColor = tint))
+    }
+}
+
+@Composable
+private fun ExperienceSlider(title: String, hint: String, value: Int, range: IntRange, unit: String,
+                             step: Int = 1, change: (Int) -> Unit) {
+    Column(Modifier.padding(start = 43.dp, end = 12.dp, top = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label(title, 14, modifier = Modifier.weight(1f))
+            Label("$value $unit", 13, tint, true)
+        }
+        Label(hint, 12, muted, lines = 4)
+        Slider(value.toFloat(), { change((range.first + kotlin.math.round((it - range.first) / step).toInt() * step).coerceIn(range)) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            colors = SliderDefaults.colors(thumbColor = tint, activeTrackColor = tint))
+    }
+}
+
+@Composable
+private fun ExperienceSettings(p: PlaybackService) {
+    val lib = p.library
+    val x = p.experience
+    SettingChoice("list-details", "播放时载入队列", mapOf("list" to "当前歌曲所在列表", "one" to "仅当前歌曲"),
+        if (lib.insertSingle) "one" else "list", "点歌时载入所在列表，或只插入当前歌曲，播完继续原队列。", true) {
+        lib.insertSingle = it == "one"
+        lib.saveSettings()
+    }
+    ExperienceSwitch("player-play", "启动时自动播放", "启动后从上次保存的播放位置继续。", x.autoPlay) { x.autoPlay = it }
+    QualitySettings(lib, false)
+    val transitions = mapOf("rhythm" to "节奏融合", "none" to "关闭", "gapless" to "无缝播放", "fade" to "淡入淡出", "natural" to "自然衔接")
+    val hint = when (x.transition) {
+        "fade" -> "两首歌交叠播放，前一首渐弱，下一首渐强。"
+        "rhythm" -> "按当前歌曲的节拍估算过渡时长，节拍不明显时使用自然衔接。"
+        "natural" -> "根据两首歌的时长自动调整交叠时间，保持原速。"
+        "gapless" -> "跳过静音片段，让歌曲紧密衔接。"
+        else -> "保留完整首尾，播放结束后切换下一首。"
+    }
+    SettingChoice("repeat", "歌曲过渡", transitions, x.transition, hint, true) { x.transition = it }
+    if (x.transition == "fade") ExperienceSlider("过渡时长", "调整两首歌交叠播放的时间。", x.crossSeconds, 0..15, "秒") { x.crossSeconds = it }
+    ExperienceSwitch("headphones", "开始播放时淡入", "新歌曲从静音渐强，交叠播放时跟随过渡时长。", x.fadeIn) { x.fadeIn = it }
+    if (x.fadeIn) ExperienceSlider("淡入时长", "调整开始播放时的音量渐起时长。", x.fadeMs, 500..3000, "ms", 100) { x.fadeMs = it }
+    ExperienceSwitch("adjustments", "音量均衡", "自动平衡不同歌曲的播放响度。", x.normalize) { x.normalize = it }
+    if (x.normalize) {
+        val detail = p.loudness?.let {
+            "当前歌曲 %.1f LUFS，调整 %+.1f dB".format(it.lufs, it.gainDb(x.reference))
+        } ?: "当前音源暂无响度信息"
+        ExperienceSlider("参考响度", "仅对带有响度信息的音源生效。\n$detail", x.reference, -20..-8, "LUFS") { x.reference = it }
+    }
+    ExperienceSwitch("device-tv", "音频播放失败时尝试 MV 音频", "获取或解码失败时从头播放关联 MV 的音轨，版本可能不同。", x.mv) { x.mv = it }
+    ExperienceSwitch("player-play", "自动跳过错误", "播放失败后等待一段时间，再尝试下一首。", x.skip) { x.skip = it }
+    if (x.skip) {
+        ExperienceSlider("失败后切换延迟", "等待期间可手动重试。", x.delaySeconds, 0..600, "秒") { x.delaySeconds = it }
+        ExperienceSlider("连续跳过上限", "连续失败达到上限后停止尝试。", x.limit, 1..999, "首") { x.limit = it }
     }
 }
 
@@ -305,14 +393,8 @@ fun Settings(nav: Navigation) {
     val lib = nav.library
     val p = nav.p
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        SettingsGroup("播放设置") {
-            QualitySettings(lib, download = false)
-            SettingChoice("list-details", "点击歌曲时", mapOf("list" to "切换到所在列表", "one" to "只插入这一首"),
-                if (lib.insertSingle) "one" else "list", "只插入这一首时，播放结束后继续原队列。") {
-                lib.insertSingle = it == "one"
-                lib.saveSettings()
-            }
-            Option("headphones", "曲首曲尾淡入淡出", if (p.fade) "开启" else "关闭") { p.useFade(!p.fade) }
+        SettingsGroup("播放体验") {
+            ExperienceSettings(p)
             Option("player-play", "播放速度", "${p.speed}×") { nav.sheet = "speed" }
             Option("repeat", "播放模式", modes[p.mode]) { nav.sheet = "mode" }
             Option("adjustments", "歌曲音效", "均衡器与音效") { nav.sheet = "effects" }
@@ -388,7 +470,7 @@ fun Settings(nav: Navigation) {
             }
         }
         SettingsGroup("关于") {
-            Label("EchoMusic · Android 0.1.23", 15, bold = true, modifier = Modifier.padding(8.dp))
+            Label("EchoMusic · Android 0.1.24", 15, bold = true, modifier = Modifier.padding(8.dp))
             Label(
                 "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
                 13,

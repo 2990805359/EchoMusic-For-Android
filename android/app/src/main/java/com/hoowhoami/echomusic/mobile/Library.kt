@@ -131,7 +131,8 @@ class Library(
         local = (listOf(track) + local).distinctBy { it.id }
         save("local", local)
     }
-    var playbackFallback by mutableStateOf(prefs.getString("playbackFallback", "auto") ?: "auto")
+    var playbackFallback by mutableStateOf(if (prefs.getString("playbackFallback", "auto") == "off") "off" else "auto")
+    var viper by mutableStateOf(prefs.getBoolean("viper", false))
     var downloadFallback by mutableStateOf(prefs.getString("downloadFallback", "auto") ?: "auto")
     var downloadQuality by mutableStateOf(prefs.getString("downloadQuality", "128") ?: "128")
     var quality by mutableStateOf(prefs.getString("quality", "128") ?: "128")
@@ -160,6 +161,7 @@ class Library(
             .putString("quality", quality)
             .putString("downloadQuality", downloadQuality)
             .putString("playbackFallback", playbackFallback)
+            .putBoolean("viper", viper)
             .putString("downloadFallback", downloadFallback)
             .putBoolean("translation", translation)
             .putBoolean("roma", roma)

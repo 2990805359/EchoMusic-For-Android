@@ -20,6 +20,9 @@ data class AudioRoutes(
     val preview: Boolean = false,
     val fallbackQuality: String? = null,
     val effect: String = "none",
+    val loudness: Loudness? = null,
+    val mv: Boolean = false,
+    val quality: String? = null,
 ) {
     fun candidates(compatibility: Boolean) =
         if (compatibility) secure.take(nativeCount) + originalHttp + secure.drop(nativeCount)
@@ -102,7 +105,7 @@ fun JSONObject.audioRoutes(): AudioRoutes {
         }
     }
     add(this, 0)
-    return AudioRoutes((direct + upgraded).toList(), original.toList(), direct.size)
+    return AudioRoutes((direct + upgraded).toList(), original.toList(), direct.size, loudness = loudness())
 }
 
 fun JSONObject.audioUrls() = audioRoutes().secure
@@ -140,12 +143,17 @@ private val qualityLevels = listOf("128", "320", "flac", "high")
 
 internal fun qualityOrder(requested: String, fallback: String): List<String> {
     val first = requested.ifBlank { "128" }
+    if (fallback == "off") return listOf(first)
+    if (first in viperNames)
+        return (qualityLevels + listOf("viper_clear", "viper_tape", "viper_atmos")).takeWhile { it != first }
+            .plus(first).reversed()
     val start = qualityLevels.indexOf(fallback).takeIf { it >= 0 } ?: (qualityLevels.indexOf(first) - 1)
     return listOf(first) + (start downTo 0).map { qualityLevels[it] }.filterNot { it == first }
 }
 
 suspend fun KuGou.playbackRoutes(
     s: Song, quality: String, download: Boolean = false, effect: String = "none", fallback: String = "auto",
+    terms: List<VipTerm> = emptyList(),
 ): AudioRoutes {
     if (s.local.isNotEmpty()) return AudioRoutes(listOf(s.local), emptyList())
     val args = obj("hash" to s.hash, "album_id" to s.albumId, "album_audio_id" to s.mix)
@@ -157,14 +165,18 @@ suspend fun KuGou.playbackRoutes(
             val verified = playRequest("账号授权", "user_verify")
             val auth = verified.child("data").text("auth")
             if (verified.optInt("status") != 1 || auth.isBlank()) throw MusicError("未取得账号播放授权")
-            val grant = playRequest("歌曲授权", "song_auth", args.put("auth", auth)).child("data")
-            if (grant.text("auth").isBlank() || grant.text("open_time").isBlank())
-                throw MusicError("酷狗未返回完整歌曲授权")
-            args.put("auth", grant.text("auth")).put("open_time", grant.get("open_time"))
+            suspend fun authorized(hash: String): JSONObject {
+                val request = obj("hash" to hash, "album_id" to s.albumId, "album_audio_id" to s.mix, "auth" to auth)
+                val grant = playRequest("歌曲授权", "song_auth", request).child("data")
+                if (grant.text("auth").isBlank() || grant.text("open_time").isBlank())
+                    throw MusicError("酷狗未返回完整歌曲授权")
+                return request.put("auth", grant.text("auth")).put("open_time", grant.get("open_time"))
+            }
+            val standard = authorized(s.hash)
             if (!download && effect in songEffects && effect != "none") {
                 val mode = if (effect == "vocal" || effect == "accompaniment") "acappella" else effect
                 try {
-                    val special = playRequest("歌曲音效", "song_url_auth", args.put("quality", mode))
+                    val special = playRequest("歌曲音效", "song_url_auth", standard.put("quality", mode))
                     val routes = special.audioRoutes()
                     if (special.optInt("status") == 1 && routes.secure.isNotEmpty())
                         return routes.copy(effect = effect)
@@ -172,18 +184,40 @@ suspend fun KuGou.playbackRoutes(
                     if (e.challenge || e.code in listOf(20017, 20018)) throw e
                 }
             }
+            val access = if (quality in viperNames) try {
+                qualitiesFor(s)
+            } catch (e: java.io.IOException) {
+                if (e is MusicError && (e.challenge || e.code in listOf(20017, 20018))) throw e
+                emptyMap()
+            } else emptyMap()
             var denied = false
             for ((index, level) in qualityOrder(quality, fallback).withIndex()) {
-                val response = playRequest("获取音频地址", "song_url_auth", args.put("quality", level))
+                val info = access[level]
+                if (level in viperNames) {
+                    val reason = qualityRestriction(level, info, terms)
+                    if (reason.isNotEmpty()) {
+                        if (fallback == "off") throw MusicError(reason)
+                        continue
+                    }
+                }
+                val hash = if (level in viperNames) info?.text("hash").orEmpty().ifBlank { s.hash } else s.hash
+                val response = try {
+                    val source = if (hash.equals(s.hash, true)) standard else authorized(hash)
+                    playRequest("获取音频地址", "song_url_auth", source.put("quality", level))
+                } catch (e: MusicError) {
+                    if (download || level == "128" || fallback == "off" || e.challenge || e.code in listOf(20017, 20018)) throw e
+                    continue
+                }
                 if (response.optInt("status") == 2) {
                     denied = true
                     continue
                 }
                 val routes = response.audioRoutes()
                 if (routes.secure.isNotEmpty())
-                    return routes.copy(fallbackQuality = level.takeIf { index > 0 })
+                    return routes.copy(quality = level, fallbackQuality = level.takeIf { index > 0 })
             }
             if (download) throw MusicError("没有可下载的音质，请检查权限或调整下载音质", rights = denied)
+            if (fallback == "off" && quality != "128") throw MusicError("所选音质不可用", rights = denied)
             if (!denied) throw MusicError("未返回可用的音频地址，请检查歌曲权限和音质")
             run {
                 // A paywall response is never itself a playable URL. Request only the

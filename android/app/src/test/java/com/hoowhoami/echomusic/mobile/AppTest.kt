@@ -34,6 +34,14 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
         calls.add(module)
+        if (module == "privilege_lite" && args.text("hash") == "viptest") {
+            val qualities = JSONArray()
+            for (id in qualityNames.keys + viperNames.keys) {
+                qualities.put(obj("quality" to id, "exists" to (id != "high"), "obtainable" to (id in qualityNames),
+                    "require_vip_type" to if (id in viperNames) "suvip" else ""))
+            }
+            return obj("status" to 1, "quality_vip" to JSONArray().put(obj("hash" to "viptest", "qualities" to qualities)))
+        }
         if (module == "user_detail") return obj("data" to obj("province" to "吉林省", "city" to "长春市", "gender" to 1))
         if (module == "user_grade_info") return obj("data" to obj("p_grade" to 1, "d_sec" to 30480))
         if (module == "get_model") return obj("status" to 1, "data" to JSONArray().put(
@@ -348,6 +356,55 @@ class AppTest {
     }
 
     @Test
+    fun viperMenuRespectsMembership() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val p = controller.get()
+        val song = Song("测试歌曲", "歌手", hash = "viptest")
+        p.play(listOf(song), autoplay = false)
+        val icons = JSONObject(p.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) {
+                androidx.compose.foundation.layout.Column { QualityChoices(p, song, true) {} }
+            }
+        }
+        compose.onNodeWithText("蝰蛇母带").assertDoesNotExist()
+        compose.runOnIdle { p.library.viper = true }
+        compose.onNodeWithText("Hi-Res").assertIsNotEnabled()
+        compose.onAllNodesWithText("需超级 VIP").assertCountEquals(3)
+        for (name in viperNames.values) compose.onNodeWithText(name).assertIsNotEnabled()
+        compose.onNodeWithText("标准").assertIsEnabled()
+    }
+
+    @Test
+    fun playbackExperienceSwitchesAndMigration() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val p = controller.get()
+        val prefs = p.library.prefs
+        prefs.edit().putBoolean("fade", true).apply()
+        val old = PlaybackExperience(prefs)
+        Assert.assertEquals("fade", old.transition)
+        Assert.assertEquals(900, old.fadeMs)
+        val icons = JSONObject(p.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            view = LocalView.current
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(p) }
+        }
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("播放体验").assertExists()
+        capture("playback-experience")
+        for (label in listOf("启动时自动播放", "音频播放失败时尝试 MV 音频", "自动跳过错误"))
+            compose.onNodeWithText(label).performScrollTo().performClick()
+        compose.onNodeWithText("失败后切换延迟").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("连续跳过上限").assertExists()
+        compose.runOnIdle {
+            val restored = PlaybackExperience(prefs)
+            Assert.assertTrue(restored.skip && restored.autoPlay && restored.mv)
+        }
+    }
+
+    @Test
     fun independentQualitySettings() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -370,14 +427,17 @@ class AppTest {
         }
         select("批量下载音质", "无损")
         select("下载备用音质", "Hi-Res")
-        select("播放音质", "标准")
-        select("播放备用音质", "高品质")
+        select("默认音质", "标准")
+        compose.onNodeWithText("智能兼容模式").performScrollTo().performClick()
+        compose.onNodeWithText("开启蝰蛇音质").performScrollTo().performClick()
+        select("默认音质", "蝰蛇母带")
         compose.runOnIdle {
             val restored = Library(service, Fixture())
             Assert.assertEquals("flac", restored.downloadQuality)
             Assert.assertEquals("high", restored.downloadFallback)
-            Assert.assertEquals("320", restored.playbackFallback)
-            Assert.assertEquals("128", restored.quality)
+            Assert.assertEquals("off", restored.playbackFallback)
+            Assert.assertTrue(restored.viper)
+            Assert.assertEquals("viper_tape", restored.quality)
         }
     }
 

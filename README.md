@@ -12,7 +12,7 @@
 [下载最新版](../../releases/latest) · [全部版本](../../releases) · [更新日志](docs/versions.md) · [功能对照](android/PARITY.md)
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](android/app/build.gradle)
-[![Version](https://img.shields.io/badge/version-0.1.23-4C8DFF)](../../releases/tag/v0.1.23)
+[![Version](https://img.shields.io/badge/version-0.1.24-4C8DFF)](../../releases/tag/v0.1.24)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white)](android/build.gradle)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Status](https://img.shields.io/badge/status-%E6%B5%8B%E8%AF%95%E7%89%88-orange)](../../releases)
@@ -27,7 +27,7 @@
 - **原生播放体验**：Media3 ExoPlayer、音频焦点、媒体通知、锁屏与耳机控制。
 - **完整音乐浏览**：推荐、排行榜、歌单、歌手、专辑、有声内容、MV 与多维搜索。
 - **账号与歌单**：验证码或扫码登录，支持自建歌单、收藏、「我喜欢」和音乐云盘。
-- **备用音质**：播放和下载可独立设置，支持自动降档或指定备用音质。
+- **播放体验**支持蝰蛇音质、智能兼容模式、歌曲过渡和音量均衡，下载可单独设置备用音质。
 - **本地音乐**：通过系统文件选择器导入，保留系统授权的读取方式。
 - **沉浸式播放页**：封面与歌词切换、逐字/逐行歌词、翻译与音译、进度和播放模式控制。
 - **音效与扩展**：均衡器、低音和响度增强，以及独立进程运行的本地插件。
@@ -36,7 +36,7 @@
 
 ## 📥 下载与安装
 
-前往 [Releases](../../releases) 下载标准版 `EchoMusic-Android-0.1.23-standard.apk`。应用 ID 为 `com.hoowhoami.echomusic.mobile`。覆盖安装前请备份本机歌单和设置。各版本发布说明提供源码链接和安装包 SHA-256。
+前往 [Releases](../../releases) 下载标准版 `EchoMusic-Android-0.1.24-standard.apk`。应用 ID 为 `com.hoowhoami.echomusic.mobile`。覆盖安装前请备份本机歌单和设置。各版本发布说明提供源码链接和安装包 SHA-256。
 
 **系统要求：** Android 8.0（API 26）及以上。
 
