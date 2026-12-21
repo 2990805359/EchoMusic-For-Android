@@ -11,6 +11,8 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.*
@@ -191,6 +193,20 @@ fun Glyph(name: String, size: Int = 22, color: Color = ink, label: String? = nul
 }
 
 @Composable
+internal fun Modifier.pressFeedback(scale: Float, onClick: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val focused by source.collectIsFocusedAsState()
+    val factor = animateFloatAsState(if (pressed) scale else 1f, tween(if (pressed) 85 else 155))
+    return clickable(source, indication = null, onClick = onClick)
+        .graphicsLayer {
+            scaleX = factor.value
+            scaleY = factor.value
+            alpha = 1f - .22f * (1f - factor.value) / (1f - scale)
+        }.then(if (focused) Modifier.background(tint.copy(.1f), RoundedCornerShape(16.dp)) else Modifier)
+}
+
+@Composable
 fun Action(
     name: String,
     label: String,
@@ -198,10 +214,13 @@ fun Action(
     size: Int = 22,
     bg: Color = Color.Transparent,
     touch: Int = 46,
+    softPress: Boolean = false,
     onClick: () -> Unit,
 ) {
     Box(
-        Modifier.size(touch.dp).clip(CircleShape).background(bg).clickable(onClick = onClick),
+        Modifier.size(touch.dp).clip(CircleShape).background(bg).let {
+            if (softPress) it.pressFeedback(.88f, onClick) else it.clickable(onClick = onClick)
+        },
         contentAlignment = Alignment.Center,
     ) {
         Glyph(name, size, color, label)
@@ -280,6 +299,18 @@ fun Heading(title: String, more: String = "", click: () -> Unit = {}) {
     ) {
         Label(title, 18, bold = true, modifier = Modifier.weight(1f))
         if (more.isNotEmpty()) Pill(more, if (more == "播放全部") "player-play" else "", true, click)
+    }
+}
+
+@Composable
+fun Choice(icon: String, title: String, checked: Boolean, action: () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp).clip(RoundedCornerShape(12.dp))
+        .selectable(checked, role = Role.RadioButton, onClick = action).padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Glyph(icon, 21, tint)
+        Spacer(Modifier.width(13.dp))
+        Label(title, 15, if (checked) tint else ink, modifier = Modifier.weight(1f))
+        if (checked) Glyph("check", 20, tint, "已选中")
     }
 }
 
@@ -656,7 +687,7 @@ private fun EchoContent(nav: Navigation) {
                                 .forEachIndexed { i, (title, icon) ->
                                     val active = nav.tab == i
                                     Column(
-                                        Modifier.weight(1f).fillMaxHeight().clickable {
+                                        Modifier.weight(1f).fillMaxHeight().semantics { selected = active; role = Role.Tab }.pressFeedback(.91f) {
                                             nav.tab = i
                                         },
                                         horizontalAlignment = Alignment.CenterHorizontally,

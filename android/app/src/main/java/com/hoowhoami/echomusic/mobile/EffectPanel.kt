@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.dp
 import kotlin.math.*
 
 @Composable
-internal fun EffectPanel(p: PlaybackService, startEq: Boolean) {
+internal fun ColumnScope.EffectPanel(p: PlaybackService, startEq: Boolean) {
     var tab by remember { mutableIntStateOf(if (startEq) 1 else 0) }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         listOf("歌曲音效", "均衡器", "音效", "音效广场").forEachIndexed { i, name ->
@@ -20,6 +20,19 @@ internal fun EffectPanel(p: PlaybackService, startEq: Boolean) {
             }
         }
     }
+    if (tab == 3) {
+        EffectPlaza(p)
+        return
+    }
+    key(tab) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 30.dp)) {
+            LocalEffects(tab, p)
+        }
+    }
+}
+
+@Composable
+private fun LocalEffects(tab: Int, p: PlaybackService) {
     when (tab) {
         0 -> {
             Heading("歌曲音效")
@@ -42,7 +55,6 @@ internal fun EffectPanel(p: PlaybackService, startEq: Boolean) {
             ImpulseControls(p)
             EnhancementControls(p)
         }
-        3 -> EffectPlaza(p)
     }
 }
 

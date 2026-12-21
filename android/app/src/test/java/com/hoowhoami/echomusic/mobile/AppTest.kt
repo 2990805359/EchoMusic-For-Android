@@ -44,8 +44,20 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
         }
         if (module == "user_detail") return obj("data" to obj("province" to "吉林省", "city" to "长春市", "gender" to 1))
         if (module == "user_grade_info") return obj("data" to obj("p_grade" to 1, "d_sec" to 30480))
+        if (module == "effects_artist") return obj("status" to 1, "data" to JSONArray().put(
+            obj("id" to 7, "name" to "歌手定制", "vpf" to JSONArray().put("https://fs.kugou.com/a.vpf"))))
+        if (module == "effects_brand") return obj("status" to 1, "data" to obj("total" to 1,
+            "list" to JSONArray().put(obj("brand" to "测试品牌", "brand_id" to 12, "model_count" to 1))))
+        if (module == "effects_match") return obj("status" to 1, "data" to obj("common" to
+            obj("model" to "通用调音", "sound" to obj("id" to 51, "name" to "通用"))))
+        if (module == "effects_brand_detail") {
+            Assert.assertEquals(12, args.getInt("brand_id"))
+            return obj("status" to 1, "data" to obj("list" to JSONArray().put(
+                obj("model" to "测试型号", "model_id" to 98, "is_unlocked" to 0,
+                    "sound" to obj("id" to 52, "name" to "调音", "sound" to "https://fs.kugou.com/test.irs")))))
+        }
         if (module == "get_model") return obj("status" to 1, "data" to JSONArray().put(
-            obj("id" to 4, "name" to "音乐厅", "sound" to "http://fs.kugou.com/test.irs")))
+            obj("id" to 4, "name" to "音乐厅", "label" to JSONArray().put("现场"), "sound" to "http://fs.kugou.com/test.irs")))
         if (module == "playlist_detail") return obj("data" to JSONArray().put(obj("song_count" to 60)))
         if (module == "youth_day_vip_upgrade") {
             if (upgradeCode != 0) throw MusicError("升级失败", upgradeCode)
@@ -263,6 +275,25 @@ class AppTest {
     }
 
     @Test
+    fun playbackModeShowsSelectedChoice() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("播放模式").performScrollTo().performClick()
+        compose.onNode(isSelected() and hasText(modes[service.mode])).assertExists()
+        compose.onNodeWithText("随机播放").performClick()
+        compose.runOnIdle { Assert.assertEquals(2, service.mode) }
+        compose.onNodeWithText("播放模式").performClick()
+        compose.onNode(isSelected() and hasText("随机播放")).assertExists()
+        compose.onNodeWithText("列表循环").assertIsNotSelected()
+    }
+
+    @Test
     fun settingsOpenEffectsAndPlaza() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -308,6 +339,20 @@ class AppTest {
         Assert.assertFalse(file.exists())
         Assert.assertNull(service.impulse.selected)
         Assert.assertFalse(service.library.prefs.contains("impulse"))
+        compose.onNode(hasSetTextAction()).performTextInput("现场")
+        compose.onNodeWithText("音乐厅").assertExists()
+        compose.onNode(hasSetTextAction()).performTextReplacement("找不到")
+        compose.onNodeWithText("没有匹配的音效").assertExists()
+        compose.onNodeWithText("歌手音效").performClick()
+        compose.onNodeWithText("歌手定制").assertExists()
+        compose.onNodeWithText("需要 VPF 引擎").assertExists()
+        compose.onNodeWithText("耳机专属").performClick()
+        compose.onNodeWithText("通用调音").assertExists()
+        compose.onNodeWithText("测试品牌").performClick()
+        compose.onNodeWithText("测试型号").assertExists()
+        compose.onNodeWithText("尚未解锁").assertIsNotEnabled()
+        compose.onNodeWithText("返回品牌").performClick()
+        compose.onNodeWithText("测试品牌").assertExists()
     }
 
     @Test

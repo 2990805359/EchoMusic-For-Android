@@ -128,7 +128,11 @@ fun Sheet(nav: Navigation) {
             }
         } else
             key(nav.sheet) {
-                SheetBody(nav, s) {
+                if (nav.sheet == "effects" || nav.sheet == "eq") {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 580.dp).padding(horizontal = 16.dp)) {
+                        EffectPanel(p, nav.sheet == "eq")
+                    }
+                } else SheetBody(nav, s) {
                     when (nav.sheet) {
                         "download" -> if (s != null) DownloadChoices(p, s, ::close)
                         "cast" -> CastControls(p)
@@ -332,7 +336,7 @@ fun Sheet(nav: Navigation) {
                         "mode" -> {
                             Heading("播放模式")
                             modes.forEachIndexed { i, name ->
-                                Option(modeIcons[i], name, if (p.mode == i) "当前" else "") {
+                                Choice(modeIcons[i], name, p.mode == i) {
                                     p.changeMode(i)
                                     close()
                                 }
@@ -341,13 +345,14 @@ fun Sheet(nav: Navigation) {
                         "sleep" -> {
                             Heading("定时停止")
                             listOf(0, -1, 15, 30, 45, 60, 90, 120).forEach { minutes ->
-                                Option(
+                                Choice(
                                     "clock",
                                     when (minutes) {
                                         0 -> "关闭"
                                         -1 -> "本首结束后"
                                         else -> "$minutes 分钟"
                                     },
+                                    p.sleepPreset == minutes,
                                 ) {
                                     p.sleep(minutes)
                                     close()
@@ -419,7 +424,6 @@ fun Sheet(nav: Navigation) {
                         "quality" -> p.current?.let { song ->
                             key(song.id) { QualityChoices(p, song, true, ::close) }
                         }
-                        "eq", "effects" -> EffectPanel(p, nav.sheet == "eq")
                     }
                 }
             }

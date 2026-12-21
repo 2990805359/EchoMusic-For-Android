@@ -37,7 +37,7 @@ fun StartButton(p: PlaybackService, full: Boolean) {
     val bg = if (full) Color.White.copy(.14f) else tile
     val diameter = if (full) 72.dp else 50.dp
     Box(
-        Modifier.size(diameter).clip(CircleShape).clickable { p.toggle() },
+        Modifier.size(diameter).clip(CircleShape).pressFeedback(.91f) { p.toggle() },
         contentAlignment = Alignment.Center,
     ) {
         Box(
@@ -95,7 +95,7 @@ fun MiniPlayer(nav: Navigation) {
             Progress(p, compact = true)
         }
         Row(
-            Modifier.fillMaxWidth().clickable { nav.full = true }
+            Modifier.fillMaxWidth().pressFeedback(.984f) { nav.full = true }
                 .padding(start = 10.dp, end = 4.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -105,10 +105,10 @@ fun MiniPlayer(nav: Navigation) {
                 Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 12, muted)
             }
             if (p.plugins.actions.any { it.kind == "player" })
-                Action("puzzle", "插件操作", size = 20, touch = 38) { nav.sheet = "plugins" }
+                Action("puzzle", "插件操作", size = 20, touch = 38, softPress = true) { nav.sheet = "plugins" }
             StartButton(p, false)
-            Action("player-skip-forward", "下一首", size = 21, touch = 42) { p.step(true) }
-            Action("playlist", "播放队列", touch = 42) { nav.sheet = "queue" }
+            Action("player-skip-forward", "下一首", size = 21, touch = 42, softPress = true) { p.step(true) }
+            Action("playlist", "播放队列", touch = 42, softPress = true) { nav.sheet = "queue" }
         }
     }
 }

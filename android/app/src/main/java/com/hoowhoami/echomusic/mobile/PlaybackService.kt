@@ -131,7 +131,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                         .readTimeout(14, TimeUnit.SECONDS)
                         .build()
                 )
-                .setUserAgent("EchoMusic/0.1.24 (Android)")
+                .setUserAgent("EchoMusic/0.1.25 (Android)")
                 .setContentTypePredicate { type ->
                     val mime = type.orEmpty().substringBefore(';').lowercase()
                     !mime.startsWith("text/") &&
@@ -253,6 +253,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                             .coerceAtLeast(0)
                     if (timer == 0) {
                         player.pause()
+                        sleepPreset = 0
                         until = 0
                     }
                 }
@@ -519,7 +520,11 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         library.prefs.edit().putFloat("speed", speed).apply()
     }
 
+    var sleepPreset by mutableIntStateOf(0)
+        private set
+
     fun sleep(minutes: Int) {
+        sleepPreset = minutes
         timer = minutes.coerceAtLeast(0) * 60
         until = if (timer > 0) SystemClock.elapsedRealtime() + timer * 1000L else 0L
         endAfterSong = minutes == -1

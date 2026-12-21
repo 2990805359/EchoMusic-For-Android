@@ -4,6 +4,14 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.*
@@ -131,7 +139,7 @@ internal fun ImpulseControls(p: PlaybackService) {
 }
 
 @Composable
-internal fun EffectPlaza(p: PlaybackService) {
+internal fun ColumnScope.EffectPlaza(p: PlaybackService) {
     var removing by remember { mutableStateOf<String?>(null) }
     removing?.let { name ->
         AlertDialog(
@@ -154,68 +162,247 @@ internal fun EffectPlaza(p: PlaybackService) {
             }
         )
     }
+    var category by remember { mutableIntStateOf(2) }
+    var brand by remember { mutableStateOf<JSONObject?>(null) }
     var sort by remember { mutableIntStateOf(2) }
-    var page by remember { mutableIntStateOf(1) }
-    var retry by remember { mutableIntStateOf(0) }
+    var query by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
-    Horizontal {
-        listOf("推荐", "最热", "最新").forEachIndexed { i, label ->
-            Pill(label, active = sort == i + 2) { sort = i + 2; page = 1 }
+    val api = p.library.api
+    val feeds = remember(api) { mutableMapOf<Pair<String, Int>, PlazaFeed>() }
+    val module = when (category) {
+        0 -> "effects_artist"
+        1 -> if (brand == null) "effects_brand" else "effects_brand_detail"
+        else -> "get_model"
+    }
+    val market = category == 2
+    val directory = module == "effects_brand"
+    val id = if (market) sort else if (category == 1) brand?.optInt("brand_id") ?: 0 else 0
+    val feed = feeds.getOrPut(module to id) { PlazaFeed(module, id) }
+    val common = remember(api) { PlazaFeed("effects_match", 0) }
+    val list = rememberLazyListState()
+    val filter = if (market) query.trim() else ""
+    val visible = remember(feed, feed.rows, filter) {
+        if (filter.isEmpty()) feed.rows else feed.rows.filter { row ->
+            listOf("name", "author", "tag_name", "label").any { row.optString(it, "").contains(filter, true) }
         }
     }
-    val result by produceState<JSONObject?>(null, sort, page, retry) {
-        value = null
-        value = try {
-            p.library.api.call("get_model", obj("page" to page, "pagesize" to 12, "sort" to sort))
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            JSONObject()
+    LaunchedEffect(feed, filter, feed.refresh) { list.scrollToItem(0) }
+    LaunchedEffect(directory, common.refresh) {
+        if (directory && common.page == 0) common.load(api)
+    }
+    fun apply(item: PlazaItem) {
+        if (busy.isNotEmpty() || item.urls.isEmpty()) return
+        busy = item.name
+        scope.launch {
+            try {
+                for (url in item.urls) try {
+                    val bytes = withContext(Dispatchers.IO) {
+                        client.newCall(Request.Builder().url(url).build()).execute().use {
+                            check(it.code == 200)
+                            requireNotNull(it.body).byteStream().bounded()
+                        }
+                    }
+                    applyImpulse(p, item.name, bytes)
+                    return@launch
+                } catch (e: Exception) { ensureActive() }
+                p.message = "音效下载失败或格式不兼容"
+            } finally { busy = "" }
         }
     }
-    val response = result
-    if (response == null) LinearProgressIndicator()
-    else if (response.optInt("status") != 1) Pill("加载失败，点此重试") { retry++ }
-    else {
-        val rows = response.optJSONArray("data").objects()
-        if (rows.isEmpty()) Label("暂无音效", 14, muted)
-        rows.forEach { row ->
-            val urls = impulseUrls(row)
-            val title = row.text("name").replace('/', '_').take(56)
-            val name = "$title · ${row.optLong("id")}"
-            val action = when {
-                name == busy -> "加载中…"
-                name == p.impulse.selected?.name -> "已应用"
-                row.optInt("privilege") > 0 || row.optInt("singer_privilege") > 0 -> "需授权"
-                urls.isEmpty() -> "格式不支持"
-                else -> "添加并应用"
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        listOf("歌手音效", "耳机专属", "音效广场").forEachIndexed { i, label ->
+            val active = i == category
+            Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                .background(if (active) tint.copy(.13f) else Color.Transparent)
+                .clickable { category = i }.padding(vertical = 10.dp), contentAlignment = Alignment.Center) {
+                Label(label, 14, if (active) tint else muted, active)
             }
-            Option("adjustments", title, action,
-                onLongClick = if (action == "已应用" && busy.isEmpty()) ({ removing = name }) else null
-            ) {
-                if (urls.isNotEmpty() && busy.isEmpty() && name != p.impulse.selected?.name) scope.launch {
-                    busy = name
-                    try {
-                        for (url in urls) try {
-                            val bytes = withContext(Dispatchers.IO) {
-                                client.newCall(Request.Builder().url(url).build()).execute().use {
-                                    check(it.code == 200)
-                                    requireNotNull(it.body).byteStream().bounded()
-                                }
-                            }
-                            applyImpulse(p, name, bytes)
-                            return@launch
-                        } catch (e: Exception) { ensureActive() }
-                        p.message = "音效下载失败或格式不兼容"
-                    } finally { busy = "" }
+        }
+        Action("refresh", "刷新音效", size = 18, touch = 40) {
+            feed.reset()
+            if (directory) common.reset()
+        }
+    }
+    val selectedBrand = brand
+    when {
+        market -> Row(verticalAlignment = Alignment.CenterVertically) {
+            listOf("推荐", "最热", "最新").forEachIndexed { i, label ->
+                Pill(label, active = sort == i + 2) { sort = i + 2 }
+            }
+            Spacer(Modifier.weight(1f))
+            if (feed.total > 0) Label("${feed.total} 个音效", 12, muted)
+        }
+        directory -> Unit
+        category == 1 && selectedBrand != null ->
+            Heading(selectedBrand.text("brand"), "返回品牌") { brand = null }
+        else -> Label("手动应用，切换歌手时不会自动更换音效。", 13, muted, lines = 2)
+    }
+    val active = p.impulse.selected?.name
+    LazyColumn(Modifier.fillMaxWidth().weight(1f), state = list,
+        contentPadding = PaddingValues(top = 8.dp, bottom = 30.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (market) item {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Label("搜索音效名称 / 作者 / 标签", 14, muted) },
+                shape = RoundedCornerShape(16.dp),
+                trailingIcon = { if (query.isNotEmpty()) Action("x", "清空搜索") { query = "" } })
+        }
+        if (directory) {
+            item { Heading("通用耳机") }
+            item {
+                val model = common.rows.firstOrNull()
+                when {
+                    common.failed -> Pill("通用调音加载失败，重试") { common.reset() }
+                    common.page == 0 -> LinearProgressIndicator()
+                    model == null -> Label("暂无通用调音", 13, muted)
+                    else -> EffectCard(model, true, active, busy, ::apply) { removing = it }
                 }
             }
+            item { Heading("按品牌查找" + if (feed.total > 0) " · ${feed.total} 个品牌" else "") }
+            items(visible.chunked(2)) { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { entry ->
+                        Row(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(tile)
+                            .clickable { brand = entry }.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Glyph("headphones", 19, tint)
+                            Column(Modifier.padding(start = 9.dp)) {
+                                Label(entry.text("brand"), 14, bold = true)
+                                Label("${entry.optInt("model_count")} 款耳机", 12, muted)
+                            }
+                        }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else items(visible) { row ->
+            EffectCard(row, category == 1, active, busy, ::apply) { removing = it }
         }
-        Horizontal {
-            if (page > 1) Pill("上一页") { page-- }
-            Label("第 $page 页", 13, muted)
-            if (page * 12 < response.optInt("total") || (response.optInt("total") == 0 && rows.size == 12))
-                Pill("下一页") { page++ }
+        item {
+            when {
+                feed.failed -> Pill("加载失败，点此重试") { feed.failed = false }
+                feed.more -> {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    LaunchedEffect(feed, feed.refresh, feed.page) { feed.load(api) }
+                }
+                visible.isEmpty() -> Label(if (filter.isEmpty()) "暂无数据" else "没有匹配的音效", 14, muted)
+                !directory -> Label("添加后可在「音效 → 我的音效」中切换", 12, muted)
+            }
         }
+    }
+}
+ 
+private class PlazaFeed(val module: String, val id: Int) {
+    var rows by mutableStateOf(emptyList<JSONObject>())
+    var total by mutableIntStateOf(0)
+    var page by mutableIntStateOf(0)
+    var refresh by mutableIntStateOf(0)
+    var failed by mutableStateOf(false)
+    var more by mutableStateOf(true)
+
+    fun reset() {
+        rows = emptyList()
+        page = 0
+        total = 0
+        failed = false
+        more = true
+        refresh++
+    }
+
+    suspend fun load(api: KuGou) {
+        val size = 30
+        val args = obj("page" to page + 1, "pagesize" to size)
+        if (module == "effects_brand_detail") args.put("brand_id", id)
+        if (module == "get_model") args.put("sort", id)
+        try {
+            val result = api.call(module, args)
+            currentCoroutineContext().ensureActive()
+            check(result.optInt("status") == 1)
+            val data = result.optJSONObject("data")
+            val incoming = when (module) {
+                "effects_match" -> listOfNotNull(data?.optJSONObject("common"))
+                "effects_brand", "effects_brand_detail" -> data?.optJSONArray("list").objects()
+                else -> result.optJSONArray("data").objects()
+            }
+            val brands = module == "effects_brand"
+            val models = module == "effects_match" || module == "effects_brand_detail"
+            val updated = (rows + incoming).filter {
+                when {
+                    brands -> it.optInt("brand_id") > 0 && it.text("brand").isNotBlank()
+                    models -> (it.optJSONObject("sound")?.optLong("id") ?: 0) > 0
+                    else -> it.optLong("id") > 0 && it.text("name").isNotBlank()
+                }
+            }.distinctBy {
+                when {
+                    brands -> it.text("brand_id")
+                    models -> it.text("model_id").ifBlank { it.text("model") + it.getJSONObject("sound").text("id") }
+                    else -> it.text("id")
+                }
+            }
+            total = (data ?: result).optInt("total")
+            page++
+            more = module != "effects_match" && updated.size > rows.size &&
+                (if (total > 0) page * size < total else incoming.size == size)
+            rows = updated
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            failed = true
+        }
+    }
+}
+
+internal class PlazaItem(row: JSONObject, headphone: Boolean) {
+    private val sound = if (headphone) row.getJSONObject("sound") else row
+    val title = (if (headphone) row.text("model") else "").ifBlank { sound.text("name") }
+    val name = title.replace('/', '_').take(56) + " · " + sound.optLong("id")
+    val icon = row.text("model_icon").ifBlank { sound.text("icon_url") }
+        .replace("{size}", "120").replace("http://", "https://")
+    private val locked = headphone && !row.isNull("is_unlocked") && row.optInt("is_unlocked") != 1
+    val urls = if (locked) emptyList() else impulseUrls(sound)
+    private val vpf = listOf("vpf", "vpf_bk").any { sound.optString(it, "").contains("http") }
+    val reason = when {
+        locked -> "尚未解锁"
+        sound.optInt("privilege") > 0 || sound.optInt("singer_privilege") > 0 -> "需要授权"
+        vpf && urls.isEmpty() -> "需要 VPF 引擎"
+        urls.isEmpty() -> "暂无兼容资源"
+        vpf -> "仅应用空间音效"
+        else -> "空间音效"
+    }
+    val byline = listOf(row.text("brand_name").ifBlank { sound.text("singername", "author") },
+        sound.text("tag_name")).filter { it.isNotBlank() }.distinct().joinToString(" · ")
+    val users = sound.optInt("user_count")
+}
+
+@Composable
+private fun EffectCard(row: JSONObject, headphone: Boolean, active: String?, busy: String,
+                       apply: (PlazaItem) -> Unit, remove: (String) -> Unit) {
+    val item = remember(row, headphone) { PlazaItem(row, headphone) }
+    val selected = item.name == active
+    val supported = item.urls.isNotEmpty()
+    val action = when {
+        item.name == busy -> "加载中…"
+        selected -> "已应用"
+        !supported -> "不可用"
+        else -> "添加并应用"
+    }
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+        .background(if (selected) tint.copy(.11f) else tile)
+        .combinedClickable(enabled = busy.isEmpty() && (supported || selected),
+            onLongClick = if (selected) ({ remove(item.name) }) else null,
+            onClick = { if (!selected) apply(item) })
+        .padding(horizontal = 11.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (item.icon.startsWith("https://")) Cover(item.icon, 42, if (headphone) 10 else 21)
+        else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+            Glyph(if (headphone) "headphones" else "music", 22, tint)
+        }
+        Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
+            Label(item.title, 14, bold = true, lines = 2)
+            if (item.byline.isNotBlank()) Label(item.byline, 12, muted)
+            Label(item.reason + if (supported && item.users > 0) " · ${item.users} 人使用" else "", 12, muted, lines = 2)
+        }
+        Label(action, 12, if (supported) tint else muted, bold = true,
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
+                .padding(horizontal = 8.dp, vertical = 9.dp))
     }
 }
