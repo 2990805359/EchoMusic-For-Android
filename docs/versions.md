@@ -1,6 +1,13 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.26，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.27，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+
+## 0.1.27 标准版
+
+- 「音效」顶部显示当前空间音效和强度。「引擎预设」使用 Android 设备支持的低音、响度增强。「我的音效」按本地导入、歌手音效、耳机音效和音效市场分类。旧版在线文件缺少来源，以名称末尾的“音效”识别歌手，其余暂放入音效市场，重新从广场应用可更新分类。
+- 歌手列表右侧开关可切换音效，关闭保留文件。点正文查看详情，长按当前音效可删除。一次只启用一个空间音效。
+- 对目录标记为 VIP 的歌手音效，开启和恢复时检查当前账号会员状态。目录未指定会员档位，客户端以有效会员为初筛，下载仍可能被服务端拒绝。仅支持兼容的 WAV / IRS，纯 VPF、单独授权及未解锁资源仍不可用。
+- 版本号 28。
 
 ## 0.1.26 标准版
 

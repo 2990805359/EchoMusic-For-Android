@@ -53,7 +53,6 @@ private fun LocalEffects(tab: Int, p: PlaybackService) {
         1 -> EqualizerControls(p)
         2 -> {
             ImpulseControls(p)
-            EnhancementControls(p)
         }
     }
 }

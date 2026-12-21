@@ -45,7 +45,8 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
         if (module == "user_detail") return obj("data" to obj("province" to "吉林省", "city" to "长春市", "gender" to 1))
         if (module == "user_grade_info") return obj("data" to obj("p_grade" to 1, "d_sec" to 30480))
         if (module == "effects_artist") return obj("status" to 1, "data" to JSONArray().put(
-            obj("id" to 7, "name" to "歌手定制", "vpf" to JSONArray().put("https://fs.kugou.com/a.vpf"))))
+            obj("id" to 7, "name" to "歌手定制", "vpf" to JSONArray().put("https://fs.kugou.com/a.vpf")))
+            .put(obj("id" to 8, "name" to "组合音效", "privilege" to 1, "sound" to "https://fs.kugou.com/b.irs")))
         if (module == "effects_brand") return obj("status" to 1, "data" to obj("total" to 1,
             "list" to JSONArray().put(obj("brand" to "测试品牌", "brand_id" to 12, "model_count" to 1))))
         if (module == "effects_match") return obj("status" to 1, "data" to obj("common" to
@@ -294,6 +295,23 @@ class AppTest {
     }
 
     @Test
+    fun artistPrivilegeIsScopedToCompatibleArtistFiles() {
+        val row = obj("name" to "组合音效", "id" to 8, "privilege" to 1,
+            "sound" to "https://fs.kugou.com/b.irs")
+        val artist = PlazaItem(row, false, singer = true)
+        Assert.assertTrue(artist.vip)
+        Assert.assertEquals("组合音效", effectTitle(artist.name))
+        Assert.assertEquals("房间 · 大厅", effectTitle("本地 · 房间 · 大厅"))
+        Assert.assertEquals(1, artist.urls.size)
+        Assert.assertTrue(PlazaItem(row, false).urls.isEmpty())
+        Assert.assertTrue(PlazaItem(obj("sound" to row), true).urls.isEmpty())
+        row.put("singer_privilege", 1)
+        Assert.assertTrue(PlazaItem(row, false, true).urls.isEmpty())
+        row.put("singer_privilege", 0).put("sound", "https://other.example/b.irs")
+        Assert.assertTrue(PlazaItem(row, false, true).urls.isEmpty())
+    }
+
+    @Test
     fun settingsOpenEffectsAndPlaza() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -319,6 +337,12 @@ class AppTest {
         compose.onNodeWithText(expected).assertExists()
         compose.onNodeWithText("音效").performClick()
         compose.onNodeWithText("我的音效").assertExists()
+        compose.onNodeWithText("音效强度").assertExists()
+        compose.onNodeWithText("引擎预设").performClick()
+        compose.onNodeWithText("低音与响度").assertExists()
+        compose.onNodeWithText("我的音效").performClick()
+        compose.onNodeWithText("本地导入").performClick()
+        compose.onNodeWithText("导入").assertExists()
         compose.onNodeWithText("音效广场").performClick()
         compose.onNodeWithText("音效市场").assertExists()
         compose.onNodeWithText("音乐厅").performClick()
@@ -350,6 +374,37 @@ class AppTest {
         compose.onNodeWithText("歌手音效").performClick()
         compose.onNodeWithText("歌手定制").assertExists()
         compose.onNodeWithText("需要 VPF 引擎").assertExists()
+        compose.onNodeWithContentDescription("歌手定制开关").assertIsNotEnabled()
+        val toggle = compose.onNodeWithContentDescription("组合音效开关")
+        toggle.assertIsEnabled().assertIsOff()
+        val saved = "VIP · 组合音效 · 8"
+        val copy = File(service.filesDir, "impulses/$saved")
+        compose.runOnIdle {
+            copy.writeBytes(java.nio.ByteBuffer.allocate(46).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .put("RIFF".toByteArray()).putInt(38).put("WAVEfmt ".toByteArray())
+                .putInt(16).putShort(1).putShort(1).putInt(48000).putInt(96000)
+                .putShort(2).putShort(16).put("data".toByteArray()).putInt(2).putShort(16384).array())
+            service.impulse.selected = Impulse(name, 44100, arrayOf(floatArrayOf(1f)))
+        }
+        toggle.performClick()
+        compose.runOnIdle {
+            Assert.assertEquals(name, service.impulse.selected?.name)
+            service.library.shelf = AccountShelf("17")
+        }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            service.impulse.selected = Impulse(saved, 44100, arrayOf(floatArrayOf(1f)))
+        }
+        toggle.assertIsOn().performClick()
+        toggle.assertIsOff()
+        Assert.assertTrue(copy.exists())
+        compose.onNodeWithText("音效").performClick()
+        compose.onNodeWithText("歌手音效").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("组合音效").fetchSemanticsNodes().isNotEmpty() }
+        toggle.performClick()
+        compose.waitUntil(5000) { service.impulse.selected?.name == saved }
+        toggle.assertIsOn().performClick()
+        compose.onNodeWithText("音效广场").performClick()
         compose.onNodeWithText("耳机专属").performClick()
         compose.onNodeWithText("通用调音").assertExists()
         compose.onNodeWithText("测试品牌").performClick()

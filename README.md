@@ -12,7 +12,7 @@
 [下载最新版](../../releases/latest) · [全部版本](../../releases) · [更新日志](docs/versions.md) · [功能对照](android/PARITY.md)
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](android/app/build.gradle)
-[![Version](https://img.shields.io/badge/version-0.1.26-4C8DFF)](../../releases/tag/v0.1.26)
+[![Version](https://img.shields.io/badge/version-0.1.27-4C8DFF)](../../releases/tag/v0.1.27)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white)](android/build.gradle)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Status](https://img.shields.io/badge/status-%E6%B5%8B%E8%AF%95%E7%89%88-orange)](../../releases)
@@ -36,7 +36,7 @@
 
 ## 📥 下载与安装
 
-前往 [Releases](../../releases) 下载标准版 `EchoMusic-Android-0.1.26-standard.apk`。应用 ID 为 `com.hoowhoami.echomusic.mobile`。覆盖安装前请备份本机歌单和设置。各版本发布说明提供源码链接和安装包 SHA-256。
+前往 [Releases](../../releases) 下载标准版 `EchoMusic-Android-0.1.27-standard.apk`。应用 ID 为 `com.hoowhoami.echomusic.mobile`。覆盖安装前请备份本机歌单和设置。各版本发布说明提供源码链接和安装包 SHA-256。
 
 **系统要求：** Android 8.0（API 26）及以上。
 

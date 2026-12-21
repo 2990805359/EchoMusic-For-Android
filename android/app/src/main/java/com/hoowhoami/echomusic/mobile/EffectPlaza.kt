@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import java.io.File
 import java.io.InputStream
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
+import androidx.compose.ui.semantics.*
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -38,7 +40,6 @@ private fun InputStream.bounded(): ByteArray = use {
 }
 
 internal fun impulseUrls(row: JSONObject): List<String> {
-    if (row.optInt("privilege") > 0 || row.optInt("singer_privilege") > 0) return emptyList()
     return listOf("sound_bk", "sound").flatMap { key ->
         val values = row.optJSONArray(key) ?: JSONArray().put(row.optString(key))
         (0 until values.length()).mapNotNull {
@@ -53,9 +54,48 @@ internal fun impulseUrls(row: JSONObject): List<String> {
     }.distinct()
 }
 
-private fun PlaybackService.effectsDir() = File(filesDir, "impulses").apply { mkdirs() }
+internal fun PlaybackService.effectsDir() = File(filesDir, "impulses").apply { mkdirs() }
 
-private suspend fun applyImpulse(p: PlaybackService, name: String, bytes: ByteArray) {
+internal enum class EffectSource(val label: String) {
+    LOCAL("本地导入"), ARTIST("歌手音效"), HEADPHONE("耳机音效"), MARKET("音效市场")
+}
+
+internal const val VIP_PREFIX = "VIP · "
+internal fun effectTitle(name: String) = if (name.startsWith("本地 · ")) name.removePrefix("本地 · ")
+    else name.removePrefix(VIP_PREFIX).substringBeforeLast(" · ")
+
+internal fun PlaybackService.sourceOf(name: String): EffectSource {
+    if (name.startsWith("本地 · ")) return EffectSource.LOCAL
+    val saved = library.prefs.getString("irSource.$name", null)
+    return EffectSource.entries.find { it.name == saved }
+        ?: if (effectTitle(name).endsWith("音效")) EffectSource.ARTIST else EffectSource.MARKET
+}
+
+internal fun PlaybackService.stopImpulse() {
+    impulse.selected = null
+    library.prefs.edit().remove("impulse").apply()
+}
+
+private fun AccountShelf.hasVip() = owner.isNotBlank() && !vipFailed && terms.any { it.active(System.currentTimeMillis()) }
+
+private suspend fun PlaybackService.checkArtistVip(): Boolean {
+    val account = library.shelf
+    if (account.owner.isNotBlank()) {
+        if (!account.vipLoading) account.refreshVip(library.api)
+        while (account.vipLoading) delay(50)
+    }
+    message = when {
+        account !== library.shelf -> "账号已切换，请重试"
+        account.owner.isBlank() -> "请先登录酷狗账号，再开启 VIP 歌手音效"
+        account.vipFailed -> "会员状态查询失败，请重试"
+        !account.hasVip() -> "此歌手音效需要有效的酷狗 VIP"
+        else -> return true
+    }
+    return false
+}
+
+private suspend fun applyImpulse(p: PlaybackService, name: String, bytes: ByteArray, source: EffectSource) {
+    val account = p.library.shelf
     val ir = withContext(Dispatchers.IO) {
         val decoded = decodeImpulse(name, bytes)
         val file = File(p.effectsDir(), name)
@@ -70,16 +110,36 @@ private suspend fun applyImpulse(p: PlaybackService, name: String, bytes: ByteAr
         }
         decoded
     }
+    if (name.startsWith(VIP_PREFIX)) check(account === p.library.shelf && account.hasVip())
     p.impulse.selected = ir
-    p.library.prefs.edit().putString("impulse", name).apply()
-    p.message = "已应用 $name"
+    p.library.prefs.edit().putString("impulse", name).putString("irSource.$name", source.name).apply()
+    p.message = "已应用 ${effectTitle(name)}"
 }
 
 internal fun PlaybackService.restoreImpulse(scope: CoroutineScope) {
     val prefs = library.prefs
     impulse.mix = prefs.getFloat("irMix", .4f).coerceIn(0f, 1f)
+    scope.launch {
+        snapshotFlow { Triple(impulse.selected?.name, library.shelf, library.shelf.terms) }
+            .collectLatest { (name, account, terms) ->
+                if (name?.startsWith(VIP_PREFIX) != true) return@collectLatest
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    val valid = terms.filter { it.active(now) }
+                    if (valid.isEmpty()) {
+                        if (impulse.selected?.name == name) stopImpulse()
+                        break
+                    }
+                    val end = valid.map { it.expires ?: Long.MAX_VALUE }.max()
+                    if (end == Long.MAX_VALUE) break
+                    delay(end - now)
+                    if (account !== library.shelf) break
+                }
+            }
+    }
     val name = prefs.getString("impulse", null) ?: return
     scope.launch {
+        if (name.startsWith(VIP_PREFIX) && !checkArtistVip()) return@launch
         val ir = withContext(Dispatchers.IO) {
             runCatching { decodeImpulse(name, File(effectsDir(), name).readBytes()) }.getOrNull()
         }
@@ -90,8 +150,6 @@ internal fun PlaybackService.restoreImpulse(scope: CoroutineScope) {
 @Composable
 internal fun ImpulseControls(p: PlaybackService) {
     val scope = rememberCoroutineScope()
-    val prefs = p.library.prefs
-    val fx = p.impulse
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             try {
@@ -102,37 +160,20 @@ internal fun ImpulseControls(p: PlaybackService) {
                     val safe = title.orEmpty().substringBeforeLast('.').replace('/', '_').take(60).ifBlank { "本地音效" }
                     "本地 · $safe" to requireNotNull(p.contentResolver.openInputStream(uri)).bounded()
                 }
-                applyImpulse(p, name, bytes)
+                applyImpulse(p, name, bytes, EffectSource.LOCAL)
             } catch (e: Exception) {
                 ensureActive()
                 p.message = "无法导入，请选择 8 MB 以内、最长 4 秒的 WAV 或 IRS 脉冲响应"
             }
         }
     }
-    Heading("我的音效", "导入") { picker.launch(arrayOf("*/*")) }
-    val active = fx.selected?.name
-    val files by produceState(emptyList<File>(), active) {
-        value = withContext(Dispatchers.IO) {
-            p.effectsDir().listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(".tmp") }.sortedBy { it.name }
-        }
-    }
-    if (active != null) {
-        Option("check", active, "关闭") {
-            fx.selected = null
-            prefs.edit().remove("impulse").apply()
-        }
-        Label("混合比例  ${(fx.mix * 100).roundToInt()}%", 14)
-        Slider(fx.mix, { fx.mix = it }, onValueChangeFinished = { prefs.edit().putFloat("irMix", fx.mix).apply() })
-    } else Label("从音效广场添加，或导入 WAV / IRS 脉冲响应", 13, muted, lines = 2)
-    files.filter { it.name != active }.forEach { file ->
-        Option("wave-sine", file.name, "应用") {
-            scope.launch {
-                try {
-                    applyImpulse(p, file.name, withContext(Dispatchers.IO) { file.readBytes() })
-                } catch (e: Exception) {
-                    ensureActive()
-                    p.message = "无法读取音效"
-                }
+    EffectLibrary(p, onImport = { picker.launch(arrayOf("*/*")) }) { file ->
+        if (!file.name.startsWith(VIP_PREFIX) || p.checkArtistVip()) {
+            try {
+                applyImpulse(p, file.name, withContext(Dispatchers.IO) { file.readBytes() }, p.sourceOf(file.name))
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                p.message = "无法读取音效"
             }
         }
     }
@@ -196,17 +237,22 @@ internal fun ColumnScope.EffectPlaza(p: PlaybackService) {
         busy = item.name
         scope.launch {
             try {
+                val account = p.library.shelf
+                if (item.vip && !p.checkArtistVip()) return@launch
+                var denied = false
                 for (url in item.urls) try {
                     val bytes = withContext(Dispatchers.IO) {
                         client.newCall(Request.Builder().url(url).build()).execute().use {
+                            if (it.code == 401 || it.code == 403) denied = true
                             check(it.code == 200)
                             requireNotNull(it.body).byteStream().bounded()
                         }
                     }
-                    applyImpulse(p, item.name, bytes)
+                    if (item.vip && account !== p.library.shelf) return@launch
+                    applyImpulse(p, item.name, bytes, item.source)
                     return@launch
                 } catch (e: Exception) { ensureActive() }
-                p.message = "音效下载失败或格式不兼容"
+                p.message = if (denied) "酷狗未授权此音效，请确认账号权益" else "音效下载失败或格式不兼容"
             } finally { busy = "" }
         }
     }
@@ -277,7 +323,7 @@ internal fun ColumnScope.EffectPlaza(p: PlaybackService) {
                 }
             }
         } else items(visible) { row ->
-            EffectCard(row, category == 1, active, busy, ::apply) { removing = it }
+            EffectCard(row, category == 1, active, busy, ::apply, if (category == 0) p else null) { removing = it }
         }
         item {
             when {
@@ -352,18 +398,25 @@ private class PlazaFeed(val module: String, val id: Int) {
     }
 }
 
-internal class PlazaItem(row: JSONObject, headphone: Boolean) {
+internal class PlazaItem(row: JSONObject, headphone: Boolean, singer: Boolean = false) {
     private val sound = if (headphone) row.getJSONObject("sound") else row
     val title = (if (headphone) row.text("model") else "").ifBlank { sound.text("name") }
-    val name = title.replace('/', '_').take(56) + " · " + sound.optLong("id")
+    val source = when {
+        singer -> EffectSource.ARTIST
+        headphone -> EffectSource.HEADPHONE
+        else -> EffectSource.MARKET
+    }
+    private val restricted = sound.optInt("privilege") > 0 || sound.optInt("singer_privilege") > 0
+    val vip = singer && sound.optInt("privilege") == 1 && sound.optInt("singer_privilege") == 0
+    val name = (if (vip) VIP_PREFIX else "") + title.replace('/', '_').take(56) + " · " + sound.optLong("id")
     val icon = row.text("model_icon").ifBlank { sound.text("icon_url") }
         .replace("{size}", "120").replace("http://", "https://")
-    private val locked = headphone && !row.isNull("is_unlocked") && row.optInt("is_unlocked") != 1
-    val urls = if (locked) emptyList() else impulseUrls(sound)
+    private val locked = (headphone || singer) && !row.isNull("is_unlocked") && row.optInt("is_unlocked") != 1
+    val urls = if (locked || (restricted && !vip)) emptyList() else impulseUrls(sound)
     private val vpf = listOf("vpf", "vpf_bk").any { sound.optString(it, "").contains("http") }
     val reason = when {
         locked -> "尚未解锁"
-        sound.optInt("privilege") > 0 || sound.optInt("singer_privilege") > 0 -> "需要授权"
+        restricted && !vip -> "需要单独授权"
         vpf && urls.isEmpty() -> "需要 VPF 引擎"
         urls.isEmpty() -> "暂无兼容资源"
         vpf -> "仅应用空间音效"
@@ -387,8 +440,9 @@ internal class PlazaItem(row: JSONObject, headphone: Boolean) {
 
 @Composable
 private fun EffectCard(row: JSONObject, headphone: Boolean, active: String?, busy: String,
-                       apply: (PlazaItem) -> Unit, remove: (String) -> Unit) {
-    val item = remember(row, headphone) { PlazaItem(row, headphone) }
+                       apply: (PlazaItem) -> Unit, singerPlayer: PlaybackService? = null, remove: (String) -> Unit) {
+    val singer = singerPlayer != null
+    val item = remember(row, headphone, singer) { PlazaItem(row, headphone, singer) }
     var details by remember(item) { mutableStateOf(false) }
     val selected = item.name == active
     val supported = item.urls.isNotEmpty()
@@ -396,6 +450,7 @@ private fun EffectCard(row: JSONObject, headphone: Boolean, active: String?, bus
         item.name == busy -> "加载中…"
         selected -> "已应用"
         !supported -> "不可用"
+        singer -> "开启音效"
         else -> "添加并应用"
     }
     if (details) {
@@ -416,6 +471,7 @@ private fun EffectCard(row: JSONObject, headphone: Boolean, active: String?, bus
                     if (item.author.isNotBlank()) Text("音效作者  ${item.author}")
                     if (item.tags.isNotBlank()) Text(item.tags, color = muted)
                     if (item.users > 0) Text("${item.users} 人使用", color = muted)
+                    if (item.vip) Text("开启时核验酷狗 VIP 权益", color = tint)
                     Text(item.reason, color = if (supported) tint else muted)
                 }
             },
@@ -432,18 +488,37 @@ private fun EffectCard(row: JSONObject, headphone: Boolean, active: String?, bus
         )
     }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
-        .background(if (selected) tint.copy(.11f) else tile)
+        .background(if (selected) tint.copy(.11f) else if (singer) Color.Transparent else tile)
         .combinedClickable(onClickLabel = "查看音效详情",
             onLongClick = if (selected && busy.isEmpty()) ({ remove(item.name) }) else null,
             onClick = { details = true })
         .padding(horizontal = 11.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         EffectArt(item, headphone)
         Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
-            Label(item.title, 14, bold = true, lines = 2)
-            if (item.byline.isNotBlank()) Label(item.byline, 12, muted)
-            Label(item.reason + if (supported && item.users > 0) " · ${item.users} 人使用" else "", 12, muted, lines = 2)
+            if (singerPlayer != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label(item.title, 15, bold = true, modifier = Modifier.weight(1f, fill = false), lines = 2)
+                    if (item.vip) Label("VIP", 11, MaterialTheme.colorScheme.error, true, Modifier.padding(start = 6.dp))
+                }
+                Label(when {
+                    !supported -> item.reason
+                    item.users >= 10000 -> "${(item.users / 1000.0).roundToInt() / 10.0}万人用过"
+                    item.users > 0 -> "${item.users}人用过"
+                    else -> item.reason
+                }, 12, muted)
+            } else {
+                Label(item.title, 14, bold = true, lines = 2)
+                if (item.byline.isNotBlank()) Label(item.byline, 12, muted)
+                Label(item.reason + if (supported && item.users > 0) " · ${item.users} 人使用" else "", 12, muted, lines = 2)
+            }
         }
-        Label(action, 12, if (supported) tint else muted, bold = true,
+        if (singerPlayer != null) {
+            if (busy == item.name) CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 2.dp)
+            else Switch(checked = selected, enabled = busy.isEmpty() && (supported || selected),
+                modifier = Modifier.semantics { contentDescription = item.title + "开关" },
+                colors = SwitchDefaults.colors(checkedTrackColor = tint),
+                onCheckedChange = { if (it) apply(item) else singerPlayer.stopImpulse() })
+        } else Label(action, 12, if (supported) tint else muted, bold = true,
             modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface)
                 .combinedClickable(enabled = busy.isEmpty() && (supported || selected),
                     onLongClick = if (selected) ({ remove(item.name) }) else null,
@@ -455,7 +530,7 @@ private fun EffectCard(row: JSONObject, headphone: Boolean, active: String?, bus
 @Composable
 private fun EffectArt(item: PlazaItem, headphone: Boolean) {
     val artist = item.artist.isNotEmpty() && !headphone
-    Box(Modifier.size(44.dp).clip(RoundedCornerShape(if (artist) 22.dp else 11.dp))
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(11.dp))
         .background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
         Glyph(if (headphone) "headphones" else "music", 23, tint)
         if ((artist || headphone) && item.icon.startsWith("https://")) {
