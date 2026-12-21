@@ -1,6 +1,13 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.27，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.28，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+
+## 0.1.28 标准版
+
+- 福利页查询概念会员时，不再因返回的权益不全而关闭歌手音效。完整账号查询确认失效、会员到期或退出账号时仍会关闭。
+- 横屏高度不足时，左侧展示封面或歌词，右侧播放控件可滚动。窄小窗口可上下滚动查看控件。
+- 导入同名本地音效会自动添加 (2)、(3) 等序号。文件名为「现场.tmp.wav」的音效也会显示在「本地导入」中。
+- 版本号 29。
 
 ## 0.1.27 标准版
 

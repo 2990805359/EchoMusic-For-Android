@@ -1,6 +1,7 @@
 package com.hoowhoami.echomusic.mobile
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -8,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.unit.dp
 import java.io.File
@@ -23,9 +25,11 @@ internal fun EffectLibrary(p: PlaybackService, onImport: () -> Unit, activate: s
     var busy by remember { mutableStateOf(false) }
     var presets by remember { mutableStateOf(false) }
     var chosen by remember { mutableStateOf<EffectSource?>(null) }
-    val groups by produceState<Map<EffectSource, List<File>>?>(null, active) {
+    var removing by remember { mutableStateOf<File?>(null) }
+    var revision by remember { mutableIntStateOf(0) }
+    val groups by produceState<Map<EffectSource, List<File>>?>(null, active, revision) {
         value = withContext(Dispatchers.IO) {
-            p.effectsDir().listFiles().orEmpty().filter { it.isFile && !it.name.endsWith(".tmp") }
+            p.effectsDir().listFiles().orEmpty().filter { it.isFile && !(it.name.startsWith("ir-") && it.name.endsWith(".tmp")) }
                 .sortedBy { it.name }.groupBy { p.sourceOf(it.name) }
         }
     }
@@ -93,6 +97,29 @@ internal fun EffectLibrary(p: PlaybackService, onImport: () -> Unit, activate: s
     }
     if (category == EffectSource.LOCAL) Heading("WAV / IRS", "导入", onImport)
     val files = groups?.get(category).orEmpty()
+    removing?.let { file ->
+        val enabled = active == file.name
+        val action = if (enabled) "关闭并删除" else "删除"
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text(if (enabled) "关闭并删除音效？" else "删除音效？") },
+            text = {
+                val note = if (category == EffectSource.LOCAL) "仅删除应用内副本，原文件会保留。"
+                    else "以后可从音效广场重新添加。"
+                Text("确定要${action}「${effectTitle(file.name)}」吗？$note")
+            },
+            dismissButton = { TextButton({ removing = null }) { Text("取消") } },
+            confirmButton = {
+                TextButton({
+                    removing = null
+                    if (p.deleteImpulse(file.name)) {
+                        chosen = category
+                        revision++
+                    }
+                }) { Text(action, color = MaterialTheme.colorScheme.error) }
+            }
+        )
+    }
     if (groups == null || busy) LinearProgressIndicator(Modifier.fillMaxWidth(), color = tint)
     else if (files.isEmpty()) Label(if (category == EffectSource.LOCAL) "可导入 8 MB 以内、最长 4 秒的脉冲响应"
         else "暂无收藏，去音效广场开启后会自动保存", 13, muted, modifier = Modifier.padding(vertical = 18.dp), lines = 2)
@@ -100,6 +127,12 @@ internal fun EffectLibrary(p: PlaybackService, onImport: () -> Unit, activate: s
         val selected = active == file.name
         val title = effectTitle(file.name)
         Row(Modifier.fillMaxWidth().padding(top = 6.dp).background(if (selected) tint.copy(.1f) else tile, shape)
+            .pointerInput(file, busy) {
+                if (!busy) detectTapGestures(onLongPress = { removing = file })
+            }
+            .semantics(mergeDescendants = true) {
+                if (!busy) onLongClick("删除音效") { removing = file; true }
+            }
             .padding(horizontal = 12.dp, vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(if (category == EffectSource.HEADPHONE) "headphones" else "wave-sine", 19, tint)
             Label(title, 14, if (selected) tint else ink, selected, Modifier.weight(1f).padding(horizontal = 10.dp), 2)

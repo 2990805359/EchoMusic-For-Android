@@ -292,6 +292,9 @@ class Library(
 
 // Each login gets its own shelf. A late result can only update the old, detached shelf.
 class AccountShelf(val owner: String, private val preferences: android.content.SharedPreferences? = null) {
+    // The rewards endpoint may omit active products. Only a full lookup can revoke them.
+    var accountTerms by mutableStateOf(emptyList<VipTerm>())
+        private set
     var terms by mutableStateOf(emptyList<VipTerm>())
         private set
     var vipLoading by mutableStateOf(false)
@@ -319,6 +322,7 @@ class AccountShelf(val owner: String, private val preferences: android.content.S
                 VipTerm(type, "", vipDate(end.toString()), end, false)
             }
             terms = fresh + previousEnds
+            if (!concept) accountTerms = terms
             vipFailed = false
         } catch (_: Exception) {
             currentCoroutineContext().ensureActive()

@@ -20,8 +20,8 @@ android {
         }
         minSdk 26
         targetSdk 36
-        versionCode 28
-        versionName "0.1.27"
+        versionCode 29
+        versionName "0.1.28"
     }
     buildTypes {
         optimized {
@@ -32,7 +32,10 @@ android {
         }
     }
     sourceSets.main.java.srcDir '../core/src/main/kotlin'
-    buildFeatures { compose true }
+    buildFeatures {
+        compose true
+        buildConfig true
+    }
     testOptions {
         unitTests.includeAndroidResources = true
         unitTests.all {

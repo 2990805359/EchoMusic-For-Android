@@ -16,6 +16,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -178,138 +180,164 @@ fun PlayerScreen(nav: Navigation) {
                     Action("puzzle", "插件操作", Color.White, 23) { nav.sheet = "plugins" }
                 Action("dots", "歌曲选项", Color.White, 25) { nav.more(s) }
             }
-            BoxWithConstraints(
-                Modifier.weight(1f).fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                val wide = maxWidth > 540.dp
-                val swipe = if (wide) Modifier else Modifier.pointerInput(nav) {
-                    val threshold = 42.dp.toPx()
-                    var distance = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { distance = 0f },
-                        onHorizontalDrag = { _, delta -> distance += delta },
-                        onDragEnd = {
-                            if (distance > threshold) nav.lyrics = false
-                            else if (distance < -threshold) nav.lyrics = true
-                        },
-                    )
-                }
-                Row(Modifier.fillMaxSize().then(swipe), verticalAlignment = Alignment.CenterVertically) {
-                    if (!nav.lyrics || wide) {
-                        val h = this@BoxWithConstraints.maxHeight.value
-                        val captions = !wide && !rows.isNullOrEmpty() && h > 103
-                        val line = with(LocalDensity.current) { (lib.coverLyricSize * 1.4f).sp.toDp() }
-                        val compact = h < maxOf(240f, line.value * 3 + 144f)
-                        val captionHeight = if (compact) maxOf(38.dp, line + 10.dp)
-                            else maxOf(92.dp, line * 3 + 24.dp)
-                        val reserve = if (captions || (!wide && rows == null && h > 103)) captionHeight.value + 8 else 8f
-                        val size =
-                            minOf(
-                                    (h - reserve) * .94f,
-                                    this@BoxWithConstraints.maxWidth.value *
-                                        (if (wide) .37f else .82f),
-                                    400f,
-                                )
-                                .toInt()
-                                .coerceAtLeast(1)
-                        Column(
-                            Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            AlbumArtwork(nav, s, size, artwork)
-                            if (captions) CoverLyrics(nav, s, rows.orEmpty(), compact, captionHeight)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val split = maxWidth >= 520.dp && maxHeight < 480.dp
+                val media: @Composable (Modifier) -> Unit = { area ->
+                    BoxWithConstraints(
+                        area,
+                        contentAlignment = Alignment.Center,
+                    ) artworkArea@ {
+                        val wide = maxWidth > 540.dp && !split
+                        val swipe = if (wide) Modifier else Modifier.pointerInput(nav) {
+                            val threshold = 42.dp.toPx()
+                            var distance = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { distance = 0f },
+                                onHorizontalDrag = { _, delta -> distance += delta },
+                                onDragEnd = {
+                                    if (distance > threshold) nav.lyrics = false
+                                    else if (distance < -threshold) nav.lyrics = true
+                                },
+                            )
+                        }
+                        Row(Modifier.fillMaxSize().then(swipe), verticalAlignment = Alignment.CenterVertically) {
+                            if (!nav.lyrics || wide) {
+                                val h = this@artworkArea.maxHeight.value
+                                val captions = !wide && !rows.isNullOrEmpty() && h > 103
+                                val line = with(LocalDensity.current) { (lib.coverLyricSize * 1.4f).sp.toDp() }
+                                val compact = h < maxOf(240f, line.value * 3 + 144f)
+                                val captionHeight = if (compact) maxOf(38.dp, line + 10.dp)
+                                    else maxOf(92.dp, line * 3 + 24.dp)
+                                val reserve = if (captions || (!wide && rows == null && h > 103)) captionHeight.value + 8 else 8f
+                                val size =
+                                    minOf(
+                                            (h - reserve) * .94f,
+                                                this@artworkArea.maxWidth.value *
+                                                (if (wide) .37f else .82f),
+                                            400f,
+                                        )
+                                        .toInt()
+                                        .coerceAtLeast(1)
+                                Column(
+                                    Modifier.weight(1f),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    AlbumArtwork(nav, s, size, artwork)
+                                    if (captions) CoverLyrics(nav, s, rows.orEmpty(), compact, captionHeight)
+                                }
+                            }
+                            if (nav.lyrics || wide)
+                                Refreshable(
+                                    loading && rows != null,
+                                    { nav.lyricRevision++ },
+                                    Modifier.weight(if (wide) 1.3f else 1f),
+                                    enabled = !loading && s.hash.isNotEmpty(),
+                                ) {
+                                    LyricView(nav, s, rows, failed)
+                                }
                         }
                     }
-                    if (nav.lyrics || wide)
-                        Refreshable(
-                            loading && rows != null,
-                            { nav.lyricRevision++ },
-                            Modifier.weight(if (wide) 1.3f else 1f),
-                            enabled = !loading && s.hash.isNotEmpty(),
+                }
+                val controls: @Composable () -> Unit = {
+                    if (p.plugins.active(SPECTRUM)) Spectrum(p)
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (s.local.isEmpty() && s.hash.isNotBlank()) DownloadAction(nav, s)
+                        if (s.mix.isNotEmpty())
+                            Action("message-circle", "评论", Color.White, 23) {
+                                nav.go("歌曲评论", "comments", s.mix)
+                            }
+                        Action(
+                            if (liked) "heart-filled" else "heart",
+                            if (liked) "取消喜欢" else "我喜欢",
+                            if (liked) red else Color.White,
+                            26,
                         ) {
-                            LyricView(nav, s, rows, failed)
+                            pages.toggleLike(nav, s)
                         }
-                }
-            }
-            if (p.plugins.active(SPECTRUM)) Spectrum(p)
-            Row(
-                Modifier.padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f).clickable { nav.more(s) }) {
-                    Label(s.title, 21, Color.White, true)
-                    Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 14, mist)
-                }
-                if (s.local.isEmpty() && s.hash.isNotBlank()) DownloadAction(nav, s)
-                if (s.mix.isNotEmpty())
-                    Action("message-circle", "评论", Color.White, 23) {
-                        nav.go("歌曲评论", "comments", s.mix)
                     }
-                Action(
-                    if (liked) "heart-filled" else "heart",
-                    if (liked) "取消喜欢" else "我喜欢",
-                    if (liked) red else Color.White,
-                    26,
-                ) {
-                    pages.toggleLike(nav, s)
-                }
-            }
-            if (p.failedSong == s.id) {
-                val login = !lib.signedIn && s.local.isEmpty()
-                TextButton(
-                    onClick = {
-                        when {
-                            login -> nav.go("登录酷狗", "login")
-                            else -> p.resume()
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp).clickable { nav.more(s) }) {
+                        key(s.title) {
+                            Label(s.title, 21, Color.White, true, Modifier.basicMarquee(iterations = Int.MAX_VALUE))
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Label(
-                        p.failureText + if (login) " · 登录" else " · 重试",
-                        13,
-                        Color.White,
-                        lines = 3,
-                    )
+                        Label(listOf(p.playbackLabel, s.artist).filter { it.isNotBlank() }.joinToString(" · "), 14, mist)
+                    }
+                    if (p.failedSong == s.id) {
+                        val login = !lib.signedIn && s.local.isEmpty()
+                        TextButton(
+                            onClick = {
+                                when {
+                                    login -> nav.go("登录酷狗", "login")
+                                    else -> p.resume()
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Label(
+                                p.failureText + if (login) " · 登录" else " · 重试",
+                                13,
+                                Color.White,
+                                lines = 3,
+                            )
+                        }
+                    }
+                    Progress(p)
+                    Row(
+                        Modifier.fillMaxWidth().height(74.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        val swapped = p.plugins.active(ORDER) && p.plugins.reverse
+                        SideControl(nav, swapped)
+                        Action("player-skip-back", "上一首", Color.White, 28) { p.step(false) }
+                        StartButton(p, true)
+                        Action("player-skip-forward", "下一首", Color.White, 28) { p.step(true) }
+                        SideControl(nav, !swapped)
+                    }
+                    Row(
+                        Modifier.fillMaxWidth().height(52.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceAround,
+                    ) {
+                        Label(
+                            "${p.speed}×",
+                            14,
+                            mist,
+                            true,
+                            Modifier.clickable { nav.sheet = "speed" }.padding(12.dp),
+                        )
+                        Action("wave-sine", "播放音质", mist) { nav.sheet = "quality" }
+                        Action("adjustments", "歌曲音效", mist) { nav.sheet = "effects" }
+                        Action("language", "歌词设置", mist) { nav.sheet = "lyrics" }
+                        if (p.timer > 0 || p.endAfterSong)
+                            Label(
+                                if (p.endAfterSong) "本首结束" else time(p.timer * 1000L),
+                                13,
+                                Color.White,
+                                modifier = Modifier.clickable { nav.sheet = "sleep" }.padding(8.dp),
+                            )
+                        else Action("moon", "定时停止", mist) { nav.sheet = "sleep" }
+                    }
                 }
-            }
-            Progress(p)
-            Row(
-                Modifier.fillMaxWidth().height(74.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly,
-            ) {
-                val swapped = p.plugins.active(ORDER) && p.plugins.reverse
-                SideControl(nav, swapped)
-                Action("player-skip-back", "上一首", Color.White, 28) { p.step(false) }
-                StartButton(p, true)
-                Action("player-skip-forward", "下一首", Color.White, 28) { p.step(true) }
-                SideControl(nav, !swapped)
-            }
-            Row(
-                Modifier.fillMaxWidth().height(52.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceAround,
-            ) {
-                Label(
-                    "${p.speed}×",
-                    14,
-                    mist,
-                    true,
-                    Modifier.clickable { nav.sheet = "speed" }.padding(12.dp),
-                )
-                Action("wave-sine", "播放音质", mist) { nav.sheet = "quality" }
-                Action("adjustments", "歌曲音效", mist) { nav.sheet = "effects" }
-                Action("language", "歌词设置", mist) { nav.sheet = "lyrics" }
-                if (p.timer > 0 || p.endAfterSong)
-                    Label(
-                        if (p.endAfterSong) "本首结束" else time(p.timer * 1000L),
-                        13,
-                        Color.White,
-                        modifier = Modifier.clickable { nav.sheet = "sleep" }.padding(8.dp),
-                    )
-                else Action("moon", "定时停止", mist) { nav.sheet = "sleep" }
+                if (split) {
+                    Row(Modifier.fillMaxSize()) {
+                        media(Modifier.weight(1f).fillMaxHeight())
+                        Column(Modifier.weight(1.35f).verticalScroll(rememberScrollState())) {
+                            controls()
+                        }
+                    }
+                } else {
+                    val short = maxHeight < 440.dp
+                    val layout = if (short) Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                        else Modifier.fillMaxSize()
+                    Column(layout) {
+                        media(if (short) Modifier.fillMaxWidth().height(144.dp) else Modifier.weight(1f).fillMaxWidth())
+                        controls()
+                    }
+                }
             }
         }
     }
@@ -476,13 +504,14 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
 @Composable
 fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.AsyncImagePainter?) {
     val p = nav.p
+    val cover = Modifier.semantics { contentDescription = "专辑封面" }
     if (!p.plugins.vinyl) {
         Cover(
             s.cover,
             size,
             16,
             Color.White,
-            Modifier.shadow(25.dp, RoundedCornerShape(16.dp)).clickable { nav.lyrics = true },
+            cover.shadow(25.dp, RoundedCornerShape(16.dp)).clickable { nav.lyrics = true },
             artwork,
         )
         return
@@ -500,7 +529,7 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
     }
     val arm by animateFloatAsState(if (p.playing) 23f else -6f, tween(430), label = "唱针")
     Box(
-        Modifier.size(size.dp).clickable { nav.lyrics = true },
+        cover.size(size.dp).clickable { nav.lyrics = true },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.fillMaxSize().shadow(20.dp, CircleShape)) {

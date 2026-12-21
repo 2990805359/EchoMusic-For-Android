@@ -1,10 +1,12 @@
 <resources>
     <string name="app_name">EchoMusic</string>
     <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">#FFF6ED</item>
+        <item name="android:windowBackground">@color/launch_background</item>
         <item name="android:colorAccent">#BA5426</item>
-        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightStatusBar">@bool/launch_light_bars</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+    <color name="launch_background">#FAFAFA</color>
+    <bool name="launch_light_bars">true</bool>
 </resources>

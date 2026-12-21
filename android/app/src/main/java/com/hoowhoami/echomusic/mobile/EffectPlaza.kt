@@ -76,13 +76,29 @@ internal fun PlaybackService.stopImpulse() {
     library.prefs.edit().remove("impulse").apply()
 }
 
-private fun AccountShelf.hasVip() = owner.isNotBlank() && !vipFailed && terms.any { it.active(System.currentTimeMillis()) }
+internal fun PlaybackService.deleteImpulse(name: String): Boolean {
+    val file = File(effectsDir(), name)
+    if (file.exists() && !file.delete()) {
+        message = "删除失败，请重试"
+        return false
+    }
+    val prefs = library.prefs
+    val edit = prefs.edit().remove("irSource.$name")
+    val active = impulse.selected?.name == name
+    if (active) impulse.selected = null
+    if (prefs.getString("impulse", null) == name) edit.remove("impulse")
+    edit.apply()
+    message = if (active) "已关闭并删除音效" else "已删除音效"
+    return true
+}
+
+private fun AccountShelf.hasVip() = owner.isNotBlank() && !vipFailed && accountTerms.any { it.active(System.currentTimeMillis()) }
 
 private suspend fun PlaybackService.checkArtistVip(): Boolean {
     val account = library.shelf
     if (account.owner.isNotBlank()) {
-        if (!account.vipLoading) account.refreshVip(library.api)
         while (account.vipLoading) delay(50)
+        if (account === library.shelf) account.refreshVip(library.api)
     }
     message = when {
         account !== library.shelf -> "账号已切换，请重试"
@@ -92,6 +108,34 @@ private suspend fun PlaybackService.checkArtistVip(): Boolean {
         else -> return true
     }
     return false
+}
+
+internal fun saveLocalImpulse(dir: File, title: String, bytes: ByteArray): Impulse {
+    val safe = title.substringBeforeLast('.').replace('/', '_').take(60).ifBlank { "本地音效" }
+    val base = "本地 · $safe"
+    val decoded = decodeImpulse(base, bytes)
+    val temp = File.createTempFile("ir-", ".tmp", dir)
+    try {
+        temp.writeBytes(bytes)
+        return synchronized(localImportLock) {
+            var file = File(dir, base)
+            var index = 2
+            while (file.exists()) file = File(dir, "$base (${index++})")
+            check(temp.renameTo(file))
+            Impulse(file.name, decoded.rate, decoded.channels)
+        }
+    } finally {
+        temp.delete()
+    }
+}
+
+private val localImportLock = Any()
+
+private fun PlaybackService.selectImpulse(ir: Impulse, source: EffectSource) {
+    val name = ir.name
+    impulse.selected = ir
+    library.prefs.edit().putString("impulse", name).putString("irSource.$name", source.name).apply()
+    message = "已应用 ${effectTitle(name)}"
 }
 
 private suspend fun applyImpulse(p: PlaybackService, name: String, bytes: ByteArray, source: EffectSource) {
@@ -111,16 +155,14 @@ private suspend fun applyImpulse(p: PlaybackService, name: String, bytes: ByteAr
         decoded
     }
     if (name.startsWith(VIP_PREFIX)) check(account === p.library.shelf && account.hasVip())
-    p.impulse.selected = ir
-    p.library.prefs.edit().putString("impulse", name).putString("irSource.$name", source.name).apply()
-    p.message = "已应用 ${effectTitle(name)}"
+    p.selectImpulse(ir, source)
 }
 
 internal fun PlaybackService.restoreImpulse(scope: CoroutineScope) {
     val prefs = library.prefs
     impulse.mix = prefs.getFloat("irMix", .4f).coerceIn(0f, 1f)
     scope.launch {
-        snapshotFlow { Triple(impulse.selected?.name, library.shelf, library.shelf.terms) }
+        snapshotFlow { Triple(impulse.selected?.name, library.shelf, library.shelf.accountTerms) }
             .collectLatest { (name, account, terms) ->
                 if (name?.startsWith(VIP_PREFIX) != true) return@collectLatest
                 while (true) {
@@ -139,10 +181,12 @@ internal fun PlaybackService.restoreImpulse(scope: CoroutineScope) {
     }
     val name = prefs.getString("impulse", null) ?: return
     scope.launch {
+        val account = library.shelf
         if (name.startsWith(VIP_PREFIX) && !checkArtistVip()) return@launch
         val ir = withContext(Dispatchers.IO) {
             runCatching { decodeImpulse(name, File(effectsDir(), name).readBytes()) }.getOrNull()
         }
+        if (name.startsWith(VIP_PREFIX) && (account !== library.shelf || !account.hasVip())) return@launch
         if (name == prefs.getString("impulse", null)) impulse.selected = ir
     }
 }
@@ -153,14 +197,13 @@ internal fun ImpulseControls(p: PlaybackService) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
             try {
-                val (name, bytes) = withContext(Dispatchers.IO) {
+                val imported = withContext(Dispatchers.IO) {
                     val title = p.contentResolver.query(uri, arrayOf("_display_name"), null, null, null)?.use {
                         if (it.moveToFirst()) it.getString(0) else null
                     }
-                    val safe = title.orEmpty().substringBeforeLast('.').replace('/', '_').take(60).ifBlank { "本地音效" }
-                    "本地 · $safe" to requireNotNull(p.contentResolver.openInputStream(uri)).bounded()
+                    saveLocalImpulse(p.effectsDir(), title.orEmpty(), requireNotNull(p.contentResolver.openInputStream(uri)).bounded())
                 }
-                applyImpulse(p, name, bytes, EffectSource.LOCAL)
+                p.selectImpulse(imported, EffectSource.LOCAL)
             } catch (e: Exception) {
                 ensureActive()
                 p.message = "无法导入，请选择 8 MB 以内、最长 4 秒的 WAV 或 IRS 脉冲响应"
@@ -191,14 +234,7 @@ internal fun ColumnScope.EffectPlaza(p: PlaybackService) {
             confirmButton = {
                 TextButton({
                     removing = null
-                    if (p.impulse.selected?.name == name) {
-                        val file = File(p.effectsDir(), name)
-                        if (!file.exists() || file.delete()) {
-                            p.impulse.selected = null
-                            p.library.prefs.edit().remove("impulse").apply()
-                            p.message = "已取消并删除音效"
-                        } else p.message = "删除失败，请重试"
-                    }
+                    if (p.impulse.selected?.name == name) p.deleteImpulse(name)
                 }) { Text("取消并删除", color = MaterialTheme.colorScheme.error) }
             }
         )

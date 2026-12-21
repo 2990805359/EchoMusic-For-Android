@@ -262,6 +262,7 @@ class AppTest {
             service.library.prefs.edit().putString("account", "stored-token-placeholder").commit()
         }
         compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("EchoMusic · Android ${BuildConfig.VERSION_NAME}").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("退出登录").performScrollTo().performClick()
         compose.onNodeWithText("确定").performClick()
         compose.onNodeWithText("退出登录").assertDoesNotExist()
@@ -309,6 +310,146 @@ class AppTest {
         Assert.assertTrue(PlazaItem(row, false, true).urls.isEmpty())
         row.put("singer_privilege", 0).put("sound", "https://other.example/b.irs")
         Assert.assertTrue(PlazaItem(row, false, true).urls.isEmpty())
+    }
+
+    @Test
+    fun launchPaletteUsesSavedThemeBeforePlaybackStarts() {
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        val prefs = context.getSharedPreferences("echo", 0)
+        val plugins = context.getSharedPreferences("extensions", 0)
+        val backgrounds = accents.indices.map { index ->
+            prefs.edit().putInt("theme", 1).putInt("accent", index).apply()
+            val palette = launchPalette(prefs, plugins, true)
+            Assert.assertFalse(palette.dark)
+            Assert.assertEquals(accents[index], palette.primary)
+            palette.wash
+        }
+        Assert.assertEquals(accents.size, backgrounds.distinct().size)
+        prefs.edit().putInt("theme", 2).apply()
+        val night = launchPalette(prefs, plugins, false)
+        Assert.assertTrue(night.dark)
+        Assert.assertNotEquals(backgrounds.last(), night.wash)
+        Assert.assertNotEquals(accents.last(), night.primary)
+        prefs.edit().putInt("theme", 0).apply()
+        Assert.assertEquals(night, launchPalette(prefs, plugins, true))
+        plugins.edit().putStringSet("installed", setOf(STATIC)).putStringSet("enabled", setOf(STATIC)).apply()
+        val blue = launchPalette(prefs, plugins, false)
+        plugins.edit().putInt("theme", 1).apply()
+        val pink = launchPalette(prefs, plugins, false)
+        Assert.assertNotEquals(blue.primary, pink.primary)
+        Assert.assertNotEquals(blue.wash, pink.wash)
+        plugins.edit().putBoolean("safe", true).apply()
+        Assert.assertEquals(accents.last(), launchPalette(prefs, plugins, false).primary)
+    }
+
+    @Test
+    fun rewardLookupCannotRevokeArtistEffectButFullExpiryCan() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val p = controller.get()
+        val api = p.library.api as Fixture
+        val shelf = AccountShelf("17")
+        val name = "VIP · 现场 · 42"
+        fun dispatchChanges() {
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        }
+        compose.setContent { }
+        compose.runOnIdle {
+            p.library.shelf = shelf
+            kotlinx.coroutines.runBlocking { shelf.refreshVip(api) }
+            p.library.prefs.edit().putString("impulse", name).apply()
+            p.impulse.selected = Impulse(name, 44100, arrayOf(floatArrayOf(1f)))
+            dispatchChanges()
+        }
+        compose.runOnIdle {
+            kotlinx.coroutines.runBlocking { shelf.refreshVip(api, concept = true) }
+            dispatchChanges()
+            Assert.assertTrue(shelf.terms.isEmpty())
+            Assert.assertTrue(shelf.accountTerms.any { it.active(shelf.now) })
+        }
+        compose.runOnIdle {
+            Assert.assertEquals(name, p.impulse.selected?.name)
+            Assert.assertEquals(name, p.library.prefs.getString("impulse", null))
+            api.expired = true
+            kotlinx.coroutines.runBlocking { shelf.refreshVip(api) }
+            Assert.assertFalse(shelf.accountTerms.any { it.active(shelf.now) })
+            dispatchChanges()
+        }
+        compose.waitUntil(5000) { p.impulse.selected == null }
+        Assert.assertFalse(p.library.prefs.contains("impulse"))
+    }
+
+    @Test
+    fun importsKeepBothCopiesAndShowTmpTitles() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val p = controller.get()
+        val dir = p.effectsDir()
+        fun wav(sample: Short) = java.nio.ByteBuffer.allocate(46).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            .put("RIFF".toByteArray()).putInt(38).put("WAVEfmt ".toByteArray())
+            .putInt(16).putShort(1).putShort(1).putInt(48000).putInt(96000)
+            .putShort(2).putShort(16).put("data".toByteArray()).putInt(2).putShort(sample).array()
+        val first = saveLocalImpulse(dir, "现场.tmp.wav", wav(16384))
+        val second = saveLocalImpulse(dir, "现场.tmp.irs", wav(8192))
+        Assert.assertEquals("本地 · 现场.tmp (2)", second.name)
+        Assert.assertArrayEquals(wav(16384), File(dir, first.name).readBytes())
+        Assert.assertArrayEquals(wav(8192), File(dir, second.name).readBytes())
+        File(dir, "ir-123.tmp").writeText("partial")
+        val icons = JSONObject(p.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent { CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(p) } }
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("歌曲音效").performScrollTo().performClick()
+        compose.onNodeWithText("音效").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("现场.tmp").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("现场.tmp (2)").assertExists()
+        compose.onNodeWithText("音效市场").performClick()
+        compose.onNodeWithText("ir-123.tmp").assertDoesNotExist()
+    }
+
+    @Test
+    fun savedEffectsDeleteByLongPress() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val p = controller.get()
+        val icons = JSONObject(p.assets.open("icons.json").bufferedReader().readText())
+        val active = File(p.effectsDir(), "现场 · 1")
+        val inactive = File(p.effectsDir(), "低频 · 2")
+        val prefs = p.library.prefs
+        for (file in listOf(active, inactive)) {
+            file.writeText("fixture")
+            prefs.edit().putString("irSource.${file.name}", EffectSource.MARKET.name).apply()
+        }
+        prefs.edit().putString("impulse", active.name).apply()
+        p.impulse.selected = Impulse(active.name, 44100, arrayOf(floatArrayOf(1f)))
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(p) }
+        }
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("歌曲音效").performScrollTo().performClick()
+        compose.onNodeWithText("音效").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("低频").fetchSemanticsNodes().isNotEmpty() }
+        val off = compose.onNodeWithText("低频")
+        off.performScrollTo().performTouchInput { longClick() }
+        compose.onNodeWithText("删除音效？").assertExists()
+        compose.onNodeWithText("取消").performClick()
+        Assert.assertTrue(inactive.exists())
+        off.performTouchInput { longClick() }
+        compose.onNodeWithText("删除").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("低频").fetchSemanticsNodes().isEmpty() }
+        Assert.assertFalse(inactive.exists())
+        Assert.assertFalse(prefs.contains("irSource.${inactive.name}"))
+        Assert.assertEquals(active.name, prefs.getString("impulse", null))
+        Assert.assertEquals(active.name, p.impulse.selected?.name)
+        compose.onNodeWithContentDescription("现场开关").assertIsOn()
+        compose.onNode(hasText("现场") and hasAnyDescendant(hasContentDescription("现场开关")))
+            .performScrollTo().performTouchInput { longClick() }
+        compose.onNodeWithText("关闭并删除").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("暂无收藏", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        Assert.assertFalse(active.exists())
+        Assert.assertNull(p.impulse.selected)
+        Assert.assertFalse(prefs.contains("impulse"))
+        Assert.assertFalse(prefs.contains("irSource.${active.name}"))
     }
 
     @Test
@@ -390,6 +531,7 @@ class AppTest {
         compose.runOnIdle {
             Assert.assertEquals(name, service.impulse.selected?.name)
             service.library.shelf = AccountShelf("17")
+            kotlinx.coroutines.runBlocking { service.library.shelf.refreshVip(service.library.api) }
         }
         compose.waitForIdle()
         compose.runOnIdle {
@@ -649,7 +791,13 @@ class AppTest {
             val list = compose.onNode(hasScrollToIndexAction())
             list.performScrollToIndex(49)
             compose.waitUntil(5000) {
-                list.performScrollToIndex(59)
+                // The first page can still be visible while the next page is being appended.
+                try {
+                    list.performScrollToIndex(59)
+                } catch (e: IllegalArgumentException) {
+                    if (e.message?.contains("out of bounds") == true) return@waitUntil false
+                    throw e
+                }
                 compose.onAllNodesWithText("曲目60").fetchSemanticsNodes().isNotEmpty()
             }
             compose.onNodeWithText("下一页").assertDoesNotExist()
@@ -985,6 +1133,46 @@ class AppTest {
         compose.onNodeWithText("从 GitHub 导入").performClick()
         compose.onNodeWithText("仓库地址").assertIsDisplayed()
         capture("plugins")
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h360dp-land")
+    fun landscapeKeepsArtworkBesideScrollableControls() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val song = Song("横屏测试", "歌手", hash = "ABC", mix = "123")
+        service.play(listOf(song), autoplay = false)
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service, true) {} }
+        }
+        val cover = compose.onNodeWithContentDescription("专辑封面").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val title = compose.onAllNodesWithText(song.title).onLast().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        Assert.assertTrue(cover.height > 100 && cover.right <= title.left)
+        compose.onNodeWithContentDescription("定时停止").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun playerActionsSitAboveFullWidthTitle() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val song = Song("Whataya Want from Me (你要的到底是什么)", "Adam Lambert", hash = "ABC", mix = "123")
+        service.play(listOf(song), autoplay = false)
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service, true) {} }
+        }
+        // The full player is drawn after the mini player, which also contains the title.
+        val title = compose.onAllNodesWithText(song.title).onLast().assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val actions = listOf("下载歌曲", "评论", "我喜欢").map {
+            compose.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        }
+        Assert.assertTrue(actions.all { it.bottom <= title.top + 1f })
+        Assert.assertTrue(actions.zipWithNext().all { (a, b) -> a.right <= b.left })
+        Assert.assertTrue(title.left < actions.first().left && title.right >= actions.last().right - 1f)
     }
 
     @Test

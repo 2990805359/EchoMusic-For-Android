@@ -50,6 +50,8 @@ class MainActivity : ComponentActivity(), ServiceConnection {
         openPlayer = savedInstanceState == null && intent.action == OPEN_PLAYER &&
             intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         enableEdgeToEdge()
+        val launchPrefs = getSharedPreferences("echo", MODE_PRIVATE)
+        val extensions = getSharedPreferences("extensions", MODE_PRIVATE)
         // Keep the current resolution. The display policy can still reduce the requested rate.
         @Suppress("DEPRECATION")
         val screen = windowManager.defaultDisplay
@@ -107,7 +109,17 @@ class MainActivity : ComponentActivity(), ServiceConnection {
                 visible = !reveal || player == null,
                 enter = EnterTransition.None,
                 exit = fadeOut(tween(240)),
-            ) { LaunchCover() }
+            ) {
+                val systemDark = isSystemInDarkTheme()
+                val palette = remember(systemDark) { launchPalette(launchPrefs, extensions, systemDark) }
+                if (player == null || loaded == null) SideEffect {
+                    WindowCompat.getInsetsController(window, window.decorView).apply {
+                        isAppearanceLightStatusBars = !palette.dark
+                        isAppearanceLightNavigationBars = !palette.dark
+                    }
+                }
+                LaunchCover(palette)
+            }
         }
     }
 
@@ -126,13 +138,13 @@ class MainActivity : ComponentActivity(), ServiceConnection {
 }
 
 @Composable
-private fun LaunchCover() {
+private fun LaunchCover(palette: ThemePalette) {
     val pulse = rememberInfiniteTransition(label = "launch")
     val phase by pulse.animateFloat(
         0f, 6.283185f, infiniteRepeatable(tween(940, easing = LinearEasing)), label = "wave",
     )
     Column(
-        Modifier.fillMaxSize().background(Color(0xfffff6ed)),
+        Modifier.fillMaxSize().background(palette.wash),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -145,7 +157,7 @@ private fun LaunchCover() {
             for (i in -2..2) {
                 val x = center.x + i * 8.dp.toPx()
                 val h = (6f + 4f * kotlin.math.sin(phase + i * 1.2f)).dp.toPx()
-                drawLine(Color(0xffba5426), androidx.compose.ui.geometry.Offset(x, center.y - h),
+                drawLine(palette.primary, androidx.compose.ui.geometry.Offset(x, center.y - h),
                     androidx.compose.ui.geometry.Offset(x, center.y + h), 4.dp.toPx(), StrokeCap.Round)
             }
         }
@@ -163,6 +175,35 @@ val tint: Color
 val tile: Color
     @Composable get() = MaterialTheme.colorScheme.surfaceVariant
 val accents = listOf(0xffb65b1e, 0xff0071e3, 0xff15815e, 0xffa94766, 0xff7452bd).map { Color(it) }
+
+internal data class ThemePalette(val dark: Boolean, val primary: Color, val background: Color, val wash: Color)
+
+internal fun launchPalette(prefs: SharedPreferences, plugins: SharedPreferences, systemDark: Boolean): ThemePalette {
+    val skin = !plugins.getBoolean("safe", false) &&
+        STATIC in plugins.getStringSet("enabled", null).orEmpty() &&
+        STATIC in plugins.getStringSet("installed", null).orEmpty()
+    return themePalette(prefs.getInt("theme", 0), systemDark, prefs.getInt("accent", 1),
+        skin, plugins.getInt("theme", 0) == 1)
+}
+
+private fun themePalette(mode: Int, systemDark: Boolean, index: Int, skin: Boolean, pink: Boolean): ThemePalette {
+    val dark = when (mode) {
+        1 -> false
+        2 -> true
+        else -> systemDark
+    }
+    val accent = if (skin) (if (pink) Color(0xffe10b65) else Color(0xff0165ab))
+        else accents.getOrElse(index) { accents[1] }
+    val primary = if (dark) lerp(accent, Color.White, .43f) else accent
+    val bg = if (dark) Color(0xff19191b) else Color(0xfffafafa)
+    val wash = lerp(
+        bg,
+        if (skin) (if (pink) Color(0xffeb8fa2) else Color(0xff80e3e5))
+        else if (index == 0) Color(0xffff9955) else accent,
+        if (skin) (if (dark) .23f else .52f) else if (dark) .12f else .18f,
+    )
+    return ThemePalette(dark, primary, bg, wash)
+}
 val modes = listOf("列表循环", "单曲循环", "随机播放", "顺序播放")
 val modeIcons = listOf("repeat", "repeat-once", "arrows-shuffle", "sort-ascending")
 
@@ -561,18 +602,8 @@ private fun EchoContent(nav: Navigation) {
         target = p.current
         textPicker.launch(arrayOf("*/*"))
     }
-    val dark =
-        when (lib.theme) {
-            1 -> false
-            2 -> true
-            else -> isSystemInDarkTheme()
-        }
-    val skin = p.plugins.active(STATIC)
-    val pink = p.plugins.theme == 1
-    val accent =
-        if (skin) (if (pink) Color(0xffe10b65) else Color(0xff0165ab)) else accents[lib.accent]
-    val primary = if (dark) lerp(accent, Color.White, .43f) else accent
-    val bg = if (dark) Color(0xff19191b) else Color(0xfffafafa)
+    val (dark, primary, bg, wash) = themePalette(lib.theme, isSystemInDarkTheme(), lib.accent,
+        p.plugins.active(STATIC), p.plugins.theme == 1)
     val colors =
         if (dark)
             darkColorScheme(
@@ -607,13 +638,6 @@ private fun EchoContent(nav: Navigation) {
     }
     BackHandler(nav.selection.isNotEmpty() || nav.full || nav.page != null || nav.tab != 0) { nav.back() }
     MaterialTheme(colorScheme = colors) {
-        val wash =
-            lerp(
-                bg,
-                if (skin) (if (pink) Color(0xffeb8fa2) else Color(0xff80e3e5))
-                else if (lib.accent == 0) Color(0xffff9955) else accent,
-                if (skin) (if (dark) .23f else .52f) else if (dark) .12f else .18f,
-            )
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to wash, .54f to bg))) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().widthIn(max = 940.dp)) {
                 val page = nav.page
