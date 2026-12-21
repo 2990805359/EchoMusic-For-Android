@@ -59,7 +59,11 @@ globalThis.invoke = async () => {
           cookie: {KUGOU_API_MID:cookie.KUGOU_API_MID}})
       : module === "youth_listen_song"
         ? options => createRequest({...options, encryptType:"android"})
-        : createRequest
+        // The desktop HTTP CDN has no matching TLS certificate. Use the same
+        // public catalogue on the HTTPS mobile service.
+        : ["effects_artist", "effects_brand", "effects_brand_detail", "effects_match"].includes(module)
+          ? options => createRequest({...options, baseURL:"https://mobileservice.kugou.com"})
+          : createRequest
     let saved
     const res = await api[module]({...args, cookie}, module !== 'user_cloud_upload' ? request : async options => {
       const response = await request(options)

@@ -1,6 +1,13 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.25，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.26，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。保留原桌面工程和图标。
+
+## 0.1.26 标准版
+
+- 修复歌手音效、通用耳机、品牌与型号目录加载失败。四个接口使用证书匹配的 HTTPS 服务。
+- 音效广场的第三个分类改名为「音效市场」。市场卡片显示音符，点按正文可查看介绍、作者、标签和使用人数等信息。点右侧按钮或在详情中确认可添加并应用。
+- 自动去除在线音效主声前的较长低电平片段，减少混合原声时的重音。已下载音效重新应用或启动时自动处理，无需重新下载。保留左右声道时间差、混响尾音和本地导入文件的原始预延迟。
+- 版本号 27。
 
 ## 0.1.25 标准版
 

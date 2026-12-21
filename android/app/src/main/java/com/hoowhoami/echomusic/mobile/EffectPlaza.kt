@@ -211,7 +211,7 @@ internal fun ColumnScope.EffectPlaza(p: PlaybackService) {
         }
     }
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        listOf("歌手音效", "耳机专属", "音效广场").forEachIndexed { i, label ->
+        listOf("歌手音效", "耳机专属", "音效市场").forEachIndexed { i, label ->
             val active = i == category
             Box(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
                 .background(if (active) tint.copy(.13f) else Color.Transparent)
@@ -372,12 +372,24 @@ internal class PlazaItem(row: JSONObject, headphone: Boolean) {
     val byline = listOf(row.text("brand_name").ifBlank { sound.text("singername", "author") },
         sound.text("tag_name")).filter { it.isNotBlank() }.distinct().joinToString(" · ")
     val users = sound.optInt("user_count")
+    val artist = sound.text("singername")
+    val author = sound.text("author")
+    val intro = sound.text("intro").let {
+        if (artist.isEmpty()) it else it.substringBefore("生效范围：").substringBefore("生效范围:").trim()
+    }
+    val tags = buildList {
+        add(sound.text("tag_name"))
+        val labels = sound.optJSONArray("label")
+        if (labels == null) add(sound.text("label"))
+        else for (i in 0 until labels.length()) add(labels.optString(i))
+    }.filter { it.isNotBlank() && it != "其他" }.distinct().joinToString(" · ")
 }
 
 @Composable
 private fun EffectCard(row: JSONObject, headphone: Boolean, active: String?, busy: String,
                        apply: (PlazaItem) -> Unit, remove: (String) -> Unit) {
     val item = remember(row, headphone) { PlazaItem(row, headphone) }
+    var details by remember(item) { mutableStateOf(false) }
     val selected = item.name == active
     val supported = item.urls.isNotEmpty()
     val action = when {
@@ -386,23 +398,69 @@ private fun EffectCard(row: JSONObject, headphone: Boolean, active: String?, bus
         !supported -> "不可用"
         else -> "添加并应用"
     }
+    if (details) {
+        AlertDialog(
+            onDismissRequest = { details = false },
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    EffectArt(item, headphone)
+                    Spacer(Modifier.width(12.dp))
+                    Label(item.title, 18, bold = true, lines = 3)
+                }
+            },
+            text = {
+                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (item.intro.isNotBlank()) Text(item.intro, color = ink, style = MaterialTheme.typography.bodyLarge)
+                    if (item.artist.isNotBlank()) Text("歌手  ${item.artist}")
+                    if (item.author.isNotBlank()) Text("音效作者  ${item.author}")
+                    if (item.tags.isNotBlank()) Text(item.tags, color = muted)
+                    if (item.users > 0) Text("${item.users} 人使用", color = muted)
+                    Text(item.reason, color = if (supported) tint else muted)
+                }
+            },
+            confirmButton = {
+                if (supported && !selected) Button(
+                    enabled = busy.isEmpty(),
+                    onClick = { details = false; apply(item) }
+                ) { Text(action) }
+                else TextButton({ details = false }) { Text("知道了") }
+            },
+            dismissButton = {
+                if (supported && !selected) TextButton({ details = false }) { Text("关闭") }
+            }
+        )
+    }
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
         .background(if (selected) tint.copy(.11f) else tile)
-        .combinedClickable(enabled = busy.isEmpty() && (supported || selected),
-            onLongClick = if (selected) ({ remove(item.name) }) else null,
-            onClick = { if (!selected) apply(item) })
+        .combinedClickable(onClickLabel = "查看音效详情",
+            onLongClick = if (selected && busy.isEmpty()) ({ remove(item.name) }) else null,
+            onClick = { details = true })
         .padding(horizontal = 11.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (item.icon.startsWith("https://")) Cover(item.icon, 42, if (headphone) 10 else 21)
-        else Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-            Glyph(if (headphone) "headphones" else "music", 22, tint)
-        }
+        EffectArt(item, headphone)
         Column(Modifier.weight(1f).padding(horizontal = 9.dp)) {
             Label(item.title, 14, bold = true, lines = 2)
             if (item.byline.isNotBlank()) Label(item.byline, 12, muted)
             Label(item.reason + if (supported && item.users > 0) " · ${item.users} 人使用" else "", 12, muted, lines = 2)
         }
         Label(action, 12, if (supported) tint else muted, bold = true,
-            modifier = Modifier.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
-                .padding(horizontal = 8.dp, vertical = 9.dp))
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surface)
+                .combinedClickable(enabled = busy.isEmpty() && (supported || selected),
+                    onLongClick = if (selected) ({ remove(item.name) }) else null,
+                    onClick = { if (selected) details = true else apply(item) })
+                .padding(horizontal = 8.dp, vertical = 11.dp))
+    }
+}
+
+@Composable
+private fun EffectArt(item: PlazaItem, headphone: Boolean) {
+    val artist = item.artist.isNotEmpty() && !headphone
+    Box(Modifier.size(44.dp).clip(RoundedCornerShape(if (artist) 22.dp else 11.dp))
+        .background(MaterialTheme.colorScheme.surface), contentAlignment = Alignment.Center) {
+        Glyph(if (headphone) "headphones" else "music", 23, tint)
+        if ((artist || headphone) && item.icon.startsWith("https://")) {
+            coil.compose.AsyncImage(item.icon, null, Modifier.fillMaxSize(),
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+        }
     }
 }

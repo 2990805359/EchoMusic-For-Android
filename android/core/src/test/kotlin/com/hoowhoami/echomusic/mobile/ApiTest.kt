@@ -72,6 +72,30 @@ class ApiTest {
     }
 
     @Test
+    fun publicEffects() {
+        assumeTrue(System.getProperty("live") == "true")
+        val api = KuGou(bundle, install, { JSONObject() })
+        runBlocking {
+            val page = obj("page" to 1, "pagesize" to 30)
+            val market = api.call("get_model", obj("page" to 1, "pagesize" to 30, "sort" to 2))
+                .getJSONArray("data").objects()
+            val descriptions = market.count { it.text("intro").isNotBlank() }
+            println("Market descriptions: $descriptions of ${market.size}")
+            assertTrue(descriptions > 0)
+            val artists = api.call("effects_artist", page).getJSONArray("data")
+            assertTrue(artists.getJSONObject(0).text("name").isNotEmpty())
+            val brands = api.call("effects_brand", page).getJSONObject("data").getJSONArray("list")
+            val id = brands.getJSONObject(0).getInt("brand_id")
+            val models = api.call("effects_brand_detail", page.put("brand_id", id))
+                .getJSONObject("data").getJSONArray("list")
+            assertTrue(models.getJSONObject(0).getJSONObject("sound").getLong("id") > 0)
+            val common = api.call("effects_match").getJSONObject("data").getJSONObject("common")
+            assertTrue(common.getJSONObject("sound").getLong("id") > 0)
+            println("Effects: artists=${artists.length()}, brands=${brands.length()}, models=${models.length()}, common=ok")
+        }
+    }
+
+    @Test
     fun publicCatalogue() {
         assumeTrue(System.getProperty("live") == "true")
         val api = KuGou(bundle, install, { JSONObject() })

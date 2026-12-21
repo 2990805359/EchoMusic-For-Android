@@ -470,7 +470,7 @@ fun Settings(nav: Navigation) {
             }
         }
         SettingsGroup("关于") {
-            Label("EchoMusic · Android 0.1.25", 15, bold = true, modifier = Modifier.padding(8.dp))
+            Label("EchoMusic · Android 0.1.26", 15, bold = true, modifier = Modifier.padding(8.dp))
             Label(
                 "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",
                 13,

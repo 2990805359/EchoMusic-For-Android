@@ -57,7 +57,7 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
                     "sound" to obj("id" to 52, "name" to "调音", "sound" to "https://fs.kugou.com/test.irs")))))
         }
         if (module == "get_model") return obj("status" to 1, "data" to JSONArray().put(
-            obj("id" to 4, "name" to "音乐厅", "label" to JSONArray().put("现场"), "sound" to "http://fs.kugou.com/test.irs")))
+            obj("id" to 4, "name" to "音乐厅", "intro" to "自然的厅堂混响", "author" to "调音师", "label" to JSONArray().put("现场"), "sound" to "http://fs.kugou.com/test.irs")))
         if (module == "playlist_detail") return obj("data" to JSONArray().put(obj("song_count" to 60)))
         if (module == "youth_day_vip_upgrade") {
             if (upgradeCode != 0) throw MusicError("升级失败", upgradeCode)
@@ -320,7 +320,11 @@ class AppTest {
         compose.onNodeWithText("音效").performClick()
         compose.onNodeWithText("我的音效").assertExists()
         compose.onNodeWithText("音效广场").performClick()
-        compose.onNodeWithText("音乐厅").assertExists()
+        compose.onNodeWithText("音效市场").assertExists()
+        compose.onNodeWithText("音乐厅").performClick()
+        compose.onNodeWithText("自然的厅堂混响").assertExists()
+        compose.onNodeWithText("音效作者  调音师").assertExists()
+        compose.onNode(hasText("关闭") and hasAnyAncestor(isDialog())).performClick()
         compose.onNodeWithText("添加并应用").assertExists()
         val name = "音乐厅 · 4"
         val file = File(service.filesDir, "impulses/$name")
@@ -350,7 +354,9 @@ class AppTest {
         compose.onNodeWithText("通用调音").assertExists()
         compose.onNodeWithText("测试品牌").performClick()
         compose.onNodeWithText("测试型号").assertExists()
-        compose.onNodeWithText("尚未解锁").assertIsNotEnabled()
+        compose.onNodeWithText("不可用").assertIsNotEnabled()
+        compose.onNodeWithText("尚未解锁").performClick()
+        compose.onNodeWithText("知道了").performClick()
         compose.onNodeWithText("返回品牌").performClick()
         compose.onNodeWithText("测试品牌").assertExists()
     }

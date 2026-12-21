@@ -61,11 +61,28 @@ internal fun decodeImpulse(name: String, bytes: ByteArray): Impulse {
                 require(value.isFinite() && abs(value) <= 16f)
                 samples[i] = value
             }
-            return Impulse(name, rate, channels)
+            // Keep the pre-delay of explicitly imported room responses. Online
+            // presets often contain long padding before the direct sound.
+            val aligned = if (name.startsWith("本地 · ")) channels else alignDirectSound(channels, rate)
+            return Impulse(name, rate, aligned)
         }
         offset += length + length % 2
     }
     error("音效文件缺少采样数据")
+}
+
+// Trim a shared quiet lead-in before resampling and partitioning. Independent
+// offsets would remove interaural timing. Keep the reflections following onset.
+internal fun alignDirectSound(channels: Array<FloatArray>, rate: Int): Array<FloatArray> {
+    var peak = 0f
+    for (channel in channels) for (sample in channel) peak = max(peak, abs(sample))
+    if (peak == 0f) return channels
+    val threshold = peak * .05f
+    val onset = channels.minOf { channel ->
+        channel.indexOfFirst { abs(it) >= threshold }.let { if (it < 0) channel.size else it }
+    }
+    if (onset < rate / 200) return channels
+    return Array(channels.size) { channels[it].copyOfRange(onset, channels[it].size) }
 }
 
 private const val BLOCK = 1024
