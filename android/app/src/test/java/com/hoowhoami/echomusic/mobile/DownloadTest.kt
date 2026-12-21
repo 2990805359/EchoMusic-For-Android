@@ -18,6 +18,22 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DownloadTest {
+    @Test fun rejectStandardAudioForHighQualityDownloads() {
+        assertFalse(matchesDownload("320", "mp3", 1600000, 0, 100000))
+        assertTrue(matchesDownload("320", "ogg", 4000000, 4000000, 100000))
+        assertFalse(matchesDownload("flac", "ogg", 1600000, 0, 100000))
+        assertFalse(matchesDownload("high", "flac", 16000000, 32000000, 100000))
+        assertTrue(matchesDownload("high", "flac", 32000000, 32000000, 100000))
+    }
+
+    @Test fun locateExactTrackBeforeMatchingDownloadedCopies() {
+        val song = Song("原曲", "歌手", hash = "A", mix = "12")
+        val local = song.copy(local = "content://music/123")
+        assertEquals(1, listOf(local, song).playingIndex(song))
+        assertEquals(0, listOf(song).playingIndex(local))
+        assertEquals(-1, listOf(song).playingIndex(null))
+    }
+
     class MediaProvider : ContentProvider() {
         lateinit var file: File
         var published = false

@@ -1,5 +1,12 @@
 package com.hoowhoami.echomusic.mobile
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.graphics.Bitmap
+import android.net.Uri
+import coil.imageLoader
+import coil.request.ImageRequest
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import kotlinx.coroutines.*
@@ -19,11 +26,19 @@ fun AccountActions(nav: Navigation, e: Entry) {
     var name by remember(shelf, list) { mutableStateOf(e.title) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
+    var image by remember(shelf, list) { mutableStateOf<Uri?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null && uri.scheme == "content") {
+            image = uri
+            action = "替换封面"
+        }
+    }
     Horizontal {
         when {
             list == null -> Pill("收藏到酷狗", "star") { action = "收藏歌单" }
             list.group == ShelfGroup.OWN -> {
                 Pill("重命名", "pencil") { action = "重命名" }
+                Pill("替换封面", "album") { picker.launch("image/*") }
                 Pill("删除歌单", "trash") { action = "删除歌单" }
             }
             else -> Pill("取消收藏", "star") { action = "取消收藏" }
@@ -38,6 +53,10 @@ fun AccountActions(nav: Navigation, e: Entry) {
             androidx.compose.foundation.layout.Column {
                 if (rename) OutlinedTextField(name, { name = it.take(40) }, enabled = !busy,
                     singleLine = true, label = { Text("酷狗歌单名称") })
+                else if (action == "替换封面") {
+                    Cover(image.toString(), 140)
+                    Text("将图片居中裁成正方形并上传到酷狗，替换「${e.title}」的歌单封面。")
+                }
                 else Text(when (action) {
                     "删除歌单" -> "将从酷狗账号删除「${e.title}」，其他设备也会同步删除，可能无法恢复。"
                     "取消收藏" -> "从酷狗账号的收藏中移除「${e.title}」？"
@@ -54,11 +73,16 @@ fun AccountActions(nav: Navigation, e: Entry) {
                     try {
                         if (lib.shelf !== shelf) return@launch
                         if (list == null) lib.api.savePublicList(e, shelf.owner)
+                        else if (action == "替换封面") {
+                            val filename = uploadPlaylistCover(nav.p, requireNotNull(image))
+                            if (lib.shelf !== shelf) return@launch
+                            lib.api.updateCover(list, filename)
+                        }
                         else lib.api.manageList(list, if (rename) name else null)
                         if (lib.shelf === shelf) {
                             nav.p.message = "已完成$action"
+                            if (nav.page == e && list != null && action != "替换封面") nav.back()
                             action = ""
-                            if (nav.page == e && list != null) nav.back()
                             shelf.refresh()
                         }
                     } catch (ex: Exception) {
@@ -69,3 +93,17 @@ fun AccountActions(nav: Navigation, e: Entry) {
             }) { Text(if (busy) "处理中…" else "确认$action") }
         })
 }
+
+private suspend fun uploadPlaylistCover(context: android.content.Context, image: Uri): String =
+    withContext(Dispatchers.IO) {
+        val result = context.imageLoader.execute(ImageRequest.Builder(context).data(image)
+            .size(1024).scale(coil.size.Scale.FIT).allowHardware(false).build())
+        val bitmap = result.drawable?.toBitmap() ?: throw MusicError("无法读取图片，请重新选择")
+        val side = minOf(bitmap.width, bitmap.height)
+        val square = Bitmap.createBitmap(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side)
+        val bytes = java.io.ByteArrayOutputStream().use {
+            if (!square.compress(Bitmap.CompressFormat.JPEG, 91, it)) throw MusicError("无法处理封面")
+            it.toByteArray()
+        }
+        coverUpload(bytes)
+    }

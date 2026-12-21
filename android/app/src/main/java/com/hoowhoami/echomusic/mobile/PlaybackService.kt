@@ -194,7 +194,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 .setMediaSourceFactory(
                     DefaultMediaSourceFactory(resolver).setLoadErrorHandlingPolicy(retry)
                 )
-                .setAudioAttributes(AudioAttributes.DEFAULT, true)
+                .setAudioAttributes(AudioAttributes.DEFAULT, !library.simultaneous)
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_LOCAL)
                 .build()
@@ -792,7 +792,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         val key = routeKey(current?.id)
         val routes = routeFor(current?.id)
         loudness = routes?.loudness
-        resolvedQuality = routes?.fallbackQuality ?: routes?.quality
+        resolvedQuality = routes?.fallbackQuality ?: routes?.quality ?: current?.downloadedLevel?.takeIf { it in qualityNames }
         playbackLabel = when {
             routes?.mv == true -> "MV 音频"
             routes != null && routes.effect != "none" -> songEffects[routes.effect].orEmpty()

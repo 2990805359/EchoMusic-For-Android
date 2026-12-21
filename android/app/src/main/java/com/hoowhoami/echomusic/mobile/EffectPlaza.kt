@@ -259,9 +259,15 @@ internal fun ColumnScope.EffectPlaza(p: PlaybackService) {
     val common = remember(api) { PlazaFeed("effects_match", 0) }
     val list = rememberLazyListState()
     val filter = if (market) query.trim() else ""
-    val visible = remember(feed, feed.rows, filter) {
-        if (filter.isEmpty()) feed.rows else feed.rows.filter { row ->
-            listOf("name", "author", "tag_name", "label").any { row.optString(it, "").contains(filter, true) }
+    val saved = remember(market, busy, p.impulse.selected?.name) {
+        if (market) p.effectsDir().list().orEmpty().filterNot { it.startsWith("本地 · ") }
+            .mapNotNull { it.substringAfterLast(" · ", "").toLongOrNull() }.toSet()
+        else emptySet()
+    }
+    val visible = remember(feed, feed.rows, filter, saved) {
+        feed.rows.filter { row ->
+            row.optLong("id") !in saved && (filter.isEmpty() ||
+                listOf("name", "author", "tag_name", "label").any { row.optString(it, "").contains(filter, true) })
         }
     }
     LaunchedEffect(feed, filter, feed.refresh) { list.scrollToItem(0) }
@@ -313,7 +319,7 @@ internal fun ColumnScope.EffectPlaza(p: PlaybackService) {
                 Pill(label, active = sort == i + 2) { sort = i + 2 }
             }
             Spacer(Modifier.weight(1f))
-            if (feed.total > 0) Label("${feed.total} 个音效", 12, muted)
+            if (feed.total > 0) Label("已显示 ${visible.size} 个", 12, muted)
         }
         directory -> Unit
         category == 1 && selectedBrand != null ->

@@ -75,54 +75,56 @@ fun Sheet(nav: Navigation) {
                 }
                 val scope = rememberCoroutineScope()
                 Horizontal {
-                    Pill("定位当前", "disc") {
-                        scope.launch { state.animateScrollToItem(p.index.coerceAtLeast(0)) }
-                    }
                     Pill("清空队列", "trash") {
                         close()
                         nav.dialog = "queueClear"
                     }
                 }
-                LazyColumn(Modifier.padding(top = 12.dp), state = state) {
-                    itemsIndexed(p.queue) { i, t ->
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    LazyColumn(Modifier.padding(top = 12.dp), state = state, contentPadding = PaddingValues(bottom = 68.dp)) {
+                        itemsIndexed(p.queue) { i, t ->
                             Row(
-                                Modifier.weight(1f)
-                                    .clickable {
-                                        p.select(i)
-                                        close()
-                                    }
-                                    .padding(vertical = 9.dp),
+                                Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Cover(t.cover, 40, 8)
-                                Column(Modifier.padding(start = 10.dp)) {
-                                    Label(t.title, 15, if (i == p.index) tint else ink, true)
-                                    Label(t.artist, 12, muted)
+                                Row(
+                                    Modifier.weight(1f)
+                                        .clickable {
+                                            p.select(i)
+                                            close()
+                                        }
+                                        .padding(vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Cover(t.cover, 40, 8)
+                                    Column(Modifier.padding(start = 10.dp)) {
+                                        Label(t.title, 15, if (i == p.index) tint else ink, true)
+                                        Label(t.artist, 12, muted)
+                                    }
                                 }
-                            }
-                            if (i > 0)
-                                Action("arrow-up", "上移", muted, 18, touch = 40) { p.move(i, i - 1) }
-                            if (i < p.queue.lastIndex)
-                                Action("arrow-down", "下移", muted, 18, touch = 40) {
-                                    p.move(i, i + 1)
-                                }
-                            Action("x", "移出队列", muted, 18) {
-                                p.remove(i)
-                                if (p.queue.isEmpty()) {
-                                    nav.full = false
-                                    close()
+                                if (i > 0)
+                                    Action("arrow-up", "上移", muted, 18, touch = 40) { p.move(i, i - 1) }
+                                if (i < p.queue.lastIndex)
+                                    Action("arrow-down", "下移", muted, 18, touch = 40) {
+                                        p.move(i, i + 1)
+                                    }
+                                Action("x", "移出队列", muted, 18) {
+                                    p.remove(i)
+                                    if (p.queue.isEmpty()) {
+                                        nav.full = false
+                                        close()
+                                    }
                                 }
                             }
                         }
+                        if (feed != null && feed.more) item {
+                            if (feed.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                            else if (feed.error.isNotEmpty())
+                                Option("refresh", "重试加载更多歌曲") { p.extendQueue(retry = true) }
+                        }
                     }
-                    if (feed != null && feed.more) item {
-                        if (feed.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        else if (feed.error.isNotEmpty())
-                            Option("refresh", "重试加载更多歌曲") { p.extendQueue(retry = true) }
+                    if (p.index in p.queue.indices) LocateButton(queue = true) {
+                        scope.launch { state.animateScrollToItem(p.index, -state.layoutInfo.viewportSize.height / 3) }
                     }
                 }
             }
@@ -253,7 +255,7 @@ fun Sheet(nav: Navigation) {
                                 if (lib.signedIn && selected.all { it.hash.isNotEmpty() && !it.cloud && it.local.isEmpty() }) {
                                     val shelf = lib.shelf
                                     val entries =
-                                        shelf.lists
+                                        lib.displayedLists
                                             .filter {
                                                 it.group == ShelfGroup.OWN &&
                                                     it.entry.kind == "mine"
@@ -309,10 +311,22 @@ fun Sheet(nav: Navigation) {
                         "info" ->
                             if (s != null) {
                                 Heading("歌曲信息")
+                                val year by produceState(s.year, s.id) {
+                                    value = s.year
+                                    if (s.year.isBlank() && s.local.isEmpty() && s.albumId.toLongOrNull() != null) {
+                                        try {
+                                            val result = lib.api.call("album_detail", obj("id" to s.albumId))
+                                            val album = result.rows().firstOrNull() ?: result.child("data")
+                                            value = releaseYear(album.text("publish_date", "publish_time"))
+                                        } catch (_: Exception) { currentCoroutineContext().ensureActive() }
+                                    }
+                                }
                                 listOf(
                                         "歌名" to s.title,
                                         "歌手" to s.artist,
                                         "专辑" to s.album,
+                                        "发布年份" to year.ifBlank { "暂无信息" },
+                                        "下载音质" to qualityNames[s.downloadedLevel].orEmpty(),
                                         "时长" to time(s.ms),
                                         "来源" to
                                             when {

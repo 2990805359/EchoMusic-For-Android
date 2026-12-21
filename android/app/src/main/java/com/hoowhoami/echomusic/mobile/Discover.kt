@@ -548,14 +548,28 @@ internal fun rememberResults(nav: Navigation, e: Entry): Remote<PagedResults> {
 }
 
 @Composable
+internal fun BoxScope.LocateButton(queue: Boolean = false, click: () -> Unit) {
+    Surface(Modifier.align(Alignment.BottomEnd).padding(end = if (queue) 92.dp else 10.dp, bottom = 14.dp),
+        shape = CircleShape, shadowElevation = 5.dp, tonalElevation = 3.dp) {
+        Action("disc", "定位当前", tint, 24, touch = 44, onClick = click)
+    }
+}
+
+internal fun List<Song>.playingIndex(current: Song?): Int {
+    if (current == null) return -1
+    val exact = indexOfFirst { it.id == current.id }
+    return if (exact >= 0) exact else indexOfFirst { it.matchesLiked(current) }
+}
+
+@Composable
 internal fun PagedList(
     nav: Navigation,
     e: Entry,
     result: Remote<PagedResults>,
+    state: LazyListState = rememberLazyListState(),
     content: LazyListScope.() -> Unit,
 ) {
     val data = result.data
-    val state = rememberLazyListState()
     val feed = nav.p.feed?.takeIf { it.entry == e && it.shelf === nav.library.shelf }
     fun next() = result.append { nav.p.loadNext(e, data) }
     LaunchedEffect(feed, data) {
@@ -680,48 +694,67 @@ private fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResult
                         it.album.contains(q, true)
                 }
         }
-    PagedList(nav, e, status) {
-        item {
-            Row(
-                Modifier.padding(vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Cover(e.cover, 86, 12)
-                Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
-                    Label(e.title, 18, bold = true, lines = 2)
-                    if (e.sub.isNotBlank()) Label(e.sub, 13, muted)
-                }
-                if (songs.isNotEmpty())
-                    Action(if (search) "x" else "search", if (search) "关闭筛选" else "在歌单里搜索") {
-                        if (search) {
-                            search = false
-                            query = ""
-                        } else withFullList { search = true }
+    val state = rememberLazyListState()
+    Box(Modifier.fillMaxSize()) {
+        PagedList(nav, e, status, state) {
+            item {
+                Row(
+                    Modifier.padding(vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Cover(nav.library.shelf.lists.find { it.entry.kind == e.kind && it.entry.id == e.id }?.entry?.cover ?: e.cover, 86, 12)
+                    Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
+                        Label(e.title, 18, bold = true, lines = 2)
+                        if (e.sub.isNotBlank()) Label(e.sub, 13, muted)
                     }
+                    if (songs.isNotEmpty())
+                        Action(if (search) "x" else "search", if (search) "关闭筛选" else "在歌单里搜索") {
+                            if (search) {
+                                search = false
+                                query = ""
+                            } else withFullList { search = true }
+                        }
+                }
+                AccountActions(nav, e)
+                if (search)
+                    OutlinedTextField(
+                        query,
+                        { query = it },
+                        Modifier.fillMaxWidth(),
+                        placeholder = { Text("搜索歌曲、歌手或专辑") },
+                        singleLine = true,
+                    )
+                if (completing) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (songs.isEmpty()) Status(status, "歌单暂无歌曲") { status.refresh() }
+                else if (visible.isEmpty())
+                    Label("没有匹配的歌曲", 14, muted, modifier = Modifier.padding(vertical = 16.dp))
+                else Heading(count?.let { "单曲 · $it" } ?: "单曲", "播放全部") {
+                    if (search) nav.play(visible) else withFullList { nav.play(it) }
+                }
             }
-            AccountActions(nav, e)
-            if (search)
-                OutlinedTextField(
-                    query,
-                    { query = it },
-                    Modifier.fillMaxWidth(),
-                    placeholder = { Text("搜索歌曲、歌手或专辑") },
-                    singleLine = true,
-                )
-            if (completing) LinearProgressIndicator(Modifier.fillMaxWidth())
-            if (songs.isEmpty()) Status(status, "歌单暂无歌曲") { status.refresh() }
-            else if (visible.isEmpty())
-                Label("没有匹配的歌曲", 14, muted, modifier = Modifier.padding(vertical = 16.dp))
-            else Heading(count?.let { "单曲 · $it" } ?: "单曲", "播放全部") {
-                if (search) nav.play(visible) else withFullList { nav.play(it) }
+            tracks(nav, visible) { i, ms ->
+                val chosen = visible[i]
+                withFullList { all ->
+                    val position = all.indexOfFirst { it.id == chosen.id }
+                    if (position >= 0) nav.play(all, position, ms)
+                    else nav.p.message = "该歌曲已不在歌单中"
+                }
             }
         }
-        tracks(nav, visible) { i, ms ->
-            val chosen = visible[i]
-            withFullList { all ->
-                val position = all.indexOfFirst { it.id == chosen.id }
-                if (position >= 0) nav.play(all, position, ms)
-                else nav.p.message = "该歌曲已不在歌单中"
+        if (nav.p.current != null && songs.isNotEmpty()) LocateButton {
+            fun locate(rows: List<Song>) {
+                val index = rows.playingIndex(nav.p.current)
+                if (index < 0) nav.p.message = "当前歌曲不在此歌单中"
+                else scope.launch {
+                    // One header and the optional resume slot precede playlist tracks.
+                    withFrameNanos { }
+                    state.animateScrollToItem(index + 2, -state.layoutInfo.viewportSize.height / 3)
+                }
+            }
+            if (visible.playingIndex(nav.p.current) >= 0) locate(visible)
+            else withFullList { all ->
+                if (all.playingIndex(nav.p.current) >= 0) query = ""
+                locate(all)
             }
         }
     }

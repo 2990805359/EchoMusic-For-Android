@@ -114,7 +114,11 @@ class Library(
 
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))
     var accent by mutableIntStateOf(prefs.getInt("accent", 1))
-    val displayedLists get() = shelf.lists
+    var hideDefault by mutableStateOf(prefs.getBoolean("hideDefault", false))
+    var simultaneous by mutableStateOf(prefs.getBoolean("simultaneous", false))
+    val displayedLists get() = if (!hideDefault) shelf.lists else shelf.lists.filterNot {
+        it.group == ShelfGroup.OWN && it.entry.title == "默认收藏" && !it.likedList
+    }
     var downloadTree by mutableStateOf(prefs.getString("downloadTree", null))
         private set
 
@@ -159,6 +163,8 @@ class Library(
             .putBoolean("insertSingle", insertSingle)
             .putInt("accent", accent)
             .putString("quality", quality)
+            .putBoolean("hideDefault", hideDefault)
+            .putBoolean("simultaneous", simultaneous)
             .putString("downloadQuality", downloadQuality)
             .putString("playbackFallback", playbackFallback)
             .putBoolean("viper", viper)
@@ -253,6 +259,7 @@ class Library(
                                         tag(MediaMetadataRetriever.METADATA_KEY_DURATION)
                                             .toLongOrNull() ?: 0,
                                     local = uri.toString(),
+                                    year = releaseYear(tag(MediaMetadataRetriever.METADATA_KEY_YEAR)),
                                 )
                             } finally {
                                 m.release()

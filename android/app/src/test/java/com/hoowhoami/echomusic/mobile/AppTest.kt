@@ -403,7 +403,7 @@ class AppTest {
         compose.onNodeWithText("音效").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("现场.tmp").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("现场.tmp (2)").assertExists()
-        compose.onNodeWithText("音效市场").performClick()
+        compose.onNode(hasText("音效市场") and hasClickAction()).performScrollTo().performClick()
         compose.onNodeWithText("ir-123.tmp").assertDoesNotExist()
     }
 
@@ -499,11 +499,17 @@ class AppTest {
             service.library.prefs.edit().putString("impulse", name).apply()
             service.impulse.selected = Impulse(name, 44100, arrayOf(floatArrayOf(1f)))
         }
-        compose.onNodeWithText("已应用").performTouchInput { longClick() }
-        compose.onNodeWithText("保留").performClick()
+        compose.onNodeWithText("音乐厅").assertDoesNotExist()
+        compose.onNodeWithText("音效").performClick()
+        compose.onNode(hasText("音效市场") and hasClickAction()).performScrollTo().performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithContentDescription("音乐厅开关").fetchSemanticsNodes().isNotEmpty() }
+        val savedEffect = compose.onNode(hasText("音乐厅") and hasAnyDescendant(hasContentDescription("音乐厅开关")))
+        savedEffect.performScrollTo().performTouchInput { longClick() }
+        compose.onNodeWithText("取消").performClick()
         Assert.assertTrue(file.exists())
-        compose.onNodeWithText("已应用").performTouchInput { longClick() }
-        compose.onNodeWithText("取消并删除").performClick()
+        savedEffect.performTouchInput { longClick() }
+        compose.onNodeWithText("关闭并删除").performClick()
+        compose.onNodeWithText("音效广场").performClick()
         compose.onNodeWithText("添加并应用").assertExists()
         Assert.assertFalse(file.exists())
         Assert.assertNull(service.impulse.selected)
@@ -978,6 +984,11 @@ class AppTest {
         compose.onNodeWithText("华语经典").assertIsDisplayed()
         compose.onNodeWithText("超级VIP").assertIsDisplayed()
         capture("account")
+        compose.runOnIdle { service.library.hideDefault = true }
+        compose.onNodeWithText("默认收藏").assertDoesNotExist()
+        compose.onNodeWithText("城市夜色").assertIsDisplayed()
+        compose.runOnIdle { service.library.hideDefault = false }
+        compose.onNodeWithText("默认收藏").assertIsDisplayed()
         compose.onNodeWithContentDescription("新建酷狗歌单").performClick()
         compose.onNodeWithText("私密歌单").assertIsDisplayed()
         compose.onNodeWithText("创建").assertIsNotEnabled()
@@ -986,6 +997,7 @@ class AppTest {
         compose.onNodeWithText("创建").assertIsNotEnabled()
         compose.onNodeWithText("取消").performClick()
         compose.onNodeWithText("城市夜色").performClick()
+        compose.onNodeWithText("替换封面").assertIsDisplayed()
         compose.waitUntil(5000) { compose.onAllNodesWithText("雪夜").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("雪夜").assertIsDisplayed()
         compose.onNodeWithContentDescription("返回").performClick()
@@ -1079,8 +1091,14 @@ class AppTest {
         }
         compose.onNodeWithText("我的").performClick()
         compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("允许与其他应用同时播放").performScrollTo().assertIsOff().performClick()
+        compose.onNodeWithText("隐藏默认收藏").performScrollTo().assertIsOff().performClick()
+        compose.runOnIdle {
+            val restored = Library(service)
+            Assert.assertTrue(restored.hideDefault && restored.simultaneous)
+        }
         compose.onNodeWithText("黑胶唱片").performScrollTo().assertIsDisplayed()
-        compose.onNode(isToggleable() and hasAnySibling(hasText("黑胶唱片"))).performClick()
+        compose.onNodeWithContentDescription("黑胶唱片开关").performClick()
         compose.onNodeWithText("唱片转速").performScrollTo().performClick()
         compose.onNodeWithText("36秒/圈").performClick()
         compose.runOnIdle {
@@ -1167,7 +1185,7 @@ class AppTest {
         // The full player is drawn after the mini player, which also contains the title.
         val title = compose.onAllNodesWithText(song.title).onLast().assertIsDisplayed()
             .fetchSemanticsNode().boundsInRoot
-        val actions = listOf("下载歌曲", "评论", "我喜欢").map {
+        val actions = listOf("下载歌曲", "添加到歌单", "评论", "我喜欢").map {
             compose.onNodeWithContentDescription(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         }
         Assert.assertTrue(actions.all { it.bottom <= title.top + 1f })

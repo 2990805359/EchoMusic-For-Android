@@ -246,6 +246,11 @@ fun PlayerScreen(nav: Navigation) {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (s.local.isEmpty() && s.hash.isNotBlank()) DownloadAction(nav, s)
+                        Action("playlist-add", "添加到歌单", Color.White, 23) {
+                            nav.actionSong = s
+                            nav.addSongs = listOf(s)
+                            nav.sheet = "add"
+                        }
                         if (s.mix.isNotEmpty())
                             Action("message-circle", "评论", Color.White, 23) {
                                 nav.go("歌曲评论", "comments", s.mix)

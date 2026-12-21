@@ -154,6 +154,7 @@ internal fun qualityOrder(requested: String, fallback: String): List<String> {
 suspend fun KuGou.playbackRoutes(
     s: Song, quality: String, download: Boolean = false, effect: String = "none", fallback: String = "auto",
     terms: List<VipTerm> = emptyList(),
+    downloadOptions: Map<String, JSONObject> = emptyMap(),
 ): AudioRoutes {
     if (s.local.isNotEmpty()) return AudioRoutes(listOf(s.local), emptyList())
     val args = obj("hash" to s.hash, "album_id" to s.albumId, "album_audio_id" to s.mix)
@@ -184,7 +185,7 @@ suspend fun KuGou.playbackRoutes(
                     if (e.challenge || e.code in listOf(20017, 20018)) throw e
                 }
             }
-            val access = if (quality in viperNames) try {
+            val access = if (download) downloadOptions else if (quality in viperNames) try {
                 qualitiesFor(s)
             } catch (e: java.io.IOException) {
                 if (e is MusicError && (e.challenge || e.code in listOf(20017, 20018))) throw e
@@ -200,7 +201,8 @@ suspend fun KuGou.playbackRoutes(
                         continue
                     }
                 }
-                val hash = if (level in viperNames) info?.text("hash").orEmpty().ifBlank { s.hash } else s.hash
+                if (download && info?.has("exists") == true && !info.optBoolean("exists")) continue
+                val hash = if (level in viperNames || download && level != "128") info?.text("hash").orEmpty().ifBlank { s.hash } else s.hash
                 val response = try {
                     val source = if (hash.equals(s.hash, true)) standard else authorized(hash)
                     playRequest("获取音频地址", "song_url_auth", source.put("quality", level))
@@ -211,6 +213,14 @@ suspend fun KuGou.playbackRoutes(
                 if (response.optInt("status") == 2) {
                     denied = true
                     continue
+                }
+                if (download) {
+                    val actual = response.text("quality").ifBlank { response.child("data").text("quality") }
+                    if (actual in qualityLevels && actual != level) continue
+                    val returnedHash = response.text("hash").ifBlank { response.child("data").text("hash") }
+                    if (returnedHash.isNotBlank() && access.any { (other, data) ->
+                            other != level && returnedHash.equals(data.text("hash"), true) && !returnedHash.equals(hash, true)
+                        }) continue
                 }
                 val routes = response.audioRoutes()
                 if (routes.secure.isNotEmpty())

@@ -19,6 +19,16 @@ fun time(ms: Long): String {
     else "%02d:%02d".format(Locale.ROOT, s / 60, s % 60)
 }
 
+fun releaseYear(value: String): String {
+    val date = value.trim()
+    if (date.length in listOf(10, 13) && date.all { it.isDigit() }) {
+        val stamp = date.toLong()
+        return java.time.Instant.ofEpochMilli(if (date.length == 10) stamp * 1000 else stamp)
+            .atOffset(java.time.ZoneOffset.ofHours(8)).year.takeIf { it in 1900..2100 }?.toString().orEmpty()
+    }
+    return date.take(4).takeIf { it.toIntOrNull() in 1000..2100 }.orEmpty()
+}
+
 data class Song(
     val title: String,
     val artist: String,
@@ -35,6 +45,8 @@ data class Song(
     val singerId: String = "",
     val quality: String = "",
     val vip: Boolean = false,
+    val year: String = "",
+    val downloadedLevel: String = "",
 ) {
     val id
         get() = local.ifEmpty { (if (cloud) "cloud:" else "kg:") + hash.lowercase() + ":" + mix }
@@ -56,6 +68,8 @@ data class Song(
             "singerId" to singerId,
             "quality" to quality,
             "vip" to vip,
+            "year" to year,
+            "downloadedLevel" to downloadedLevel,
         )
 
     companion object {
@@ -76,6 +90,8 @@ data class Song(
                 j.text("singerId"),
                 j.text("quality"),
                 j.optBoolean("vip"),
+                j.text("year"),
+                j.text("downloadedLevel"),
             )
 
         // Search, chart, FM, artist, album and saved playlist responses use different schemas.
@@ -190,6 +206,10 @@ data class Song(
                     persons.firstOrNull()?.text("id", "author_id", "singerid").orEmpty().ifEmpty {
                         field("author_id", "singerid", "SingerId")
                     },
+                year = sequenceOf(r, a, base, extra, raw, album).map {
+                    releaseYear(it.text("audio_publish_date", "publish_date", "publish_time", "publishtime", "PublishTime",
+                        "PublishDate", "publishdate", "release_date", "publish_year", "year"))
+                }.firstOrNull { it.isNotEmpty() }.orEmpty(),
                 quality = highestQuality(listOf(r, a, raw, base, extra).distinct()),
                 vip = privilege == "10" && payType == "3",
             )

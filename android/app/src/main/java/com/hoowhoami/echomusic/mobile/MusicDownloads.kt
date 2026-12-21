@@ -99,15 +99,27 @@ class MusicDownloads(
                 try {
                     slots.withPermit {
                         if (lib.shelf !== shelf) throw MusicError("账号已切换，下载已停止")
-                        val existing = lib.local.firstOrNull { it.hash.isNotBlank() && it.matchesLiked(song) }
+                        val options = if (song.cloud || quality == "128") emptyMap() else try {
+                            lib.api.qualitiesFor(song)
+                        } catch (e: IOException) {
+                            if (e is MusicError && (e.challenge || e.code in listOf(20017, 20018))) throw e
+                            emptyMap()
+                        }
+                        if (lib.shelf !== shelf) throw MusicError("账号已切换，下载已停止")
+                        val routes = lib.api.playbackRoutes(song, quality, download = true, fallback = fallback,
+                            downloadOptions = options)
+                        val level = routes.quality ?: "original"
+                        val existing = lib.local.firstOrNull { it.downloadedLevel == level && it.matchesLiked(song) }
                         if (existing != null && withContext(Dispatchers.IO) {
                             runCatching { service.contentResolver.openInputStream(Uri.parse(existing.local))?.use { true } }.getOrNull() == true
                         }) {
                             skipped++
+                            actual = level
                         } else {
-                            val routes = lib.api.playbackRoutes(song, quality, download = true, fallback = fallback)
-                            val uri = save(song, tree, routes)
-                            lib.addDownload(song, uri)
+                            val track = song.copy(downloadedLevel = level, quality = qualityNames[level] ?: "云盘原文件")
+                            val uri = save(track, tree, routes, options[level]?.optLong("size") ?: 0L)
+                            lib.addDownload(track, uri)
+                            actual = level
                             routes.fallbackQuality?.let {
                                 switched++
                                 actual = it
@@ -130,18 +142,20 @@ class MusicDownloads(
             service.message = when {
                 songs.size > 1 -> "已下载 $saved 首，跳过 $skipped 首，失败 $failed 首" + if (switched > 0) "，其中 $switched 首使用备用音质" else ""
                 failed > 0 -> detail
-                saved > 0 -> "《${targets.first().title}》已下载到本地音乐" + if (switched > 0) " · ${qualityNames[actual]}" else ""
-                else -> "这首歌已在本地音乐中"
+                saved > 0 -> "《${targets.first().title}》已下载到本地音乐" + " · ${qualityNames[actual] ?: "云盘原文件"}" + if (switched > 0) "（备用音质）" else ""
+                else -> "本地已有该版本 · ${qualityNames[actual] ?: "云盘原文件"}"
             }
         }
     }
 
-    internal suspend fun save(song: Song, tree: Uri?, routes: AudioRoutes): Uri {
+    internal suspend fun save(song: Song, tree: Uri?, routes: AudioRoutes, expectedSize: Long = 0): Uri {
         if (routes.preview) throw MusicError("试听片段不能下载")
         return withContext(Dispatchers.IO) {
             val temp = File.createTempFile("music-", ".part", service.cacheDir)
             try {
                 val format = fetch(routes.candidates(true), temp)
+                if (!matchesDownload(routes.quality, format.extension, temp.length(), expectedSize, song.ms))
+                    throw MusicError("返回的音频与所选音质不符，未保存，请更换音质重试")
                 storeAudio(service, tree, song, temp, format)
             } finally {
                 temp.delete()
@@ -174,6 +188,13 @@ class MusicDownloads(
         }
         throw MusicError("未能下载完整音频，请检查歌曲权限或网络")
     }
+}
+
+internal fun matchesDownload(level: String?, extension: String, bytes: Long, expected: Long, ms: Long): Boolean {
+    if (level == null || level == "128") return true
+    if (level in listOf("flac", "high") && extension !in listOf("flac", "wav")) return false
+    if (expected > 0) return bytes == expected
+    return level != "320" || ms <= 0 || bytes * 8 / ms >= 192
 }
 
 internal data class DownloadFormat(val extension: String, val mime: String)
@@ -279,6 +300,10 @@ internal fun QualityChoices(p: PlaybackService, song: Song, playback: Boolean, c
     Heading(if (playback) "播放音质" else "选择下载音质")
     if (playback && (song.cloud || song.local.isNotEmpty())) {
         Label("当前播放原文件，无法切换音质", 14, muted)
+        return
+    }
+    if (!playback && song.cloud) {
+        Option("download", "下载云盘原文件") { p.downloads.start(song, "128"); close() }
         return
     }
     Label(song.title + if (playback) " · 仅本首生效" else " · 仅本次下载", 13, muted)

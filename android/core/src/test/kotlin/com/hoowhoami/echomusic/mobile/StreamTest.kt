@@ -119,6 +119,41 @@ class StreamTest {
         assertEquals(listOf("high", "320"), attempts)
     }
 
+    @Test fun downloadUsesSelectedHashAndRejectsSilentDowngrade() = runBlocking {
+        val options = mapOf("320" to obj("hash" to "hq"), "flac" to obj("hash" to "sq"))
+        val api = fake { req ->
+            val params = req.child("params")
+            when (req.text("url")) {
+                "/v1/user_verify" -> obj("status" to 1, "data" to obj("auth" to "account"))
+                "/v1/authorization" -> obj("status" to 1, "data" to obj("auth" to "track", "open_time" to 99))
+                "/tracker/v5/url" -> {
+                    val level = params.text("quality")
+                    assertEquals(options[level]?.text("hash"), params.text("hash"))
+                    obj("status" to 1, "quality" to if (level == "flac") "128" else level,
+                        "url" to "https://test.example/$level")
+                }
+                else -> error("unexpected request")
+            }
+        }
+        val route = api.playbackRoutes(track, "flac", download = true, downloadOptions = options)
+        assertEquals("320", route.fallbackQuality)
+        assertEquals(listOf("https://test.example/320"), route.secure)
+        assertThrows(MusicError::class.java) {
+            runBlocking { api.playbackRoutes(track, "flac", download = true, fallback = "off", downloadOptions = options) }
+        }
+        Unit
+    }
+
+    @Test fun releaseYearAndDownloadLevelSurvivePersistence() {
+        val song = Song.parse(obj("hash" to "abc", "songname" to "Test", "publish_date" to "2017-05-12"))!!
+        assertEquals("2017", song.year)
+        assertEquals("2021", releaseYear("1609459200000"))
+        assertEquals("", releaseYear("0000-00-00"))
+        val saved = song.copy(downloadedLevel = "flac")
+        assertEquals(saved, Song.restore(saved.json()))
+        assertEquals("", Song.restore(obj("title" to "legacy")).year)
+    }
+
     @Test fun qualityPreferences() {
         assertEquals(listOf("high", "flac", "320", "128"), qualityOrder("high", "auto"))
         assertEquals(listOf("320", "128"), qualityOrder("320", "auto"))

@@ -79,7 +79,9 @@ fun JSONObject.accountList(owner: String): AccountList? {
         else null
     val sub = listOfNotNull(count, nick).joinToString(" · ")
     return AccountList(
-        Entry(name, kind, id, sub, text("pic", "imgurl", "cover", "img").cover(), trackCount),
+        Entry(name, kind, id, sub, text("pic", "imgurl", "cover", "img").let {
+            if (it.startsWith("custom/")) "https://imge.kugou.com/custom/400/${it.substringAfterLast('/')}" else it.cover()
+        }, trackCount),
         group,
         pinned,
         optInt("sort", Int.MAX_VALUE),
@@ -147,6 +149,17 @@ suspend fun KuGou.createAccountPlaylist(owner: String, title: String, privateLis
             ),
         )
     if (response.optInt("status") != 1) throw MusicError("未确认创建成功，请先刷新歌单")
+}
+
+suspend fun KuGou.updateCover(list: AccountList, filename: String) {
+    require(list.group == ShelfGroup.OWN && list.accountId > 0 && !list.pinned)
+    require(filename.matches(Regex("[A-Za-z0-9_-]+[.](jpg|jpeg|png)", RegexOption.IGNORE_CASE)))
+    val latest = call("user_playlist", obj("page" to 1, "pagesize" to 1)).child("data")
+    if (latest.optLong("total_ver", -1L) != list.version) throw MusicError("歌单信息已变化，请刷新后重试")
+    val result = call("playlist_update", obj("listid" to list.accountId, "total_ver" to list.version,
+        "type" to 0, "sort" to (list.order.takeUnless { it == Int.MAX_VALUE } ?: 0),
+        "intro" to list.intro, "tags" to list.tags, "pic" to "custom/$filename"))
+    if (result.optInt("status") != 1) throw MusicError("封面更新未确认，请刷新歌单核对")
 }
 
 suspend fun KuGou.manageList(list: AccountList, newName: String?) {

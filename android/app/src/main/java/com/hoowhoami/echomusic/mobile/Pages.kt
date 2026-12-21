@@ -29,7 +29,7 @@ fun Mine(nav: Navigation) {
     val loggedIn = shelf.owner.isNotBlank()
     var creating by remember(shelf) { mutableStateOf(false) }
     fun ShelfGroup.filterName() = if (this == ShelfGroup.ALBUM) "专辑" else label.take(2)
-    val groups = remember(shelf.lists) { lib.displayedLists.groupBy { it.group } }
+    val groups = remember(shelf.lists, lib.hideDefault) { lib.displayedLists.groupBy { it.group } }
     var filter by androidx.compose.runtime.saveable.rememberSaveable(shelf) { mutableStateOf("全部") }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -204,35 +204,44 @@ fun Page(nav: Navigation, e: Entry) {
                 nav.selectPlaylist = { nav.selectAll(songs) }
                 onDispose { nav.selectPlaylist = null }
             }
-            LazyColumn(Modifier.fillMaxSize()) {
-                if (e.kind == "local")
-                    item {
-                        Option(
-                            "music-plus",
-                            if (nav.importing) "正在导入…" else "从设备导入音乐",
-                            "可多选",
-                            action = nav.pickMusic,
-                        )
+            val state = rememberLazyListState()
+            val scope = rememberCoroutineScope()
+            Box(Modifier.fillMaxSize()) {
+                LazyColumn(Modifier.fillMaxSize(), state = state) {
+                    if (e.kind == "local")
+                        item {
+                            Option(
+                                "music-plus",
+                                if (nav.importing) "正在导入…" else "从设备导入音乐",
+                                "可多选",
+                                action = nav.pickMusic,
+                            )
+                        }
+                    if (songs.isEmpty())
+                        item {
+                            Label(
+                                when (e.kind) {
+                                    "local" -> "选择音频文件后，音乐会保留在原位置。"
+                                    "playlistLocal" -> "从歌曲菜单选择「添加到歌单」。"
+                                    else -> "还没有听过的歌曲"
+                                },
+                                14,
+                                muted,
+                                modifier = Modifier.padding(vertical = 22.dp),
+                                lines = 3,
+                            )
+                        }
+                    else {
+                        item { Heading("共 ${songs.size} 首", "播放全部") { nav.play(songs) } }
+                        tracks(nav, songs)
+                        if (e.kind == "history")
+                            item { Option("trash", "清空播放历史") { nav.dialog = "history" } }
                     }
-                if (songs.isEmpty())
-                    item {
-                        Label(
-                            when (e.kind) {
-                                "local" -> "选择音频文件后，音乐会保留在原位置。"
-                                "playlistLocal" -> "从歌曲菜单选择「添加到歌单」。"
-                                else -> "还没有听过的歌曲"
-                            },
-                            14,
-                            muted,
-                            modifier = Modifier.padding(vertical = 22.dp),
-                            lines = 3,
-                        )
-                    }
-                else {
-                    item { Heading("共 ${songs.size} 首", "播放全部") { nav.play(songs) } }
-                    tracks(nav, songs)
-                    if (e.kind == "history")
-                        item { Option("trash", "清空播放历史") { nav.dialog = "history" } }
+                }
+                if (e.kind == "playlistLocal" && songs.isNotEmpty() && nav.p.current != null) LocateButton {
+                    val index = songs.playingIndex(nav.p.current)
+                    if (index < 0) nav.p.message = "当前歌曲不在此歌单中"
+                    else scope.launch { state.animateScrollToItem(index + 2, -state.layoutInfo.viewportSize.height / 3) }
                 }
             }
         }
@@ -394,6 +403,11 @@ fun Settings(nav: Navigation) {
     val p = nav.p
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         SettingsGroup("播放体验") {
+            ExperienceSwitch("volume", "允许与其他应用同时播放", "开启后不主动申请音频焦点，其他应用仍可能暂停播放。", lib.simultaneous) {
+                lib.simultaneous = it
+                lib.saveSettings()
+                p.player.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, !it)
+            }
             ExperienceSettings(p)
             Option("player-play", "播放速度", "${p.speed}×") { nav.sheet = "speed" }
             Option("repeat", "播放模式", modes[p.mode]) { nav.sheet = "mode" }
@@ -416,6 +430,10 @@ fun Settings(nav: Navigation) {
             DownloadSettings(nav)
         }
         SettingsGroup("外观") {
+            ExperienceSwitch("playlist", "隐藏默认收藏", "在首页、我的和添加到歌单列表中隐藏，不影响我喜欢。", lib.hideDefault) {
+                lib.hideDefault = it
+                lib.saveSettings()
+            }
             SettingChoice("moon", "显示模式", mapOf("0" to "跟随系统", "1" to "浅色", "2" to "深色"), lib.theme.toString()) {
                 lib.theme = it.toInt()
                 lib.saveSettings()
@@ -435,7 +453,7 @@ fun Settings(nav: Navigation) {
             }
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Label("黑胶唱片", 15, modifier = Modifier.weight(1f))
-                Switch(p.plugins.vinyl, { p.plugins.setVinylEnabled(it) })
+                Switch(p.plugins.vinyl, { p.plugins.setVinylEnabled(it) }, Modifier.semantics { contentDescription = "黑胶唱片开关" })
             }
             if (p.plugins.vinyl) SettingChoice(
                 "repeat", "唱片转速", listOf(12, 24, 36).associate { it.toString() to "${it}秒/圈" },
