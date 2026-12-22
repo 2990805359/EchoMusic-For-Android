@@ -186,6 +186,34 @@ class AppTest {
     }
 
     @Test
+    fun localPlaylistRemovalNeedsConfirmation() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val lib = service.library
+        val song = Song("离线测试", "歌手", local = "content://music/1", mix = "12", mv = "mv", vip = true)
+        lib.changePlaylist("测试本机歌单", listOf(song, song.copy(title = "第二首", local = "content://music/2")))
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithText("我的").performClick()
+        compose.onNodeWithText("测试本机歌单").performTouchInput { longClick() }
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("测试本机歌单").performClick()
+        compose.onNodeWithContentDescription("离线测试 的更多操作").performClick()
+        compose.onNodeWithText("歌曲评论").assertDoesNotExist()
+        compose.onNodeWithText("观看 MV").assertDoesNotExist()
+        compose.onNodeWithText("从歌单删除歌曲").performClick()
+        compose.runOnIdle { Assert.assertEquals(2, lib.localPlaylist("测试本机歌单").size) }
+        compose.onNodeWithText("确认").performClick()
+        compose.onNodeWithText("第二首").performTouchInput { longClick() }
+        compose.onNodeWithText("删除").performClick()
+        compose.onNodeWithText("确认").performClick()
+        compose.runOnIdle { Assert.assertTrue(lib.localPlaylist("测试本机歌单").isEmpty()) }
+    }
+
+    @Test
     fun longPressAddsMultipleSongsWithoutPlayback() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -204,7 +232,11 @@ class AppTest {
         compose.onNodeWithText("曲目2").performClick()
         compose.onNodeWithText("已选 2").assertIsDisplayed()
         compose.onNodeWithText("批量下载").assertIsDisplayed()
+        compose.onNodeWithText("批量下载").performClick()
+        compose.onNodeWithText("取消").performClick()
+        compose.runOnIdle { Assert.assertTrue(service.downloads.active.isEmpty()) }
         compose.onNodeWithText("添加到歌单").performClick()
+        compose.onNodeWithText("确认").performClick()
         compose.onNodeWithText("收藏测试").performClick()
         compose.runOnIdle {
             Assert.assertEquals(setOf("曲目1", "曲目2"), lib.localPlaylist("收藏测试").map { it.title }.toSet())
@@ -1690,6 +1722,8 @@ class AppTest {
         compose.onNodeWithText("我的").performClick()
         compose.onNodeWithText("本地音乐").performClick()
         compose.onNodeWithText("从设备导入音乐").assertIsDisplayed()
+        compose.onNodeWithText("扫描歌曲").assertIsDisplayed()
+        compose.onNodeWithText("刷新下载").assertIsDisplayed()
         compose.onNodeWithContentDescription("返回").performClick()
         val song = Song("回声", "Echo Music", ms = 205000, local = "content://test/1")
         compose.runOnIdle {

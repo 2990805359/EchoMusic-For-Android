@@ -12,7 +12,7 @@ import androidx.compose.runtime.*
 import kotlinx.coroutines.*
 
 @Composable
-fun AccountActions(nav: Navigation, e: Entry) {
+fun AccountActions(nav: Navigation, e: Entry, onLongDismiss: (() -> Unit)? = null) {
     val lib = nav.library
     val shelf = lib.shelf
     val list = shelf.lists.find { it.entry.id == e.id && it.entry.kind == e.kind }
@@ -22,7 +22,9 @@ fun AccountActions(nav: Navigation, e: Entry) {
             e.id.startsWith("collection_3_${shelf.owner}_")) return
     } else if (list.pinned || list.accountId <= 0) return
     val scope = rememberCoroutineScope()
-    var action by remember(shelf, list) { mutableStateOf("") }
+    var action by remember(shelf, list) { mutableStateOf(
+        if (onLongDismiss == null) "" else if (list?.group == ShelfGroup.OWN) "删除歌单" else "取消收藏"
+    ) }
     var name by remember(shelf, list) { mutableStateOf(e.title) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -33,7 +35,7 @@ fun AccountActions(nav: Navigation, e: Entry) {
             action = "替换封面"
         }
     }
-    Horizontal {
+    if (onLongDismiss == null) Horizontal {
         when {
             list == null -> Pill("收藏到酷狗", "star") { action = "收藏歌单" }
             list.group == ShelfGroup.OWN -> {
@@ -46,7 +48,7 @@ fun AccountActions(nav: Navigation, e: Entry) {
     }
     if (action.isBlank()) return
     val rename = action == "重命名"
-    fun dismiss() { if (!busy) { action = ""; error = ""; name = e.title } }
+    fun dismiss() { if (!busy) { action = ""; error = ""; name = e.title; onLongDismiss?.invoke() } }
     AlertDialog(onDismissRequest = ::dismiss,
         title = { Text(action) },
         text = {
@@ -81,6 +83,11 @@ fun AccountActions(nav: Navigation, e: Entry) {
                         else lib.api.manageList(list, if (rename) name else null)
                         if (lib.shelf === shelf) {
                             nav.p.message = "已完成$action"
+                            if (list != null && action in listOf("删除歌单", "取消收藏")) {
+                                shelf.forget(list)
+                                onLongDismiss?.invoke()
+                                nav.selection.clear()
+                            }
                             if (nav.page == e && list != null && action != "替换封面") nav.back()
                             action = ""
                             shelf.refresh()

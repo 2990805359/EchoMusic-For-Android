@@ -59,12 +59,13 @@ fun Status(r: Remote<*>, empty: String = "暂时没有内容", retry: () -> Unit
 }
 
 @Composable
-fun Track(nav: Navigation, s: Song, card: Boolean = false, onClick: () -> Unit) {
+fun Track(nav: Navigation, original: Song, card: Boolean = false, onClick: () -> Unit) {
+    val s = nav.library.displaySong(original)
     val active = nav.p.current?.id == s.id
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(if (card) tile else Color.Transparent)
+            .background(if (nav.flashing == s.id) tint.copy(alpha = .24f) else if (card) tile else Color.Transparent)
             .combinedClickable(
                 onLongClick = { nav.toggleSelection(s) },
                 onClick = { if (nav.selection.isNotEmpty()) nav.toggleSelection(s) else onClick() },
@@ -96,7 +97,9 @@ fun Track(nav: Navigation, s: Song, card: Boolean = false, onClick: () -> Unit) 
                             .padding(horizontal = 3.dp),
                     )
                 }
-                if (s.vip) badge("VIP", Color(0xffdc7433))
+                if (s.local.isNotEmpty()) badge("本地", tint)
+                else if (s.cloud) Glyph("cloud", 17, tint)
+                else if (s.vip) badge("VIP", Color(0xffdc7433))
                 if (s.quality.isNotEmpty()) badge(s.quality, Color(0xff2597ad))
             }
             Spacer(Modifier.height(3.dp))
@@ -141,11 +144,11 @@ fun LazyListScope.tracks(
 }
 
 @Composable
-fun EntryRow(nav: Navigation, e: Entry) {
+fun EntryRow(nav: Navigation, e: Entry, longPress: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable { nav.open(e) }
+            .combinedClickable(onLongClick = longPress, onClick = { nav.open(e) })
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -609,7 +612,18 @@ fun Catalogue(nav: Navigation, e: Entry) {
     }
     val data = result.data
     Column(Modifier.fillMaxSize()) {
-        if (e.kind == "cloud" && nav.library.signedIn) CloudUpload(nav)
+        if (e.kind == "cloud" && nav.library.signedIn) {
+            CloudUpload(nav)
+            data.space?.let { space ->
+                val context = LocalContext.current
+                fun size(n: Long) = android.text.format.Formatter.formatFileSize(context, n)
+                val used = space.used?.let { "已用 ${size(it)} · " }.orEmpty()
+                Label("${used}总容量 ${size(space.capacity)}", 13, muted, modifier = Modifier.padding(vertical = 6.dp))
+                space.used?.let { bytes ->
+                    LinearProgressIndicator(progress = { bytes.toFloat() / space.capacity }, modifier = Modifier.fillMaxWidth(), color = tint)
+                }
+            }
+        }
         PagedList(nav, e, result) {
             if (e.kind == "album") item { AccountActions(nav, e) }
             if (e.cover.isNotBlank()) item {
@@ -757,6 +771,7 @@ private fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResult
                     // One header and the optional resume slot precede playlist tracks.
                     withFrameNanos { }
                     state.animateScrollToItem(index + 2, -state.layoutInfo.viewportSize.height / 3)
+                    nav.flash(rows[index])
                 }
             }
             if (visible.playingIndex(nav.p.current) >= 0) locate(visible)

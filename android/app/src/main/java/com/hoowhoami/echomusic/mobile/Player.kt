@@ -82,7 +82,7 @@ fun StartButton(p: PlaybackService, full: Boolean) {
 @Composable
 fun MiniPlayer(nav: Navigation) {
     val p = nav.p
-    val s = p.current ?: return
+    val s = nav.library.displaySong(p.current ?: return)
     Column(
         Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
             .shadow(
@@ -118,7 +118,7 @@ fun MiniPlayer(nav: Navigation) {
 @Composable
 fun PlayerScreen(nav: Navigation) {
     val p = nav.p
-    val s = p.current ?: return
+    val s = nav.library.displaySong(p.current ?: return)
     val lib = nav.library
     val pages = LocalPages.current
     val liked = pages.liked(s)
@@ -231,7 +231,7 @@ fun PlayerScreen(nav: Navigation) {
                                     loading && rows != null,
                                     { nav.lyricRevision++ },
                                     Modifier.weight(if (wide) 1.3f else 1f),
-                                    enabled = !loading && s.hash.isNotEmpty(),
+                                    enabled = !loading && (s.hash.isNotEmpty() || s.local.isNotEmpty()),
                                 ) {
                                     LyricView(nav, s, rows, failed)
                                 }
@@ -251,7 +251,7 @@ fun PlayerScreen(nav: Navigation) {
                             nav.addSongs = listOf(s)
                             nav.sheet = "add"
                         }
-                        if (s.mix.isNotEmpty())
+                        if (s.local.isEmpty() && !s.cloud && s.mix.isNotEmpty())
                             Action("message-circle", "评论", Color.White, 23) {
                                 nav.go("歌曲评论", "comments", s.mix)
                             }

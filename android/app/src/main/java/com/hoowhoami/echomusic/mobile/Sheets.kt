@@ -14,29 +14,62 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 
 @Composable
+internal fun ConfirmAction(title: String, message: String, dismiss: () -> Unit, confirm: () -> Unit) {
+    AlertDialog(onDismissRequest = dismiss, title = { Text(title) }, text = { Text(message) },
+        dismissButton = { TextButton(onClick = dismiss) { Text("取消") } },
+        confirmButton = { TextButton(onClick = { dismiss(); confirm() }) { Text("确认") } })
+}
+
+private fun Navigation.editableList(): Entry? = page?.takeIf { e ->
+    e.kind == "playlistLocal" || (e.kind == "mine" && library.shelf.lists.any {
+        it.group == ShelfGroup.OWN && it.entry.kind == e.kind && it.entry.id == e.id
+    })
+}
+
+@Composable
 internal fun SelectionBar(nav: Navigation) {
     val songs = nav.selection.toList()
-    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
-        Action("x", "取消多选", touch = 38) { nav.selection.clear() }
-        if (nav.selectingAll) {
-            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-            Label("正在读取完整歌单…", 14, modifier = Modifier.padding(start = 10.dp))
-            return@Row
+    val entry = nav.editableList()
+    val pages = LocalPages.current
+    var action by remember(nav.page, nav.library.shelf) { mutableStateOf("") }
+    if (action.isNotEmpty()) {
+        val choice = action
+        val message = when (choice) {
+            "删除" -> "从「${entry?.title}」删除选中的 ${songs.size} 首歌曲？原文件会保留。"
+            "批量下载" -> "下载选中歌曲中的 ${songs.count { it.local.isEmpty() && it.hash.isNotBlank() }} 首在线歌曲？"
+            else -> "将选中的 ${songs.size} 首歌曲添加到歌单？"
         }
-        Label("已选 ${songs.size}", 14, modifier = Modifier.weight(1f))
-        nav.selectPlaylist?.let { select ->
-            TextButton(onClick = select, contentPadding = PaddingValues(2.dp)) { Text("全选") }
+        ConfirmAction(choice, message, { action = "" }) {
+            when (choice) {
+                "删除" -> if (entry != null) pages.removeTracks(nav, entry, songs)
+                "批量下载" -> { nav.p.downloads.start(songs); nav.selection.clear() }
+                else -> {
+                    nav.addSongs = songs
+                    nav.actionSong = songs.firstOrNull()
+                    nav.sheet = "add"
+                }
+            }
         }
-        TextButton(contentPadding = PaddingValues(6.dp), onClick = {
-            nav.addSongs = songs
-            nav.actionSong = songs.firstOrNull()
-            nav.sheet = "add"
-        }) { Text("添加到歌单") }
-        if (songs.any { it.local.isEmpty() && it.hash.isNotBlank() })
-            TextButton(contentPadding = PaddingValues(6.dp), onClick = {
-                nav.p.downloads.start(songs)
-                nav.selection.clear()
-            }) { Text("批量下载") }
+    }
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Action("x", "取消多选", touch = 38) { nav.selection.clear() }
+            if (nav.selectingAll) {
+                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                Label("正在读取完整歌单…", 14, modifier = Modifier.padding(start = 10.dp))
+                return@Row
+            }
+            Label("已选 ${songs.size}", 14, modifier = Modifier.weight(1f))
+        }
+        if (!nav.selectingAll) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            nav.selectPlaylist?.let { select ->
+                TextButton(onClick = select, contentPadding = PaddingValues(2.dp)) { Text("全选") }
+            }
+            if (entry != null) TextButton(onClick = { action = "删除" }) { Text("删除") }
+            TextButton(contentPadding = PaddingValues(2.dp), onClick = { action = "添加到歌单" }) { Text("添加到歌单") }
+            if (songs.any { it.local.isEmpty() && it.hash.isNotBlank() })
+                TextButton(contentPadding = PaddingValues(2.dp), onClick = { action = "批量下载" }) { Text("批量下载") }
+        }
     }
 }
 
@@ -82,7 +115,8 @@ fun Sheet(nav: Navigation) {
                 }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     LazyColumn(Modifier.padding(top = 12.dp), state = state, contentPadding = PaddingValues(bottom = 68.dp)) {
-                        itemsIndexed(p.queue) { i, t ->
+                        itemsIndexed(p.queue) { i, original ->
+                            val t = lib.displaySong(original)
                             Row(
                                 Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -98,7 +132,14 @@ fun Sheet(nav: Navigation) {
                                 ) {
                                     Cover(t.cover, 40, 8)
                                     Column(Modifier.padding(start = 10.dp)) {
-                                        Label(t.title, 15, if (i == p.index) tint else ink, true)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Label(t.title, 15, if (i == p.index) tint else ink, true, Modifier.weight(1f, false))
+                                            if (t.local.isNotEmpty()) Label("  本地", 11, tint)
+                                            if (t.cloud) {
+                                                Glyph("cloud", 16, tint)
+                                                Label(t.quality, 11, tint)
+                                            }
+                                        }
                                         Label(t.artist, 12, muted)
                                     }
                                 }
@@ -194,11 +235,11 @@ fun Sheet(nav: Navigation) {
                                     nav.addSongs = listOf(s)
                                     nav.sheet = "add"
                                 }
-                                if (s.mix.isNotEmpty() && !s.cloud)
+                                if (s.local.isEmpty() && s.mix.isNotEmpty() && !s.cloud)
                                     Option("message-circle", "歌曲评论") {
                                         nav.go("歌曲评论", "comments", s.mix)
                                     }
-                                if (s.mv.isNotBlank())
+                                if (s.local.isEmpty() && s.mv.isNotBlank())
                                     Option("video", "观看 MV") { nav.go(s.title, "mv", s.mv) }
                                 if (s.singerId.isNotBlank())
                                     Option("user", "歌手", s.artist) {
@@ -217,6 +258,15 @@ fun Sheet(nav: Navigation) {
                                         )
                                     }
                                 Option("info-circle", "歌曲信息") { nav.sheet = "info" }
+                                if (!nav.full) nav.editableList()?.let { entry ->
+                                    var confirm by remember(entry, s) { mutableStateOf(false) }
+                                    Option("playlist-x", "从歌单删除歌曲") { confirm = true }
+                                    if (confirm) ConfirmAction("从歌单删除歌曲",
+                                        "从「${entry.title}」删除《${s.title}》？原文件会保留。", { confirm = false }) {
+                                        pages.removeTracks(nav, entry, listOf(s))
+                                        close()
+                                    }
+                                }
                                 Option("share", "分享歌曲") {
                                     val url =
                                         if (s.hash.isBlank() || s.cloud) ""
@@ -232,15 +282,6 @@ fun Sheet(nav: Navigation) {
                                     ctx.startActivity(Intent.createChooser(send, "分享歌曲"))
                                     close()
                                 }
-                                if (nav.page?.kind == "playlistLocal")
-                                    Option("playlist-x", "从此歌单移除") {
-                                        val name = nav.page!!.id
-                                        lib.changePlaylist(
-                                            name,
-                                            lib.localPlaylist(name).filterNot { it.id == s.id },
-                                        )
-                                        close()
-                                    }
                                 if (nav.page?.kind == "local" && s.local.isNotEmpty())
                                     Option("playlist-x", "从本地列表移除", "保留原文件") {
                                         lib.local = lib.local.filterNot { it.id == s.id }

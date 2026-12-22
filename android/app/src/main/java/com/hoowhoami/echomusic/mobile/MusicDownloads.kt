@@ -61,12 +61,43 @@ internal fun DownloadAction(nav: Navigation, song: Song) {
     } else Action("download", "下载歌曲", Color.White, 23) { nav.actionSong = song; nav.sheet = "download" }
 }
 
+internal class DownloadTask(val song: Song) {
+    var bytes by mutableLongStateOf(0L)
+    var total by mutableLongStateOf(-1L)
+    var speed by mutableLongStateOf(0L)
+    var started by mutableStateOf(false)
+    @Volatile var call: okhttp3.Call? = null
+    @Volatile var cancelled = false
+        private set
+    var finishing by mutableStateOf(false)
+        private set
+
+    @Synchronized fun cancel() {
+        if (finishing) return
+        cancelled = true
+        call?.cancel()
+    }
+
+    fun check() { if (cancelled) throw CancellationException("已取消下载") }
+
+    @Synchronized fun finish() {
+        check()
+        finishing = true
+    }
+}
+
 class MusicDownloads(
     private val service: PlaybackService,
     private val scope: CoroutineScope,
     private val client: OkHttpClient = OkHttpClient.Builder().mediaTransport().build(),
 ) {
-    internal val active = mutableStateMapOf<String, Unit>()
+    internal val active = mutableStateMapOf<String, DownloadTask>()
+
+    internal fun cancel(task: DownloadTask) {
+        if (active[task.song.id] !== task || task.finishing) return
+        task.cancel()
+        if (!task.started) active.remove(task.song.id)
+    }
 
     private val slots = kotlinx.coroutines.sync.Semaphore(2)
 
@@ -85,7 +116,7 @@ class MusicDownloads(
             service.message = "没有可新增的下载任务"
             return
         }
-        targets.forEach { active[it.id] = Unit }
+        val tasks = targets.map { DownloadTask(it).also { task -> active[it.id] = task } }
         val shelf = lib.shelf
         scope.launch {
             var saved = 0
@@ -95,9 +126,13 @@ class MusicDownloads(
             var skipped = songs.size - targets.size
             var detail = ""
             if (songs.size > 1) service.message = "开始下载 ${targets.size} 首 · ${qualityNames[quality]}"
-            for (song in targets) {
+            var cancelled = 0
+            for (task in tasks) {
+                val song = task.song
                 try {
                     slots.withPermit {
+                        task.check()
+                        task.started = true
                         if (lib.shelf !== shelf) throw MusicError("账号已切换，下载已停止")
                         val options = if (song.cloud || quality == "128") emptyMap() else try {
                             lib.api.qualitiesFor(song)
@@ -106,8 +141,10 @@ class MusicDownloads(
                             emptyMap()
                         }
                         if (lib.shelf !== shelf) throw MusicError("账号已切换，下载已停止")
+                        task.check()
                         val routes = lib.api.playbackRoutes(song, quality, download = true, fallback = fallback,
                             downloadOptions = options)
+                        task.check()
                         val level = routes.quality ?: "original"
                         val existing = lib.local.firstOrNull { it.downloadedLevel == level && it.matchesLiked(song) }
                         if (existing != null && withContext(Dispatchers.IO) {
@@ -117,7 +154,7 @@ class MusicDownloads(
                             actual = level
                         } else {
                             val track = song.copy(downloadedLevel = level, quality = qualityNames[level] ?: "云盘原文件")
-                            val uri = save(track, tree, routes, options[level]?.optLong("size") ?: 0L)
+                            val uri = save(track, tree, routes, options[level]?.optLong("size") ?: 0L, task)
                             lib.addDownload(track, uri)
                             actual = level
                             routes.fallbackQuality?.let {
@@ -129,6 +166,7 @@ class MusicDownloads(
                     }
                 } catch (ex: Exception) {
                     ensureActive()
+                    if (task.cancelled) { cancelled++; continue }
                     failed++
                     detail = when (ex) {
                         is MusicError -> ex.message.orEmpty()
@@ -136,11 +174,12 @@ class MusicDownloads(
                         else -> "下载失败，请检查网络、下载位置及剩余空间"
                     }
                 } finally {
-                    active.remove(song.id)
+                    if (active[song.id] === task) active.remove(song.id)
                 }
             }
             service.message = when {
-                songs.size > 1 -> "已下载 $saved 首，跳过 $skipped 首，失败 $failed 首" + if (switched > 0) "，其中 $switched 首使用备用音质" else ""
+                songs.size > 1 -> "已下载 $saved 首，跳过 $skipped 首，失败 $failed 首，取消 $cancelled 首" + if (switched > 0) "，其中 $switched 首使用备用音质" else ""
+                cancelled > 0 -> "已取消下载"
                 failed > 0 -> detail
                 saved > 0 -> "《${targets.first().title}》已下载到本地音乐" + " · ${qualityNames[actual] ?: "云盘原文件"}" + if (switched > 0) "（备用音质）" else ""
                 else -> "本地已有该版本 · ${qualityNames[actual] ?: "云盘原文件"}"
@@ -148,27 +187,31 @@ class MusicDownloads(
         }
     }
 
-    internal suspend fun save(song: Song, tree: Uri?, routes: AudioRoutes, expectedSize: Long = 0): Uri {
+    internal suspend fun save(song: Song, tree: Uri?, routes: AudioRoutes, expectedSize: Long = 0, task: DownloadTask? = null): Uri {
         if (routes.preview) throw MusicError("试听片段不能下载")
         return withContext(Dispatchers.IO) {
             val temp = File.createTempFile("music-", ".part", service.cacheDir)
             try {
-                val format = fetch(routes.candidates(true), temp)
+                val format = fetch(routes.candidates(true), temp, task, expectedSize)
                 if (!matchesDownload(routes.quality, format.extension, temp.length(), expectedSize, song.ms))
                     throw MusicError("返回的音频与所选音质不符，未保存，请更换音质重试")
-                storeAudio(service, tree, song, temp, format)
+                task?.check()
+                storeAudio(service, tree, song, temp, format, task)
             } finally {
                 temp.delete()
             }
         }
     }
 
-    private suspend fun fetch(urls: List<String>, temp: File): DownloadFormat {
+    private suspend fun fetch(urls: List<String>, temp: File, task: DownloadTask?, expected: Long): DownloadFormat {
         for (url in urls) {
             currentCoroutineContext().ensureActive()
             try {
                 val request = Request.Builder().url(url).header("User-Agent", "EchoMusic/${BuildConfig.VERSION_NAME} (Android)").build()
-                client.newCall(request).execute().use { response ->
+                val call = client.newCall(request)
+                task?.call = call
+                task?.check()
+                call.execute().use { response ->
                     if (response.code == 206) {
                         val range = response.header("Content-Range").orEmpty()
                         val total = range.substringAfterLast('/').toLongOrNull() ?: return@use
@@ -179,10 +222,27 @@ class MusicDownloads(
                     val source = body.source()
                     if (!source.request(12)) return@use
                     val format = audioFormat(source.peek().readByteArray(12)) ?: return@use
-                    val count = temp.outputStream().use { body.byteStream().copyAudio(it) }
+                    task?.total = body.contentLength().takeIf { it > 0 } ?: expected
+                    task?.bytes = 0L
+                    task?.speed = 0L
+                    var last = android.os.SystemClock.elapsedRealtime()
+                    var previous = 0L
+                    val count = temp.outputStream().use { out ->
+                        body.byteStream().copyAudio(out, task) { bytes ->
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            if (task != null && now - last >= 350) {
+                                task.speed = (bytes - previous) * 1000 / (now - last)
+                                task.bytes = bytes
+                                previous = bytes
+                                last = now
+                            }
+                        }
+                    }
+                    task?.bytes = count
                     if (count > 12 && (body.contentLength() < 0 || count == body.contentLength())) return format
                 }
             } catch (_: IOException) {
+                task?.check()
                 // A new route always starts from an empty staging file.
             }
         }
@@ -215,19 +275,21 @@ internal fun audioFormat(header: ByteArray): DownloadFormat? {
     }
 }
 
-private suspend fun InputStream.copyAudio(out: OutputStream): Long {
+private suspend fun InputStream.copyAudio(out: OutputStream, task: DownloadTask?, report: (Long) -> Unit = {}): Long {
     val buffer = ByteArray(65536)
     var total = 0L
     while (true) {
         currentCoroutineContext().ensureActive()
+        task?.check()
         val n = read(buffer)
         if (n < 0) return total
         total += n
         out.write(buffer, 0, n)
+        report(total)
     }
 }
 
-internal suspend fun storeAudio(context: Context, tree: Uri?, song: Song, temp: File, format: DownloadFormat): Uri {
+internal suspend fun storeAudio(context: Context, tree: Uri?, song: Song, temp: File, format: DownloadFormat, task: DownloadTask? = null): Uri {
     val resolver = context.contentResolver
     val base = listOf(song.artist, song.title).filter { it.isNotBlank() }.joinToString(" - ")
         .map { if (it < ' ' || it in "/\\:*?\"<>|") '_' else it }.joinToString("")
@@ -261,8 +323,9 @@ internal suspend fun storeAudio(context: Context, tree: Uri?, song: Song, temp: 
     try {
         val output = if (uri.scheme == "file") File(requireNotNull(uri.path)).outputStream()
             else resolver.openOutputStream(uri, "w") ?: throw IOException()
-        output.use { out -> temp.inputStream().use { it.copyAudio(out) } }
+        output.use { out -> temp.inputStream().use { it.copyAudio(out, task) } }
         currentCoroutineContext().ensureActive()
+        task?.finish()
         if (tree == null && Build.VERSION.SDK_INT >= 29) {
             val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             if (resolver.update(uri, ready, null, null) != 1) throw IOException()

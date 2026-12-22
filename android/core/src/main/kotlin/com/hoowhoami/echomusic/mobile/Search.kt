@@ -11,6 +11,15 @@ fun JSONObject.suggestions(): List<String> =
         .filter { it.isNotBlank() }
         .distinctBy { it.lowercase() }
 
+data class CloudSpace(val capacity: Long, val used: Long?)
+
+fun JSONObject.cloudSpace(): CloudSpace? {
+    val total = text("max_size", "capacity", "total_space").toLongOrNull()?.takeIf { it > 0 } ?: return null
+    val available = text("availble_size", "available_size", "available").toLongOrNull()?.takeIf { it in 0..total }
+    val used = text("used_size", "used_space").toLongOrNull()?.takeIf { it in 0..total }
+    return CloudSpace(total, used ?: available?.let { total - it })
+}
+
 data class PagedResults(
     val songs: List<Song> = emptyList(),
     val entries: List<Entry> = emptyList(),
@@ -19,6 +28,7 @@ data class PagedResults(
     val more: Boolean = false,
     val bytes: Long = 0,
     val total: Int? = null,
+    val space: CloudSpace? = null,
 ) {
     val count get() = songs.size + entries.size + comments.size
 }
@@ -91,7 +101,9 @@ suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults, fillCollection: Bo
             response.optInt("sourceRowCount", rows.size) else rows.size
         val next = (page - 1) * size + consumed
         val playlist = e.kind == "mine" || e.kind == "playlist"
-        val total = if (playlist) maxOf(response.trackTotal() ?: -1, previous.total ?: -1) else response.child("data").optInt(if (e.kind == "replies") "comments_num" else "total",
+        val total = if (e.kind == "cloud") response.child("data").text("list_count", "count", "total").toIntOrNull()
+            ?: previous.total ?: -1
+        else if (playlist) maxOf(response.trackTotal() ?: -1, previous.total ?: -1) else response.child("data").optInt(if (e.kind == "replies") "comments_num" else "total",
             response.optInt("comments_num", response.child("data").optInt("total", response.optInt("total", -1))))
         val batch = when (category) {
             "song" -> PagedResults(songs = (previous.songs + rows.mapNotNull {
@@ -109,6 +121,7 @@ suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults, fillCollection: Bo
         // still establish that more rows exist. Never loop on a repeated page.
         val hasNext = if (total > 0) next < total else consumed >= size
         batch.copy(
+            space = if (e.kind == "cloud") response.child("data").cloudSpace() ?: response.cloudSpace() ?: previous.space else null,
             offset = next,
             total = total.takeIf { it > 0 },
             more = pageable && hasNext && consumed > 0 && batch.count > previous.count,

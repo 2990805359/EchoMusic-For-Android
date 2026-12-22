@@ -50,12 +50,12 @@ fun LyricOptions(nav: Navigation) {
             nav.p.statusLyrics.hide()
             nav.sheet = ""
         }
-        if (song.hash.isNotEmpty()) {
+        if (song.hash.isNotEmpty() || song.local.isNotEmpty()) {
             Option("search", "选择在线歌词版本", if (loading) "读取中…" else "") {
                 if (!loading) scope.launch {
                     loading = true
                     try {
-                        choices = lib.api.lyricChoices(song)
+                        choices = lib.api.lyricChoices(lib.metadata.match(song) ?: song)
                         status = if (choices.isEmpty()) "暂无其他版本" else ""
                     } catch (e: Exception) { status = e.readable() }
                     finally { loading = false }

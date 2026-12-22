@@ -115,7 +115,11 @@ fun Mine(nav: Navigation) {
                     if (rows.isNotEmpty() && (filter == "全部" || filter == name)) {
                         item { Heading("${group.label} · ${rows.size}") }
                         items(rows, key = { "${it.entry.kind}:${it.entry.id}" }) {
-                            EntryRow(nav, it.entry)
+                            val row = it
+                            var confirm by remember(row) { mutableStateOf(false) }
+                            val editable = !row.pinned && row.accountId > 0 && !shelf.loading && shelf.error.isEmpty()
+                            EntryRow(nav, row.entry, if (editable) ({ confirm = true }) else null)
+                            if (confirm && editable) AccountActions(nav, row.entry) { confirm = false }
                         }
                     }
                 }
@@ -134,6 +138,10 @@ fun Mine(nav: Navigation) {
                 }
                 items(lib.playlists) { name ->
                     val songs = remember(name, lib.revision) { lib.localPlaylist(name) }
+                    var confirm by remember(name) { mutableStateOf(false) }
+                    if (confirm) ConfirmAction("删除歌单", "删除本机歌单「$name」？原文件会保留。", { confirm = false }) {
+                        lib.changePlaylist(name, null)
+                    }
                     EntryRow(
                         nav,
                         Entry(
@@ -142,7 +150,7 @@ fun Mine(nav: Navigation) {
                             name,
                             "${songs.size} 首",
                             songs.firstOrNull()?.cover.orEmpty(),
-                        ),
+                        ), { confirm = true },
                     )
                 }
             }
@@ -208,42 +216,52 @@ fun Page(nav: Navigation, e: Entry) {
             }
             val state = rememberLazyListState()
             val scope = rememberCoroutineScope()
-            Box(Modifier.fillMaxSize()) {
-                LazyColumn(Modifier.fillMaxSize(), state = state) {
-                    if (e.kind == "local")
-                        item {
-                            Option(
-                                "music-plus",
-                                if (nav.importing) "正在导入…" else "从设备导入音乐",
-                                "可多选",
-                                action = nav.pickMusic,
-                            )
+            Column(Modifier.fillMaxSize()) {
+                if (e.kind == "local") LocalTools(nav)
+                Box(Modifier.weight(1f)) {
+                    LazyColumn(Modifier.fillMaxSize(), state = state) {
+                        if (e.kind == "local") {
+                            item {
+                                Option(
+                                    "music-plus",
+                                    if (nav.importing) "正在导入…" else "从设备导入音乐",
+                                    "可多选",
+                                    action = nav.pickMusic,
+                                )
+                            }
+                            items(nav.p.downloads.active.values.toList(), key = { it.song.id }) { task ->
+                                DownloadRow(nav, task)
+                            }
                         }
-                    if (songs.isEmpty())
-                        item {
-                            Label(
-                                when (e.kind) {
-                                    "local" -> "选择音频文件后，音乐会保留在原位置。"
-                                    "playlistLocal" -> "从歌曲菜单选择「添加到歌单」。"
-                                    else -> "还没有听过的歌曲"
-                                },
-                                14,
-                                muted,
-                                modifier = Modifier.padding(vertical = 22.dp),
-                                lines = 3,
-                            )
+                        if (songs.isEmpty() && (e.kind != "local" || nav.p.downloads.active.isEmpty()))
+                            item {
+                                Label(
+                                    when (e.kind) {
+                                        "local" -> "选择音频文件后，音乐会保留在原位置。"
+                                        "playlistLocal" -> "从歌曲菜单选择「添加到歌单」。"
+                                        else -> "还没有听过的歌曲"
+                                    },
+                                    14,
+                                    muted,
+                                    modifier = Modifier.padding(vertical = 22.dp),
+                                    lines = 3,
+                                )
+                            }
+                        else if (songs.isNotEmpty()) {
+                            item { Heading("共 ${songs.size} 首", "播放全部") { nav.play(songs) } }
+                            tracks(nav, songs)
+                            if (e.kind == "history")
+                                item { Option("trash", "清空播放历史") { nav.dialog = "history" } }
                         }
-                    else {
-                        item { Heading("共 ${songs.size} 首", "播放全部") { nav.play(songs) } }
-                        tracks(nav, songs)
-                        if (e.kind == "history")
-                            item { Option("trash", "清空播放历史") { nav.dialog = "history" } }
                     }
-                }
-                if (e.kind == "playlistLocal" && songs.isNotEmpty() && nav.p.current != null) LocateButton {
-                    val index = songs.playingIndex(nav.p.current)
-                    if (index < 0) nav.p.message = "当前歌曲不在此歌单中"
-                    else scope.launch { state.animateScrollToItem(index + 2, -state.layoutInfo.viewportSize.height / 3) }
+                    if (e.kind == "playlistLocal" && songs.isNotEmpty() && nav.p.current != null) LocateButton {
+                        val index = songs.playingIndex(nav.p.current)
+                        if (index < 0) nav.p.message = "当前歌曲不在此歌单中"
+                        else scope.launch {
+                            state.animateScrollToItem(index + 2, -state.layoutInfo.viewportSize.height / 3)
+                            nav.flash(songs[index])
+                        }
+                    }
                 }
             }
         }

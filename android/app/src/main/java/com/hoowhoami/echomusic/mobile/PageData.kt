@@ -181,6 +181,7 @@ internal class PageCache(
     }
 
     fun liked(song: Song): Boolean {
+        if (song.local.isNotEmpty() || song.cloud) return false
         val (mixes, hashes) = likedIndex
         return song.mix in mixes || hashes[song.hash.lowercase()]?.any { it.matchesLiked(song) } == true
     }
@@ -234,6 +235,34 @@ internal class PageCache(
     fun style(tag: String) = json(listOf("style", tag)) {
         if (tag.isEmpty()) api.call("everyday_style_recommend")
         else api.call("everyday_style_recommend", obj("tagids" to tag))
+    }
+
+    private val removing = mutableSetOf<Entry>()
+
+    fun removeTracks(nav: Navigation, entry: Entry, songs: List<Song>) {
+        val lib = nav.library
+        val shelf = lib.shelf
+        if (!removing.add(entry)) return
+        scope.launch {
+            try {
+                if (entry.kind == "playlistLocal") {
+                    if (entry.id !in lib.playlists) return@launch
+                    val ids = songs.map { it.id }.toSet()
+                    lib.changePlaylist(entry.id, lib.localPlaylist(entry.id).filterNot { it.id in ids })
+                } else {
+                    if (lib.shelf !== shelf) return@launch
+                    api.removeTracks(entry, songs)
+                    if (lib.shelf !== shelf) return@launch
+                    playlistChanged(entry)
+                    shelf.refresh()
+                }
+                if (nav.page == entry) nav.selection.clear()
+                nav.p.message = "已从歌单删除 ${songs.size} 首歌曲"
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                nav.p.message = e.readable()
+            } finally { removing.remove(entry) }
+        }
     }
 
     fun playlistChanged(entry: Entry) {

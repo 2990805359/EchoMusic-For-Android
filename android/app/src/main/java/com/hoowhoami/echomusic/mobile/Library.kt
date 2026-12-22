@@ -76,6 +76,7 @@ class Library(
                 installation,
                 { account ?: JSONObject() },
             )
+    internal val metadata = SongMetadata(api)
     var shelf by mutableStateOf(AccountShelf(account?.text("userid").orEmpty(), prefs))
         internal set
 
@@ -131,7 +132,7 @@ class Library(
     }
 
     fun addDownload(song: Song, uri: Uri) {
-        val track = song.copy(local = uri.toString(), cloud = false, file = "")
+        val track = song.copy(local = uri.toString(), cloud = false, file = "", vip = false)
         local = (listOf(track) + local).distinctBy { it.id }
         save("local", local)
     }
@@ -208,12 +209,13 @@ class Library(
     fun add(name: String, s: Song) =
         changePlaylist(name, (localPlaylist(name) + s).distinctBy { it.id })
 
-    suspend fun import(uris: List<Uri>): List<Song> {
+    suspend fun import(uris: List<Uri>, persist: Boolean = true): List<Song> {
         val songs =
             withContext(Dispatchers.IO) {
                 uris.mapNotNull { uri ->
+                    ensureActive()
                     runCatching {
-                            context.contentResolver.takePersistableUriPermission(
+                            if (persist) context.contentResolver.takePersistableUriPermission(
                                 uri,
                                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
                             )
@@ -246,12 +248,13 @@ class Library(
                                         f.writeBytes(image)
                                         Uri.fromFile(f).toString()
                                     } else ""
+                                val stem = name.substringBeforeLast('.')
                                 Song(
-                                    tag(MediaMetadataRetriever.METADATA_KEY_TITLE).ifEmpty {
-                                        name.substringBeforeLast('.')
+                                    tag(MediaMetadataRetriever.METADATA_KEY_TITLE).ifBlank {
+                                        stem.substringAfter(" - ")
                                     },
                                     tag(MediaMetadataRetriever.METADATA_KEY_ARTIST).ifEmpty {
-                                        "未知歌手"
+                                        stem.substringBefore(" - ", "未知歌手")
                                     },
                                     album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
                                     cover = cover,
@@ -268,7 +271,7 @@ class Library(
                         .getOrNull()
                 }
             }
-        local = (songs + local).distinctBy { it.id }
+        local = (local.filter { it.downloadedLevel.isNotBlank() } + songs + local).distinctBy { it.id }
         save("local", local)
         return songs
     }
@@ -285,6 +288,15 @@ class Library(
                 when {
                     prefs.getString("lyricsMode:" + s.id, "") == "selected" && chosenLyrics(s).exists() -> chosenLyrics(s).readText()
                     prefs.getString("lyricsMode:" + s.id, "") != "auto" && f.exists() -> f.readText()
+                    s.cloud || s.local.isNotBlank() -> {
+                        val embedded = if (s.local.isNotBlank() && prefs.getString("lyricsMode:" + s.id, "") != "auto")
+                            runCatching { context.contentResolver.openInputStream(Uri.parse(s.local))?.use(::embeddedLyrics) }.getOrNull()
+                        else null
+                        embedded ?: run {
+                            val target = if (s.downloadedLevel.isNotBlank() && s.hash.isNotBlank()) s else metadata.match(s) ?: s
+                            if (target.hash.isNotEmpty()) api.lyric(target) else ""
+                        }
+                    }
                     s.hash.isNotEmpty() -> api.lyric(s)
                     else -> ""
                 }
@@ -352,6 +364,13 @@ class AccountShelf(val owner: String, private val preferences: android.content.S
     var revision by mutableIntStateOf(0)
         private set
 
+    private val removed = mutableSetOf<Long>()
+
+    fun forget(list: AccountList) {
+        removed.add(list.accountId)
+        lists = lists.filterNot { it.accountId == list.accountId }
+    }
+
     fun refresh() {
         revision++
     }
@@ -363,7 +382,8 @@ class AccountShelf(val owner: String, private val preferences: android.content.S
         try {
             val result = api.accountPlaylists(owner)
             currentCoroutineContext().ensureActive()
-            lists = result
+            removed.retainAll(result.map { it.accountId }.toSet())
+            lists = result.filterNot { it.accountId in removed }
         } catch (ex: Exception) {
             currentCoroutineContext().ensureActive()
             error = ex.readable()

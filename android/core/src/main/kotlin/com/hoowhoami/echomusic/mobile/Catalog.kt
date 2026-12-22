@@ -212,7 +212,7 @@ data class Song(
                 dur,
                 mv = field("MVHash", "mvhash", "video_hash", "mv_hash"),
                 cloud = cloud,
-                file = if (cloud) field("fileid", "file_id", "audio_id")
+                file = if (cloud) field("audio_id", "audioid", "fileid", "file_id")
                     else raw.text("fileid", "file_id").ifBlank { field("fileid", "file_id") },
                 singerId =
                     persons.firstOrNull()?.text("id", "author_id", "singerid").orEmpty().ifEmpty {
@@ -222,12 +222,28 @@ data class Song(
                     releaseYear(it.text("audio_publish_date", "publish_date", "publish_time", "publishtime", "PublishTime",
                         "PublishDate", "publishdate", "release_date", "publish_year", "year"))
                 }.firstOrNull { it.isNotEmpty() }.orEmpty(),
-                quality = highestQuality(listOf(r, a, raw, base, extra).distinct()),
+                quality = if (cloud) cloudQuality(field("bitrate", "bit_rate"), field("ext", "extendname")
+                    .ifBlank { field("filename", "file_name", "name").substringAfterLast('.', "") })
+                    else highestQuality(listOf(r, a, raw, base, extra).distinct()),
                 highHash = high?.first.orEmpty(),
                 highBytes = high?.second ?: 0L,
                 vip = privilege == "10" && payType == "3",
             )
         }
+    }
+}
+
+internal fun cloudQuality(rate: String, extension: String): String {
+    val value = rate.toIntOrNull() ?: 0
+    val kbps = if (value > 10000) value / 1000 else value
+    return when {
+        value == 5 -> "Hi-Res"
+        value == 4 || extension.lowercase() in setOf("flac", "ape", "alac") -> "SQ"
+        value == 3 -> "HQ"
+        value in 1..2 -> "标准"
+        kbps >= 16 -> "$kbps kbps"
+        extension.lowercase() in setOf("mp3", "wav", "m4a", "aac", "ogg", "opus") -> extension.uppercase()
+        else -> "原文件"
     }
 }
 

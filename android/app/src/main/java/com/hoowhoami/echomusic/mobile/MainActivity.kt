@@ -464,6 +464,24 @@ class Navigation(val p: PlaybackService) {
         else searchType = "song"
     }
 
+    var flashing by mutableStateOf<String?>(null)
+    private var flashRequest = 0
+    suspend fun flash(song: Song) {
+        val request = ++flashRequest
+        try {
+            repeat(2) {
+                if (flashRequest != request) return
+                flashing = song.id
+                kotlinx.coroutines.delay(250)
+                if (flashRequest != request) return
+                flashing = null
+                kotlinx.coroutines.delay(170)
+            }
+        } finally {
+            if (request == flashRequest) flashing = null
+        }
+    }
+
     fun more(s: Song) {
         actionSong = s
         addSongs = listOf(s)

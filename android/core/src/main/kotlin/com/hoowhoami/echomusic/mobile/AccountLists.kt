@@ -198,15 +198,19 @@ fun Song.matchesLiked(other: Song): Boolean =
         mix == other.mix
     else hash.isNotBlank() && hash.equals(other.hash, ignoreCase = true)
 
+suspend fun KuGou.removeTracks(entry: Entry, songs: List<Song>) {
+    require(entry.kind == "mine" && songs.isNotEmpty())
+    val ids = songs.map { song ->
+        require(song.local.isEmpty() && !song.cloud)
+        song.file.toLongOrNull()?.takeIf { it > 0 } ?: throw MusicError("缺少歌单歌曲编号，请刷新后重试")
+    }
+    val result = call("playlist_tracks_del", obj("listid" to entry.id, "fileids" to ids.distinct().joinToString(",")))
+    if (result.optInt("status") != 1) throw MusicError("酷狗未确认歌单更新，请刷新后重试")
+}
+
 suspend fun KuGou.changeTrack(entry: Entry, song: Song, remove: Boolean = false) {
     require(entry.kind == "mine")
-    val result = if (remove) {
-        if ((song.file.toLongOrNull() ?: 0) <= 0) throw MusicError("缺少歌单歌曲编号，请刷新后重试")
-        call("playlist_tracks_del", obj("listid" to entry.id, "fileids" to song.file))
-    } else {
-        return addTracks(entry, listOf(song))
-    }
-    if (result.optInt("status") != 1) throw MusicError("酷狗未确认歌单更新，请刷新后重试")
+    if (remove) removeTracks(entry, listOf(song)) else addTracks(entry, listOf(song))
 }
 
 suspend fun KuGou.addTracks(entry: Entry, songs: List<Song>) {
