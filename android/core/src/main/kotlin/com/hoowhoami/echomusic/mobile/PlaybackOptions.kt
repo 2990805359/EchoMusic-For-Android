@@ -8,9 +8,29 @@ val viperNames = linkedMapOf("viper_tape" to "蝰蛇母带", "viper_clear" to "�
 suspend fun KuGou.qualitiesFor(song: Song): Map<String, JSONObject> {
     val response = call("privilege_lite", obj("hash" to song.hash, "album_id" to song.albumId))
     if (response.optInt("status") != 1) return emptyMap()
-    return response.optJSONArray("quality_vip").objects()
+    val options = response.optJSONArray("quality_vip").objects()
         .firstOrNull { it.text("hash").equals(song.hash, true) }
-        ?.optJSONArray("qualities").objects().associateBy { it.text("quality") }
+        ?.optJSONArray("qualities").objects().associateBy { it.text("quality") }.toMutableMap()
+    val resources = response.optJSONArray("data").objects()
+    val resource = resources.firstOrNull { it.text("hash").equals(song.hash, true) }
+        ?: resources.singleOrNull()?.takeIf { it.text("hash").isBlank() }
+    val raw = resource?.optJSONArray("relate_goods").objects().firstOrNull {
+        it.optInt("level") == 6 || it.text("quality").lowercase() in listOf("high", "res", "hires", "hi-res")
+    }
+    val high = options["high"] ?: options.values.firstOrNull { it.optInt("level") == 6 }
+    val hash = high?.text("hash").orEmpty().ifBlank { raw?.text("hash").orEmpty() }.ifBlank { song.highHash }
+    if (hash.isNotBlank()) {
+        val info = high ?: obj("quality" to "high")
+        val details = raw?.takeIf { it.text("hash").equals(hash, true) }
+        val size = sequenceOf(info, details, details?.child("info")).filterNotNull()
+            .map { it.text("size", "filesize", "file_size").toLongOrNull() ?: 0L }.firstOrNull { it > 0 }
+            ?: song.highBytes.takeIf { hash.equals(song.highHash, true) } ?: 0L
+        info.put("hash", hash).put("exists", true).put("size", size)
+        if (size > 0 && info.text("size_text").isBlank())
+            info.put("size_text", String.format(java.util.Locale.ROOT, "%.1fM", size / 1048576.0))
+        options["high"] = info
+    }
+    return options
 }
 
 fun qualityRestriction(id: String, info: JSONObject?, terms: List<VipTerm>): String {

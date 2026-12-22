@@ -677,6 +677,7 @@ private fun EchoContent(nav: Navigation) {
                                         page.kind !in
                                             setOf(
                                                 "settings",
+                                                "statusLyrics",
                                                 "extensions",
                                                 "login",
                                                 "recognize",

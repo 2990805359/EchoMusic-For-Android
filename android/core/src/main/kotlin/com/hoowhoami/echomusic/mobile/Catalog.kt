@@ -47,6 +47,8 @@ data class Song(
     val vip: Boolean = false,
     val year: String = "",
     val downloadedLevel: String = "",
+    val highHash: String = "",
+    val highBytes: Long = 0,
 ) {
     val id
         get() = local.ifEmpty { (if (cloud) "cloud:" else "kg:") + hash.lowercase() + ":" + mix }
@@ -70,6 +72,8 @@ data class Song(
             "vip" to vip,
             "year" to year,
             "downloadedLevel" to downloadedLevel,
+            "highHash" to highHash,
+            "highBytes" to highBytes,
         )
 
     companion object {
@@ -92,6 +96,8 @@ data class Song(
                 j.optBoolean("vip"),
                 j.text("year"),
                 j.text("downloadedLevel"),
+                j.text("highHash"),
+                j.optLong("highBytes"),
             )
 
         // Search, chart, FM, artist, album and saved playlist responses use different schemas.
@@ -105,6 +111,12 @@ data class Song(
             val base = r.child("base")
             val extra =
                 r.optJSONObject("trans_param") ?: r.child("copyright").child("trans_param_departed")
+            val high = sequenceOf(r, a, raw, base, extra).mapNotNull { item ->
+                val res = item.child("Res")
+                val hash = res.text("Hash", "hash").ifBlank { item.text("hash_high", "ResHash", "reshash") }
+                if (hash.isBlank()) null else hash to (res.text("FileSize", "filesize", "size")
+                    .ifBlank { item.text("filesize_high", "ResFileSize", "resfilesize") }.toLongOrNull() ?: 0L)
+            }.firstOrNull()
             val goods = r.optJSONArray("relate_goods")?.optJSONObject(0) ?: JSONObject()
             fun field(vararg names: String) =
                 sequenceOf(r, base, a, extra, goods, goods.child("info"))
@@ -211,6 +223,8 @@ data class Song(
                         "PublishDate", "publishdate", "release_date", "publish_year", "year"))
                 }.firstOrNull { it.isNotEmpty() }.orEmpty(),
                 quality = highestQuality(listOf(r, a, raw, base, extra).distinct()),
+                highHash = high?.first.orEmpty(),
+                highBytes = high?.second ?: 0L,
                 vip = privilege == "10" && payType == "3",
             )
         }
@@ -300,6 +314,7 @@ data class Entry(
     val sub: String = "",
     val cover: String = "",
     val trackCount: Int? = null,
+    val commentCode: String = "",
 )
 
 // Use the desktop client's shared link format and only include public catalog IDs.

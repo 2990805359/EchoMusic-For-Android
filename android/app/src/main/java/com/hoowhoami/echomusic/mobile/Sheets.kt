@@ -310,7 +310,10 @@ fun Sheet(nav: Navigation) {
                             }
                         "info" ->
                             if (s != null) {
-                                Heading("歌曲信息")
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Action("arrow-left", "返回歌曲详情") { nav.sheet = "song" }
+                                    Heading("歌曲信息")
+                                }
                                 val year by produceState(s.year, s.id) {
                                     value = s.year
                                     if (s.year.isBlank() && s.local.isEmpty() && s.albumId.toLongOrNull() != null) {

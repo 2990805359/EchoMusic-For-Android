@@ -12,7 +12,7 @@
 [下载最新版](../../releases/latest) · [全部版本](../../releases) · [更新日志](docs/versions.md) · [功能对照](android/PARITY.md)
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](android/app/build.gradle)
-[![Version](https://img.shields.io/badge/version-0.1.29-4C8DFF)](../../releases/tag/v0.1.29)
+[![Version](https://img.shields.io/badge/version-0.1.30-4C8DFF)](../../releases/tag/v0.1.30)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white)](android/build.gradle)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Status](https://img.shields.io/badge/status-%E6%B5%8B%E8%AF%95%E7%89%88-orange)](../../releases)
@@ -36,7 +36,7 @@
 
 ## 📥 下载与安装
 
-前往 [Releases](../../releases) 下载标准版 `EchoMusic-Android-0.1.29-standard.apk`。应用 ID 为 `com.hoowhoami.echomusic.mobile`。覆盖安装前请备份本机歌单和设置。各版本发布说明提供源码链接和安装包 SHA-256。
+前往 [Releases](../../releases) 下载标准版 `EchoMusic-Android-0.1.30-standard.apk`。应用 ID 为 `com.hoowhoami.echomusic.mobile`。覆盖安装前请备份本机歌单和设置。各版本发布说明提供源码链接和安装包 SHA-256。
 
 **系统要求：** Android 8.0（API 26）及以上。
 
@@ -46,6 +46,8 @@
 - 在首页、发现和搜索中浏览内容；点击歌曲进入播放页。
 - 通过歌曲菜单管理播放队列、本机歌单、评论和分享。
 - 在「我的 → 本地音乐」导入设备中的音频。
+- 在「我的 → 导入歌单」通过链接、截图或歌名列表导入歌单。
+- 在「设置 → 状态栏歌词」开启顶部悬浮歌词，调整位置和样式。
 - 在「设置」中调整外观、音质、播放行为、歌词和音效。
 
 账号权限、地区和网络状况会影响在线内容。应用不附带歌曲文件或登录凭据，请仅使用已获授权的内容。

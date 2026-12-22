@@ -75,7 +75,7 @@ fun Mine(nav: Navigation) {
                     Option("history", "播放历史", "${lib.history.size} 首") { nav.go("播放历史", "history") }
                     Option("folder", "本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
                     Option("cloud", "音乐云盘") { nav.go("登录酷狗", "login") }
-                    Option("download", "导入歌单", "本机 / 跨平台") { nav.go("导入歌单", "import") }
+                    Option("download", "导入歌单", "链接 / 截图 / 歌名") { nav.go("导入歌单", "import") }
                 } else {
                     if (creating) NewAccountPlaylist(nav) { creating = false }
                     Horizontal {
@@ -155,11 +155,13 @@ fun Page(nav: Navigation, e: Entry) {
     val lib = nav.library
     when (e.kind) {
         "search" -> Search(nav)
+        "ranks" -> MusicCharts(nav)
         "login" -> Login(nav)
         "recognize" -> Recognize(nav)
         "import" -> ImportList(nav)
         "profile" -> Profile(nav)
         "settings" -> Settings(nav)
+        "statusLyrics" -> StatusLyricSettings(nav.p)
         "extensions" -> Plugins(nav)
         "about",
         "licenses" -> {
@@ -414,6 +416,9 @@ fun Settings(nav: Navigation) {
             Option("adjustments", "歌曲音效", "均衡器与音效") { nav.sheet = "effects" }
             Option("device-tv", "DLNA 投放") { nav.sheet = "cast" }
             Option("language", "歌词设置") { nav.sheet = "lyrics" }
+            Option("language", "状态栏歌词", if (p.statusLyrics.style.enabled) "已开启" else "未开启") {
+                nav.go("状态栏歌词", "statusLyrics")
+            }
             Option(
                 "moon",
                 "定时停止",
@@ -508,14 +513,15 @@ fun Comments(nav: Navigation, e: Entry) {
     val result = rememberResults(nav, e)
     val comments = result.data.comments
     PagedList(nav, e, result) {
-        if (comments.isEmpty()) item { Status(result, "暂无评论") { nav.retry++ } }
+        if (comments.isEmpty()) item { Status(result, if (e.kind == "replies") "暂无回复" else "暂无评论") { nav.retry++ } }
         items(comments) { r ->
             val id = r.text("tid", "id", "comment_id")
-            val replies = r.text("reply_count", "reply_num", "replycount")
+            val replies = r.text("reply_num", "reply_count", "replycount")
             Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
                 Label(
                     r.text("user_name", "nickname", "username")
                         .ifEmpty { r.child("user_info").text("nickname", "name") }
+                        .ifEmpty { r.child("user").text("nickname", "name") }
                         .ifBlank { "酷狗用户" },
                     14,
                     tint,
@@ -540,9 +546,10 @@ fun Comments(nav: Navigation, e: Entry) {
                                 Entry(
                                     "评论回复",
                                     "replies",
-                                    e.id,
+                                    r.text("mixsongid", "audio_id", "album_audio_id").ifBlank { e.id },
                                     id,
-                                    r.text("special_id", "childrenid"),
+                                    r.text("special_child_id", "special_id", "specialId", "specialid", "childrenid"),
+                                    commentCode = r.text("code"),
                                 )
                             )
                         }
@@ -586,78 +593,6 @@ fun Video(nav: Navigation, hash: String) {
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-        }
-    }
-}
-
-@Composable
-fun ImportList(nav: Navigation) {
-    var input by remember { mutableStateOf("") }
-    var title by remember { mutableStateOf("") }
-    var loading by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    val lib = nav.library
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Label(
-            "酷狗、EchoMusic 链接或全局 ID 可导入本机。网易云、QQ 音乐、酷我、汽水、Spotify 和 Apple Music 请粘贴完整歌单链接，由酷狗匹配。",
-            14,
-            muted,
-            lines = 5,
-        )
-        OutlinedTextField(
-            input,
-            { input = it.take(2048) },
-            label = { Text("歌单链接或全局 ID") },
-            modifier = Modifier.fillMaxWidth(),
-            maxLines = 3,
-        )
-        val platform = platformName(input)
-        ExternalImport(nav, platform, input)
-        if (platform == null) {
-        OutlinedTextField(
-            title,
-            { title = it.take(40) },
-            label = { Text("新歌单名称") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-        )
-        Button(
-            enabled = !loading && title.isNotBlank() && input.isNotBlank(),
-            onClick = {
-                val name = title.trim()
-                val id = playlistId(input)
-                when {
-                    name in lib.playlists -> result = "已有同名歌单，请更换名称"
-                    id == null -> result = "无法识别歌单，请检查链接或输入全局 ID"
-                    else ->
-                        scope.launch {
-                            loading = true
-                            try {
-                                val songs =
-                                    lib.api.playlist(id) { count -> result = "正在读取，已找到 $count 首" }
-                                ensureActive()
-                                if (songs.isEmpty()) result = "歌单为空或暂不可访问"
-                                else {
-                                    lib.changePlaylist(name, songs)
-                                    nav.back()
-                                    nav.go(name, "playlistLocal", name)
-                                }
-                            } catch (e: Exception) {
-                                result = e.readable()
-                            } finally {
-                                loading = false
-                            }
-                        }
-                }
-            },
-        ) {
-            Text(if (loading) "导入中…" else "导入到本机")
-        }
-        Label(result, 14, muted, lines = 3)
         }
     }
 }

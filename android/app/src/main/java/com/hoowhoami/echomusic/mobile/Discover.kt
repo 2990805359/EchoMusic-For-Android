@@ -267,7 +267,7 @@ fun Home(nav: Navigation) {
                         nav.go("每日推荐", "daily")
                     }
                     Shortcut("排行榜", "实时热门趋势", "TOP", Color(0xff44baf2), Modifier.weight(1f)) {
-                        nav.go("排行榜", "ranks")
+                        nav.go("音乐排行榜", "ranks")
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -377,7 +377,7 @@ fun Explore(nav: Navigation) {
                 Heading("发现音乐")
                 Horizontal {
                     Pill("私人 FM", "radio", true) { nav.go("私人 FM", "fm") }
-                    Pill("排行榜", "chart-bar") { nav.go("排行榜", "ranks") }
+                    Pill("排行榜", "chart-bar") { nav.go("音乐排行榜", "ranks") }
                     Pill("精选歌单", "playlist") { nav.go("精选歌单", "playlists") }
                     Pill("Hi-Res", "headphones") { nav.go("Hi-Res 歌单", "playlists", "11292") }
                 }
@@ -628,7 +628,15 @@ fun Catalogue(nav: Navigation, e: Entry) {
                 if (!nav.library.signedIn && e.kind in listOf("fm", "daily", "cloud"))
                     Option("login", "登录酷狗") { nav.go("登录酷狗", "login") }
             }
-            tracks(nav, data.songs) { i, ms -> nav.play(data.songs, i, ms, e, data) }
+            if (e.kind == "rank") itemsIndexed(data.songs) { index, song ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Label((index + 1).toString(), 16, if (index < 3) tint else muted, true, Modifier.width(36.dp))
+                    Track(nav, song) {
+                        if (nav.library.insertSingle) nav.playTrack(data.songs, index)
+                        else nav.play(data.songs, index, 0L, e, data)
+                    }
+                }
+            } else tracks(nav, data.songs) { i, ms -> nav.play(data.songs, i, ms, e, data) }
             items(data.entries) { EntryRow(nav, it) }
         }
     }

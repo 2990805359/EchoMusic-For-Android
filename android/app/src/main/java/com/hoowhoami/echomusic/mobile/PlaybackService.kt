@@ -40,6 +40,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         if (intent?.action == "echo.local") binder else super.onBind(intent)
 
     private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    internal val statusLyrics by lazy { StatusLyrics(this, scope) }
     internal val desktop by lazy { DesktopLyrics(this, scope) }
     private var rewardState: Rewards? = null
     internal val rewards: Rewards
@@ -246,6 +247,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             while (isActive) {
                 update()
                 desktop.update()
+                statusLyrics.update()
                 if (until > 0) {
                     timer =
                         ((until - SystemClock.elapsedRealtime() + 999) / 1000)
@@ -848,6 +850,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     override fun onDestroy() {
         overlap.clear()
         desktop.hide()
+        statusLyrics.hide()
         plugins.stop()
         scope.cancel()
         save()

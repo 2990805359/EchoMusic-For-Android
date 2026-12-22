@@ -1,6 +1,14 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.29，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.30，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+
+## 0.1.30 标准版
+
+- 下载音质从酷狗资源和歌曲信息补全 Hi-Res 文件大小与音源。无对应音源时标注不可用，下载仍需账号授权。
+- 在「设置 → 状态栏歌词」预览或开启顶部悬浮歌词。允许悬浮窗权限后可调整内容、位置、宽度、透明度、字号、颜色和点击行为。系统可能限制状态栏区域，可下移歌词。
+- 「我的 → 导入歌单」支持跨平台链接、截图与逐行歌名。截图提交酷狗识别，歌名可先匹配再确认。截图、歌名和酷狗歌单同步默认创建私密歌单，跨平台链接由酷狗处理。
+- 音乐排行榜增加分类、榜单预览和名次。修复评论楼层参数与回复去重，歌曲信息增加返回按钮。
+- 版本号 31。
 
 ## 0.1.29 标准版
 

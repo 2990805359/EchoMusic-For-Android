@@ -201,7 +201,7 @@ suspend fun KuGou.playbackRoutes(
                         continue
                     }
                 }
-                if (download && info?.has("exists") == true && !info.optBoolean("exists")) continue
+                if (download && info?.has("exists") == true && !info.optBoolean("exists") && info.optInt("exists") != 1) continue
                 val hash = if (level in viperNames || download && level != "128") info?.text("hash").orEmpty().ifBlank { s.hash } else s.hash
                 val response = try {
                     val source = if (hash.equals(s.hash, true)) standard else authorized(hash)

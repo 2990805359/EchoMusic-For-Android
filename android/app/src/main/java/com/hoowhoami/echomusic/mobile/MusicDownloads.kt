@@ -326,7 +326,21 @@ internal fun QualityChoices(p: PlaybackService, song: Song, playback: Boolean, c
         val size = info?.text("size_text").orEmpty()
         val badge = badges[index]
         if (!playback) {
-            Option("download", title, listOf(size, badge).filter { it.isNotBlank() }.joinToString(" · ")) {
+            val unavailable = info != null && info.has("exists") && !info.optBoolean("exists") && info.optInt("exists") != 1
+            val detail = when {
+                qualities == null -> "查询中…"
+                unavailable -> "暂无此音源"
+                size.isBlank() -> "大小未知"
+                else -> size
+            }
+            if (unavailable || qualities == null) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp)) {
+                    Label(title, 16, muted, modifier = Modifier.weight(1f))
+                    Label("$detail · $badge", 14, muted)
+                }
+                return@forEachIndexed
+            }
+            Option("download", title, "$detail · $badge") {
                 p.downloads.start(song, id)
                 close()
             }

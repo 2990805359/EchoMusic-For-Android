@@ -30,7 +30,7 @@ private fun JSONObject.commentRows(): List<JSONObject> =
         }
     }.ifEmpty { rows() }
 
-private fun JSONObject.commentKey() = text("id", "tid", "comment_id").ifBlank {
+private fun JSONObject.commentKey(reply: Boolean) = (if (reply) text("pid", "id", "comment_id", "ori_cmt_id") else text("id", "tid", "comment_id")).ifBlank {
     listOf(text("user_id", "user_name"), text("addtime", "time"), text("content", "text")).joinToString("|")
 }
 
@@ -58,7 +58,13 @@ suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults, fillCollection: Bo
         "cloud" -> call("user_cloud", args)
         "releases" -> call("top_song", args.put("tab", id))
         "comments" -> call("comment_music", args.put("mixsongid", id))
-        "replies" -> call("comment_floor", args.put("mixsongid", id).put("tid", e.sub).put("special_id", e.cover))
+        "replies" -> {
+            if (e.commentCode.isNotBlank()) args.put("code", e.commentCode)
+            val floor = call("comment_floor", args.put("mixsongid", id).put("tid", e.sub).put("special_id", e.cover))
+            if (floor.optInt("status", 1) == 0 || floor.child("data").optInt("err_code", floor.optInt("err_code")) != 0)
+                throw MusicError("回复加载失败，请稍后重试")
+            floor
+        }
         "daily" -> call("everyday_recommend")
         "fm" -> call("personal_fm", obj("action" to "play", "mode" to "normal"))
         "style" -> call("everyday_style_recommend", obj("tagids" to id))
@@ -85,7 +91,8 @@ suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults, fillCollection: Bo
             response.optInt("sourceRowCount", rows.size) else rows.size
         val next = (page - 1) * size + consumed
         val playlist = e.kind == "mine" || e.kind == "playlist"
-        val total = if (playlist) maxOf(response.trackTotal() ?: -1, previous.total ?: -1) else response.child("data").optInt("total", response.optInt("total", -1))
+        val total = if (playlist) maxOf(response.trackTotal() ?: -1, previous.total ?: -1) else response.child("data").optInt(if (e.kind == "replies") "comments_num" else "total",
+            response.optInt("comments_num", response.child("data").optInt("total", response.optInt("total", -1))))
         val batch = when (category) {
             "song" -> PagedResults(songs = (previous.songs + rows.mapNotNull {
                 Song.parse(it, e.kind == "cloud")
@@ -93,7 +100,7 @@ suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults, fillCollection: Bo
             "comment" -> {
                 // Pinned comments may repeat on every page and do not advance the regular list.
                 val hot = listOf(response, response.child("data")).flatMap { it.optJSONArray("hot_list").objects() }
-                PagedResults(comments = (previous.comments + hot + rows).distinctBy { it.commentKey() })
+                PagedResults(comments = (previous.comments + hot + rows).distinctBy { it.commentKey(e.kind == "replies") })
             }
             else -> PagedResults(entries = (previous.entries + rows.mapNotNull { it.entry(category) }).distinctBy { it.id })
         }

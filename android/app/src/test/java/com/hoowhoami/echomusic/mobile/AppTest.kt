@@ -453,6 +453,22 @@ class AppTest {
     }
 
     @Test
+    fun statusLyricsOpensWithPreview() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithContentDescription("设置").performClick()
+        compose.onNodeWithText("状态栏歌词").performScrollTo().performClick()
+        compose.onNodeWithText("开启状态栏歌词").assertIsDisplayed()
+        compose.onNodeWithText("风把星光吹进夜里").assertExists()
+        compose.onNodeWithText("点击播放暂停").assertDoesNotExist()
+    }
+
+    @Test
     fun settingsOpenEffectsAndPlaza() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
