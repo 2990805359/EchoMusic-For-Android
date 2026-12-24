@@ -254,7 +254,7 @@ fun Page(nav: Navigation, e: Entry) {
                                 item { Option("trash", "清空播放历史") { nav.dialog = "history" } }
                         }
                     }
-                    if (e.kind == "playlistLocal" && songs.isNotEmpty() && nav.p.current != null) LocateButton {
+                    if (e.kind == "playlistLocal" && nav.isSource(e) && songs.playingIndex(nav.p.current) >= 0) LocateButton {
                         val index = songs.playingIndex(nav.p.current)
                         if (index < 0) nav.p.message = "当前歌曲不在此歌单中"
                         else scope.launch {
@@ -690,3 +690,4 @@ private fun NewAccountPlaylist(nav: Navigation, close: () -> Unit) {
         }
     }
 }
+

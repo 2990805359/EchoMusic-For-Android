@@ -104,23 +104,26 @@ internal suspend fun Library.refreshDownloads(context: Context): Int {
 internal fun LocalTools(nav: Navigation) {
     val context = LocalContext.current
     val lib = nav.library
-    val scope = rememberCoroutineScope()
-    var busy by remember { mutableStateOf(false) }
+    val scope = nav.libraryScope
     fun run(scan: Boolean) {
-        if (busy || nav.importing) return
-        busy = true
+        if (nav.importing) return
+        nav.importing = true
         scope.launch {
             try {
                 nav.p.message = if (scan) {
                     val known = lib.local.map { it.local }.toHashSet()
-                    val uris = context.musicUris().filterNot { it.toString() in known }
-                    val songs = lib.import(uris, persist = false)
-                    "扫描完成，新增 ${songs.size} 首歌曲"
+                    val uris = context.musicUris()
+                    val added = lib.import(uris.filterNot { it.toString() in known }, persist = false)
+                    val byUri = lib.local.associateBy { it.local }
+                    val songs = uris.mapNotNull { byUri[it.toString()] }
+                    val results = nav.matchFiles(context, songs) { nav.scanProgress = "匹配中 $it/${songs.size}" }
+                    nav.scanReport = scanReport(uris.size, added.size, results)
+                    ""
                 } else "已检查下载文件，移除 ${lib.refreshDownloads(context)} 条失效记录"
             } catch (e: Exception) {
                 ensureActive()
                 nav.p.message = if (e is SecurityException) "请检查音乐和下载目录的访问权限" else e.readable()
-            } finally { busy = false }
+            } finally { nav.importing = false; nav.scanProgress = "" }
         }
     }
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
@@ -134,7 +137,7 @@ internal fun LocalTools(nav: Navigation) {
         else nav.p.message = "需要音乐和音频权限，再次点击扫描可前往设置"
     }
     Horizontal {
-        Pill(if (busy) "正在检查…" else "扫描歌曲", "search") {
+        Pill(if (nav.importing) nav.scanProgress.ifBlank { "正在检查…" } else "扫描歌曲", "search") {
             when {
                 granted() -> run(true)
                 lib.prefs.getBoolean("asked:$permission", false) ->

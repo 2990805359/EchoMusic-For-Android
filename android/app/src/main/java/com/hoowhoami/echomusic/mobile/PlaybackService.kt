@@ -113,7 +113,20 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     val enhancements by lazy { Enhancements() }
     private var until = 0L
     private var restoring = false
-    private var collection: String? = null
+    private var queueOrigin: String? = null
+    private var origins by mutableStateOf(emptyList<String?>())
+    internal val collection get() = origins.getOrNull(index)
+    private fun saveQueue() {
+        library.prefs.edit().putString("queue", queue.encode())
+            .putString("collection", queueOrigin)
+            .putString("queueOrigins", org.json.JSONArray(origins).toString()).apply()
+    }
+
+    fun setOrigin(i: Int, source: String?) {
+        if (i !in origins.indices || origins[i] == source) return
+        origins = origins.toMutableList().apply { set(i, source) }
+        saveQueue()
+    }
 
     protected open fun createLibrary() = Library(this)
 
@@ -361,8 +374,9 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         source.error = ""
         if (extra.isEmpty()) return
         player.addMediaItems(extra.map(::item))
+        origins = origins + List(extra.size) { queueOrigin }
         queue = queue + extra
-        library.save("queue", queue)
+        saveQueue()
     }
 
     fun play(
@@ -386,7 +400,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             save()
         }
         notifiedKey = null
-        collection = origin
+        queueOrigin = origin
         failedSong = null
         val from = start.coerceIn(songs.indices)
         // Cached searches can already contain hundreds of songs. Start with the first
@@ -394,12 +408,18 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         val count = if (source?.kind == "result" && page != null)
             maxOf(50, (from / 10 + 1) * 10) else songs.size
         queue = if (count < songs.size) songs.take(count) else songs
+        val savedOrigins = if (restoring) runCatching {
+            org.json.JSONArray(library.prefs.getString("queueOrigins", "[]"))
+        }.getOrNull()?.takeIf { it.length() == queue.size } else null
+        origins = List(queue.size) { i ->
+            if (savedOrigins == null) origin else if (savedOrigins.isNull(i)) null else savedOrigins.optString(i)
+        }
         index = from
         val items = queue.map(::item)
         sources.keys.retainAll(queue.map { it.id }.toSet())
         urls.entries.removeIf { it.value.first <= SystemClock.elapsedRealtime() }
         player.setMediaItems(items, from, ms)
-        if (!restoring) library.save("queue", queue)
+        if (!restoring) saveQueue()
         if (source != null && page != null && (page.more || count < songs.size) && page.songs == songs) {
             feed = QueueFeed(source, library.shelf, page, queue.size)
             if (source.kind in listOf("rank", "album") || queue.lastIndex - from <= 3) extendQueue()
@@ -446,20 +466,32 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         resume()
     }
 
-    fun enqueue(s: Song, next: Boolean, announce: Boolean = true) {
+    fun enqueue(s: Song, next: Boolean, announce: Boolean = true, origin: String? = null) {
         if (queue.isEmpty()) {
-            play(listOf(s))
+            play(listOf(s), origin = origin)
             return
         }
         val i = if (next) index + 1 else queue.size
+        origins = origins.toMutableList().apply { add(i, origin) }
         queue = queue.toMutableList().apply { add(i, s) }
         player.addMediaItem(i, item(s))
-        library.save("queue", queue)
+        saveQueue()
         if (announce) message = if (next) "已设为下一首" else "已添加到播放队列"
+    }
+
+    internal fun updateLocalItems(changes: Map<String, Song>) {
+        if (queue.none { it.id in changes }) return
+        val previous = queue
+        queue = previous.map { changes[it.id] ?: it }
+        previous.forEachIndexed { i, old ->
+            changes[old.id]?.let { player.replaceMediaItem(i, item(it)) }
+        }
+        saveQueue()
     }
 
     fun remove(i: Int) {
         if (i !in queue.indices) return
+        origins = origins.toMutableList().apply { removeAt(i) }
         queue = queue.toMutableList().apply { removeAt(i) }
         player.removeMediaItem(i)
         if (queue.isEmpty()) {
@@ -467,7 +499,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             player.pause()
         }
         update()
-        library.save("queue", queue)
+        saveQueue()
         save()
     }
 
@@ -481,10 +513,11 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
 
     fun move(from: Int, to: Int) {
         if (from !in queue.indices || to !in queue.indices || from == to) return
+        origins = origins.toMutableList().apply { add(to, removeAt(from)) }
         queue = queue.toMutableList().apply { add(to, removeAt(from)) }
         player.moveMediaItem(from, to)
         update()
-        library.save("queue", queue)
+        saveQueue()
         save()
     }
 
@@ -493,14 +526,15 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         player.pause()
         player.clearMediaItems()
         queue = emptyList()
-        collection = null
+        origins = emptyList()
+        queueOrigin = null
         sources.clear()
         activeRoutes.clear()
         urls.clear()
         failedSong = null
         sleep(0)
         update()
-        library.save("queue", queue)
+        saveQueue()
         save()
     }
 
@@ -820,7 +854,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 .edit()
                 .putInt("index", index)
                 .putLong("position", position)
-                .putString("collection", collection)
+                .putString("collection", queueOrigin)
         val track = current
         val key = collection
         if (key != null && track != null && failedSong == null) {

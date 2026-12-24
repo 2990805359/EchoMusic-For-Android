@@ -406,6 +406,9 @@ class Navigation(val p: PlaybackService) {
     var searchFor by mutableStateOf("")
     var searchType by mutableStateOf("song")
     var retry by mutableIntStateOf(0)
+    var scanProgress by mutableStateOf("")
+    var scanReport by mutableStateOf("")
+    lateinit var libraryScope: kotlinx.coroutines.CoroutineScope
     var importing by mutableStateOf(false)
     var lyricRevision by mutableIntStateOf(0)
     var pickMusic: () -> Unit = {}
@@ -491,11 +494,13 @@ class Navigation(val p: PlaybackService) {
     fun playTrack(songs: List<Song>, i: Int) {
         if (!library.insertSingle) return play(songs, i)
         val song = songs[i]
+        val origin = page?.resumeKey(library.shelf.owner)
         when {
-            p.queue.isEmpty() -> p.play(listOf(song))
-            p.current?.id == song.id -> p.select(p.index)
+            p.queue.isEmpty() -> p.play(listOf(song), origin = origin)
+            p.current?.id == song.id -> { p.setOrigin(p.index, origin); p.select(p.index) }
             else -> {
-                if (p.queue.getOrNull(p.index + 1)?.id != song.id) p.enqueue(song, true, announce = false)
+                if (p.queue.getOrNull(p.index + 1)?.id != song.id) p.enqueue(song, true, announce = false, origin = origin)
+                else p.setOrigin(p.index + 1, origin)
                 p.select(p.index + 1)
             }
         }
@@ -540,6 +545,7 @@ private fun EchoContent(nav: Navigation) {
     val pages = LocalPages.current
     val lib = p.library
     val scope = rememberCoroutineScope()
+    nav.libraryScope = scope
     val shelf = lib.shelf
     if (shelf.owner.isNotEmpty()) {
         androidx.lifecycle.compose.LifecycleResumeEffect(shelf) {
@@ -570,9 +576,11 @@ private fun EchoContent(nav: Navigation) {
                     nav.importing = true
                     try {
                         val songs = lib.import(uris)
-                        p.message = "已导入 ${songs.size} 首，跳过 ${uris.size-songs.size} 首"
+                        val results = nav.matchFiles(context, songs) { nav.scanProgress = "匹配中 $it/${songs.size}" }
+                        nav.scanReport = scanReport(uris.size, songs.size, results)
                         if (songs.isNotEmpty() && nav.page?.kind != "local") nav.go("本地音乐", "local")
                     } finally {
+                        nav.scanProgress = ""
                         nav.importing = false
                     }
                 }
@@ -656,6 +664,12 @@ private fun EchoContent(nav: Navigation) {
     }
     BackHandler(nav.selection.isNotEmpty() || nav.full || nav.page != null || nav.tab != 0) { nav.back() }
     MaterialTheme(colorScheme = colors) {
+        if (nav.scanReport.isNotEmpty()) androidx.compose.material3.AlertDialog(
+            onDismissRequest = { nav.scanReport = "" },
+            title = { Text("扫描与匹配完成") },
+            text = { Text(nav.scanReport) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { nav.scanReport = "" }) { Text("知道了") } }
+        )
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to wash, .54f to bg))) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().widthIn(max = 940.dp)) {
                 val page = nav.page

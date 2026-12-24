@@ -902,6 +902,28 @@ class AppTest {
     }
 
     @Test
+    fun playlistOriginFollowsInsertedTracks() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val nav = Navigation(service)
+        val first = Entry("甲", "playlistLocal", "甲")
+        val second = Entry("乙", "playlistLocal", "乙")
+        val song = Song("歌曲", "歌手", local = "content://music/1")
+        service.play(listOf(song), autoplay = false, origin = first.resumeKey())
+        Assert.assertTrue(nav.isSource(first))
+        Assert.assertFalse(nav.isSource(second))
+        service.enqueue(song, true, origin = second.resumeKey())
+        service.select(1)
+        Assert.assertTrue(nav.isSource(second))
+        Assert.assertFalse(nav.isSource(first))
+        service.move(1, 0)
+        Assert.assertTrue(nav.isSource(second))
+        service.clearQueue()
+        Assert.assertFalse(nav.isSource(second))
+    }
+
+    @Test
     fun searchEditingAndPageCache() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -917,6 +939,10 @@ class AppTest {
         compose.mainClock.advanceTimeBy(350)
         compose.onNodeWithText("陈柏宇").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("雪夜").fetchSemanticsNodes().isNotEmpty() }
+        field.performTouchInput { click() }
+        compose.mainClock.advanceTimeBy(350)
+        compose.onNodeWithContentDescription("填入陈柏宇").assertIsDisplayed()
+        compose.onNodeWithText("雪夜").assertDoesNotExist()
         field.performTextReplacement("陈柏")
         compose.onNodeWithText("雪夜").assertDoesNotExist()
         field.performTextReplacement("陈")
@@ -1762,6 +1788,11 @@ class AppTest {
         }
         capture("lyrics")
         compose.onNodeWithContentDescription("歌词设置").performClick()
+        compose.onNodeWithText("歌词字体").performScrollTo().performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("衬线体").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("衬线体").performClick()
+        compose.onNodeWithText("设为歌词字体").performClick()
+        compose.runOnIdle { Assert.assertEquals("衬线体", service.library.fonts.current.name) }
         compose.onNodeWithText("封面页歌词大小调整  16").performScrollTo().assertIsDisplayed()
         val coverSlider = SemanticsMatcher.expectValue(
             SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(16f, 12f..28f))

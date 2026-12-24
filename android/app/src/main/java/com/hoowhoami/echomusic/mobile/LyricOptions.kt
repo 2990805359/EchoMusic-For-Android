@@ -8,6 +8,7 @@ import org.json.JSONObject
 @Composable
 fun LyricOptions(nav: Navigation) {
     val lib = nav.library
+    FontPicker(nav)
     val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf(lib.prefs.getString("lyricFilter", "").orEmpty()) }
     var invalid by remember { mutableStateOf(false) }
@@ -50,7 +51,8 @@ fun LyricOptions(nav: Navigation) {
             nav.p.statusLyrics.hide()
             nav.sheet = ""
         }
-        if (song.hash.isNotEmpty() || song.local.isNotEmpty()) {
+        if (song.cloud || song.local.isNotBlank()) LyricSearch(nav, song)
+        if (song.cloud || song.hash.isNotEmpty() || song.local.isNotEmpty()) {
             Option("search", "选择在线歌词版本", if (loading) "读取中…" else "") {
                 if (!loading) scope.launch {
                     loading = true

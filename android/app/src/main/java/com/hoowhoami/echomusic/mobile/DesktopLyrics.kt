@@ -311,7 +311,7 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
             }
             label.setTextColor(Color.parseColor(colors[style.color]))
             label.textSize = style.size.toFloat()
-            label.typeface = if (style.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            label.setTypeface(p.library.fonts.current.face, if (style.bold) Typeface.BOLD else Typeface.NORMAL)
             label.gravity = listOf(Gravity.START, Gravity.CENTER, Gravity.END)[style.align]
             label.text = text
             rendered = index

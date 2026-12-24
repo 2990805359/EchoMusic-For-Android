@@ -8,7 +8,7 @@ const modules = `
  playlist_detail album_detail album_songs artist_audios_new playlist_track_all playlist_track_all_new
  everyday_recommend everyday_style_recommend personal_fm recommend_songs
  youth_union_vip youth_day_vip youth_day_vip_upgrade youth_listen_song user_verify song_auth song_url_auth song_url search_lyric lyric
- user_playlist user_vip_detail user_detail user_grade_info user_history user_cloud user_cloud_url user_cloud_upload import_playlist
+ user_playlist user_vip_detail user_detail user_grade_info user_history user_cloud user_cloud_url user_cloud_del user_cloud_upload import_playlist
  comment_music comment_floor login_qq_qr_create login_qq_qr_check login_wx_check login_qr_key login_qr_check captcha_sent login_cellphone
  longaudio_search longaudio_album_audios video_url
  playlist_tracks_add playlist_tracks_del playlist_add playlist_update playlist_del
@@ -65,14 +65,14 @@ globalThis.invoke = async () => {
           ? options => createRequest({...options, baseURL:"https://mobileservice.kugou.com"})
           : createRequest
     let saved
-    const res = await api[module]({...args, cookie}, module !== 'user_cloud_upload' ? request : async options => {
+    const res = await api[module]({...args, cookie}, !['user_cloud_upload', 'user_cloud_del'].includes(module) ? request : async options => {
       const response = await request(options)
       // createRequest already parses plaintext JSON. Preserve it before the upload
       // module attempts to decode the binary response.
-      if (options.url === '/v1/add_files' && !Buffer.isBuffer(response.body)) saved = response.body?.status
+      if (['/v1/add_files', '/v1/del_files'].includes(options.url) && !Buffer.isBuffer(response.body)) saved = response.body?.status
       return response
     })
-    if (module === 'user_cloud_upload') {
+    if (module === 'user_cloud_upload' || module === 'user_cloud_del') {
       return JSON.stringify({body:{status:Number(saved ?? res.body?.status) || 0}})
     }
     if (res.headers?.['ssa-code']) throw Error('需在酷狗完成安全验证')
@@ -97,7 +97,7 @@ globalThis.invoke = async () => {
     if (["user_verify", "song_auth", "song_url_auth", "song_url", "user_cloud_url"].includes(module)) {
       return JSON.stringify({error:"酷狗未返回可播放的音频", code})
     }
-    if (module === "playlist_update" || module === "playlist_del" || module === "import_playlist" || module === "user_cloud_upload")
+    if (module === "playlist_update" || module === "playlist_del" || module === "import_playlist" || module === "user_cloud_upload" || module === "user_cloud_del")
       return JSON.stringify({error:"酷狗未接受该操作" + (code ? "（"+code+"）" : ""), code})
     const reason = e?.body?.errmsg || e?.body?.error_msg || e?.body?.error || e?.body?.msg || e?.message
     return JSON.stringify({error: typeof reason === 'string' ? reason.slice(0,120) : '服务暂不可用，请稍后重试'})

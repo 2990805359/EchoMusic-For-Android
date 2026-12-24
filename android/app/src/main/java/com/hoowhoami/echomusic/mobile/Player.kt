@@ -428,6 +428,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
             )
             if (failed)
                 TextButton(onClick = { nav.lyricRevision++ }) { Label("重试", 15, Color.White) }
+            if (s.cloud || s.local.isNotBlank()) LyricSearch(nav, s, compact = true)
             TextButton(onClick = nav.pickLyric) { Label("导入本地歌词", 15, Color.White) }
         }
         return
@@ -492,14 +493,15 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
                     }
                     Text(
                         words,
+                        fontFamily = lib.fonts.current.family,
                         fontSize = lib.lyricSize.sp,
                         lineHeight = (lib.lyricSize * 1.4f).sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontWeight = if (lib.fonts.current.name == "细黑体") FontWeight.Normal else FontWeight.SemiBold,
                         color = if (selected) Color.White else Color.White.copy(.43f),
                     )
                     if (lib.translation && line.translation.isNotBlank())
-                        Label(line.translation, 16, mist, lines = 5)
-                    if (lib.roma && line.roma.isNotBlank()) Label(line.roma, 15, mist, lines = 5)
+                        Text(line.translation, fontFamily = lib.fonts.current.family, fontSize = 16.sp, color = mist, maxLines = 5)
+                    if (lib.roma && line.roma.isNotBlank()) Text(line.roma, fontFamily = lib.fonts.current.family, fontSize = 15.sp, color = mist, maxLines = 5)
                 }
             }
         }
@@ -643,6 +645,7 @@ private fun CoverLyrics(nav: Navigation, s: Song, lines: List<Line>, compact: Bo
                         Text(
                             lines.getOrNull(center + i)?.text.orEmpty(),
                             color = if (focused) Color.White else Color.White.copy(.63f),
+                            fontFamily = nav.library.fonts.current.family,
                             fontSize = if (focused) size.sp else (size * .8125f).sp,
                             lineHeight = (size * 1.4f).sp,
                             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,

@@ -143,6 +143,7 @@ class Library(
     var quality by mutableStateOf(prefs.getString("quality", "128") ?: "128")
     var translation by mutableStateOf(prefs.getBoolean("translation", true))
     var roma by mutableStateOf(prefs.getBoolean("roma", false))
+    internal val fonts by lazy { LyricFonts(context) }
     var lyricSize by mutableIntStateOf(prefs.getInt("lyricSize", 25))
     var coverLyricSize by mutableIntStateOf(prefs.getInt("coverLyricSize", 16).coerceIn(12, 28))
     var insertSingle by mutableStateOf(prefs.getBoolean("insertSingle", false))
@@ -215,10 +216,12 @@ class Library(
                 uris.mapNotNull { uri ->
                     ensureActive()
                     runCatching {
-                            if (persist) context.contentResolver.takePersistableUriPermission(
-                                uri,
-                                Intent.FLAG_GRANT_READ_URI_PERMISSION,
-                            )
+                            if (persist) try {
+                                context.contentResolver.takePersistableUriPermission(uri,
+                                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                            } catch (_: SecurityException) {
+                                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
                             val name =
                                 context.contentResolver
                                     .query(
@@ -289,10 +292,12 @@ class Library(
                     prefs.getString("lyricsMode:" + s.id, "") == "selected" && chosenLyrics(s).exists() -> chosenLyrics(s).readText()
                     prefs.getString("lyricsMode:" + s.id, "") != "auto" && f.exists() -> f.readText()
                     s.cloud || s.local.isNotBlank() -> {
-                        val embedded = if (s.local.isNotBlank() && prefs.getString("lyricsMode:" + s.id, "") != "auto")
+                        val matched = matchedLyrics(s)
+                        val preferMatched = matched.exists() && prefs.getBoolean("preferMatched:" + s.id, false)
+                        val embedded = if (!preferMatched && s.local.isNotBlank() && prefs.getString("lyricsMode:" + s.id, "") != "auto")
                             runCatching { context.contentResolver.openInputStream(Uri.parse(s.local))?.use(::embeddedLyrics) }.getOrNull()
                         else null
-                        embedded ?: run {
+                        embedded ?: matched.takeIf { it.exists() }?.readText() ?: run {
                             val target = if (s.downloadedLevel.isNotBlank() && s.hash.isNotBlank()) s else metadata.match(s) ?: s
                             if (target.hash.isNotEmpty()) api.lyric(target) else ""
                         }

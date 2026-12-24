@@ -16,6 +16,8 @@ fun CloudUpload(nav: Navigation) {
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf<Pair<Uri, String>?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var percent by remember { mutableIntStateOf(0) }
+    var filename by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launch {
@@ -29,7 +31,12 @@ fun CloudUpload(nav: Navigation) {
         }
     }
     if (job == null) Option("cloud", "上传音乐", "选择本机音频") { picker.launch(arrayOf("audio/*")) }
-    else TextButton(onClick = { job?.cancel() }) { Text("取消上传") }
+    else {
+        Label(filename, 15, bold = true)
+        if (percent == 0) LinearProgressIndicator(color = tint)
+        else LinearProgressIndicator(progress = { percent / 100f }, color = tint)
+        TextButton(onClick = { job?.cancel() }) { Text("取消上传") }
+    }
     if (status.isNotBlank()) Label(status, 14, muted, lines = 3)
     selected?.let { (uri, name) ->
         AlertDialog(onDismissRequest = { selected = null },
@@ -41,10 +48,15 @@ fun CloudUpload(nav: Navigation) {
                     selected = null
                     job = scope.launch(start = CoroutineStart.LAZY) {
                         try {
+                            filename = name
+                            percent = 0
                             status = "正在准备文件…"
                             nav.library.api.uploadAudio(context.cacheDir, name,
                                 { resolver.openInputStream(uri) ?: throw MusicError("无法打开文件") },
-                                { percent -> status = if (percent >= 99) "云盘正在保存…" else "正在上传 $percent%" })
+                                { value ->
+                                    percent = value
+                                    status = if (value >= 99) "云盘正在保存…" else "正在上传 $value%"
+                                })
                             status = "已上传 · $name"
                             nav.retry++
                         } catch (e: CancellationException) {
@@ -59,3 +71,4 @@ fun CloudUpload(nav: Navigation) {
             })
     }
 }
+

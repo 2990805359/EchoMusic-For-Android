@@ -34,12 +34,13 @@ internal class SongMetadata(private val api: KuGou) {
     private val locks = Array(32) { Mutex() }
     private val slots = Semaphore(3)
 
-    suspend fun match(song: Song): Song? {
+    suspend fun match(original: Song, force: Boolean = false): Song? {
+        val song = original.copy(title = original.lookupTitle, artist = if (force || original.alias.isNotBlank()) "" else original.artist)
         if (!song.cloud && song.local.isBlank()) return null
         if (song.title.isBlank() || song.title in listOf("未知歌曲", "本地音乐")) return null
         val key = song.id + "|" + song.title
         return locks[key.hashCode() and 31].withLock {
-            cache.get(key)?.let { return@withLock it }
+            if (!force) cache.get(key)?.let { return@withLock it }
             try {
                 val result = slots.withPermit {
                     val params = obj("keywords" to song.title, "type" to "song", "page" to 1, "pagesize" to 12)

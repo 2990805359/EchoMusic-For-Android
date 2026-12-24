@@ -1,6 +1,15 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.31，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.32，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+
+## 0.1.32 标准版
+
+- 本地音乐扫描后按歌名匹配封面和歌词，弹窗汇总匹配结果，播放仍使用本机文件。
+- 本地歌曲可修改文件名或仅添加括号备注，确认后重新匹配。移除歌曲时可选择是否保留原文件。
+- 本地和云盘歌曲支持按歌名或歌手搜索歌词。歌词设置新增字体预览与 TTF、OTF、TTC 导入。
+- 云盘上传显示进度条，移除云盘歌曲前需确认。调整播放标识、云朵图标与歌名的间距。
+- 歌单封面右下角显示播放状态，定位按钮仅在来源歌单显示。调整播放队列和歌单中的定位按钮位置。
+- 再次点击搜索词会显示推荐列表。切换风格大类时自动选中首个小类并刷新歌曲。
 
 ## 0.1.31 标准版
 

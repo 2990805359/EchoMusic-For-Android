@@ -49,6 +49,8 @@ data class Song(
     val downloadedLevel: String = "",
     val highHash: String = "",
     val highBytes: Long = 0,
+    val cloudKey: String = "",
+    val alias: String = "",
 ) {
     val id
         get() = local.ifEmpty { (if (cloud) "cloud:" else "kg:") + hash.lowercase() + ":" + mix }
@@ -74,6 +76,8 @@ data class Song(
             "downloadedLevel" to downloadedLevel,
             "highHash" to highHash,
             "highBytes" to highBytes,
+            "cloudKey" to cloudKey,
+            "alias" to alias,
         )
 
     companion object {
@@ -98,6 +102,8 @@ data class Song(
                 j.text("downloadedLevel"),
                 j.text("highHash"),
                 j.optLong("highBytes"),
+                j.text("cloudKey"),
+                j.text("alias"),
             )
 
         // Search, chart, FM, artist, album and saved playlist responses use different schemas.
@@ -212,6 +218,8 @@ data class Song(
                 dur,
                 mv = field("MVHash", "mvhash", "video_hash", "mv_hash"),
                 cloud = cloud,
+                cloudKey = if (cloud) raw.text("kv_id", "kvid", "cloud_file_id")
+                    .ifBlank { field("kv_id", "kvid", "cloud_file_id") } else "",
                 file = if (cloud) field("audio_id", "audioid", "fileid", "file_id")
                     else raw.text("fileid", "file_id").ifBlank { field("fileid", "file_id") },
                 singerId =
@@ -442,11 +450,12 @@ fun JSONObject.entry(kind: String): Entry? {
     )
 }
 
-suspend fun KuGou.lyricChoices(song: Song): List<JSONObject> {
+suspend fun KuGou.lyricChoices(song: Song, keywords: String = ""): List<JSONObject> {
     val res =
         call(
             "search_lyric",
-            obj("hash" to song.hash, "duration" to song.ms, "album_audio_id" to song.mix),
+            if (keywords.isNotBlank()) obj("keywords" to keywords.trim(), "man" to "yes")
+            else obj("hash" to song.hash, "duration" to song.ms, "album_audio_id" to song.mix),
         )
     return listOf(res, res.child("data"))
             .flatMap { (it.optJSONArray("candidates") ?: it.optJSONArray("info")).objects() }

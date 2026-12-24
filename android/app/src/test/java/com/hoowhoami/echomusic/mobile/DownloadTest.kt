@@ -18,6 +18,80 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DownloadTest {
+    @Test fun correctedTitleUsesLocalAudioAndCachedLyrics() = runBlocking {
+        var offline = false
+        val api = object : KuGou({ "" }, "", { obj() }) {
+            override suspend fun call(module: String, args: org.json.JSONObject): org.json.JSONObject {
+                check(!offline)
+                return when (module) {
+                    "search" -> {
+                        assertEquals("新歌", args.getString("keywords"))
+                        obj("data" to obj("lists" to org.json.JSONArray().put(
+                            obj("SongName" to "新歌", "SingerName" to "歌手", "FileHash" to "web",
+                                "Image" to "https://example.com/cover.jpg"))))
+                    }
+                    "search_lyric" -> {
+                        assertEquals("web", args.getString("hash"))
+                        obj("candidates" to org.json.JSONArray().put(obj("id" to 1, "accesskey" to "test")))
+                    }
+                    "lyric" -> obj("decodeContent" to "[00:01.20]本地测试")
+                    else -> error(module)
+                }
+            }
+        }
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val lib = Library(ctx, api)
+        val source = Song("123", "未知歌手", local = "content://media/123").renamed("新歌")
+        val result = lib.matchLocal(ctx, source, force = true)
+        assertEquals(source.id, result.song.id)
+        assertEquals("", result.song.hash)
+        assertEquals("https://example.com/cover.jpg", result.song.cover)
+        assertTrue(result.lyrics)
+        offline = true
+        assertEquals("本地测试", lib.loadLyrics(result.song).single().text)
+    }
+
+    @Test fun aliasesAndFileExtensions() {
+        val original = Song("123", "未知歌手", local = "content://media/1")
+        val annotated = original.renamed("歌名").renamed("新歌")
+        assertEquals("123（新歌）", annotated.title)
+        assertEquals("新歌", Song.restore(annotated.json()).lookupTitle)
+        assertEquals(original.id, annotated.id)
+        assertEquals("新歌.FLAC", audioFilename("123.FLAC", "新歌"))
+        assertEquals("新歌.mp3", audioFilename("123.mp3", "新歌.mp3"))
+        assertTrue(runCatching { audioFilename("123.mp3", "../a") }.isFailure)
+        assertEquals(original.copy(title = "新歌"), annotated.renamed("新歌", original.local))
+    }
+
+    @Test fun scanCountsPartialMatchesSeparately() {
+        val s = Song("数字", "")
+        val report = scanReport(5, 1, listOf(LocalMatch(s, false), LocalMatch(s, true),
+            LocalMatch(s.copy(cover = "a"), false), LocalMatch(s.copy(cover = "b"), true)))
+        listOf("匹配到歌词  2", "匹配到封面  2", "仅匹配一项  2", "两项匹配失败  1", "无法读取  1")
+            .forEach { assertTrue(report, report.contains(it)) }
+    }
+
+    @Test fun cloudDeletionKeyIsSeparateFromAudioId() {
+        val raw = obj("filename" to "song.mp3", "hash" to "own", "audio_id" to 82, "kv_id" to 123)
+        val s = Song.restore(requireNotNull(Song.parse(raw, true)).json())
+        assertEquals("123", s.cloudKey)
+        assertEquals("82", s.file)
+        raw.remove("kv_id")
+        assertEquals("", Song.parse(raw, true)?.cloudKey)
+    }
+
+    @Test fun manualLyricsUseTheEnteredKeywords() = runBlocking {
+        val api = object : KuGou({ "" }, "", { obj() }) {
+            override suspend fun call(module: String, args: org.json.JSONObject): org.json.JSONObject {
+                assertEquals("search_lyric", module)
+                assertEquals("新歌", args.getString("keywords"))
+                assertFalse(args.has("hash"))
+                return obj("candidates" to org.json.JSONArray().put(obj("id" to 1)))
+            }
+        }
+        assertEquals(1, api.lyricChoices(Song("old", "", hash = "own"), " 新歌 ").size)
+    }
+
     @Test fun cloudAndLocalMetadataNeverReplaceAudio() {
         val raw = obj("filename" to "歌手 - 歌名.flac", "hash" to "own", "audio_id" to 82, "bitrate" to 4)
         val cloud = requireNotNull(Song.parse(raw, cloud = true))

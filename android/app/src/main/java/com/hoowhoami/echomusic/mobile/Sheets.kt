@@ -136,7 +136,9 @@ fun Sheet(nav: Navigation) {
                                             Label(t.title, 15, if (i == p.index) tint else ink, true, Modifier.weight(1f, false))
                                             if (t.local.isNotEmpty()) Label("  本地", 11, tint)
                                             if (t.cloud) {
+                                                Spacer(Modifier.width(7.dp))
                                                 Glyph("cloud", 16, tint)
+                                                Spacer(Modifier.width(4.dp))
                                                 Label(t.quality, 11, tint)
                                             }
                                         }
@@ -219,11 +221,11 @@ fun Sheet(nav: Navigation) {
                                         }
                                     }
                                 Option("player-skip-forward", "下一首播放") {
-                                    p.enqueue(s, true)
+                                    p.enqueue(s, true, origin = nav.page?.resumeKey(lib.shelf.owner))
                                     close()
                                 }
                                 Option("playlist-add", "添加到播放队列") {
-                                    p.enqueue(s, false)
+                                    p.enqueue(s, false, origin = nav.page?.resumeKey(lib.shelf.owner))
                                     close()
                                 }
                                 if (s.local.isEmpty() && s.hash.isNotBlank())
@@ -282,12 +284,9 @@ fun Sheet(nav: Navigation) {
                                     ctx.startActivity(Intent.createChooser(send, "分享歌曲"))
                                     close()
                                 }
-                                if (nav.page?.kind == "local" && s.local.isNotEmpty())
-                                    Option("playlist-x", "从本地列表移除", "保留原文件") {
-                                        lib.local = lib.local.filterNot { it.id == s.id }
-                                        lib.save("local", lib.local)
-                                        close()
-                                    }
+                                if (s.local.isNotBlank() || s.cloud) key(s.id) { LyricSearch(nav, s) }
+                                if (s.local.isNotEmpty()) key(s.id) { LocalFileActions(nav, s) }
+                                if (s.cloud && nav.page?.kind == "cloud") key(s.cloudKey) { CloudRemoval(nav, s) }
                             }
                         "add" ->
                             if (s != null) {

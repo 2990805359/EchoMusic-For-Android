@@ -10,6 +10,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.*
@@ -77,7 +79,7 @@ fun Track(nav: Navigation, original: Song, card: Boolean = false, onClick: () ->
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (active) Glyph("wave-sine", 18, tint)
+                if (active) { Glyph("wave-sine", 18, tint); Spacer(Modifier.width(5.dp)) }
                 Label(
                     s.title,
                     15,
@@ -98,7 +100,7 @@ fun Track(nav: Navigation, original: Song, card: Boolean = false, onClick: () ->
                     )
                 }
                 if (s.local.isNotEmpty()) badge("本地", tint)
-                else if (s.cloud) Glyph("cloud", 17, tint)
+                else if (s.cloud) { Spacer(Modifier.width(7.dp)); Glyph("cloud", 17, tint) }
                 else if (s.vip) badge("VIP", Color(0xffdc7433))
                 if (s.quality.isNotEmpty()) badge(s.quality, Color(0xff2597ad))
             }
@@ -127,7 +129,7 @@ fun LazyListScope.tracks(
                 val (pos, ms) = saved
                 Option("history", "接着听 · " + songs[pos].title, time(ms)) {
                     val p = nav.p
-                    if (p.current?.id == songs[pos].id && p.queue == songs) {
+                    if (p.collection == source && p.current?.id == songs[pos].id && p.queue == songs) {
                         nav.full = true
                         p.resume()
                     } else if (playList != null) playList(pos, ms) else nav.play(songs, pos, ms)
@@ -144,6 +146,25 @@ fun LazyListScope.tracks(
 }
 
 @Composable
+fun PlaylistCover(nav: Navigation, e: Entry, size: Int) {
+    Box {
+        Cover(e.cover, size, if (e.kind == "artist") size / 2 else 10)
+        if (e.kind in setOf("mine", "playlist", "playlistLocal")) {
+            val current = nav.isSource(e)
+            Box(Modifier.align(Alignment.BottomEnd).padding(3.dp)
+                .background(if (current) tint else Color.Black.copy(.48f), CircleShape)
+                .padding(3.dp), Alignment.Center) {
+                Glyph(if (current && nav.p.playing) "player-pause-filled"
+                    else if (current) "wave-sine" else "player-play-filled", 15, Color.White)
+            }
+        }
+    }
+}
+
+internal fun Navigation.isSource(e: Entry) = p.current != null && p.collection != null &&
+    p.collection == e.resumeKey(library.shelf.owner)
+
+@Composable
 fun EntryRow(nav: Navigation, e: Entry, longPress: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth()
@@ -152,7 +173,7 @@ fun EntryRow(nav: Navigation, e: Entry, longPress: (() -> Unit)? = null) {
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Cover(e.cover, 53, if (e.kind == "artist") 27 else 10)
+        PlaylistCover(nav, e, 53)
         Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
             Label(e.title, 15, bold = true)
             if (e.sub.isNotBlank()) Label(e.sub, 12, muted)
@@ -284,7 +305,7 @@ fun Home(nav: Navigation) {
                                     nav.open(entry)
                                 }
                             ) {
-                                Cover(entry.cover, 90)
+                                PlaylistCover(nav, entry, 90)
                                 Label(
                                     entry.title,
                                     13,
@@ -309,7 +330,10 @@ fun Home(nav: Navigation) {
                                 Modifier.weight(1f)
                                     .clip(RoundedCornerShape(9.dp))
                                     .background(if (group == i) tint.copy(.12f) else Color.Transparent)
-                                    .clickable { group = i }
+                                    .clickable {
+                                        group = i
+                                        tag = g.optJSONArray("child").objects().firstOrNull()?.text("id").orEmpty()
+                                    }
                                     .padding(vertical = 9.dp),
                                 Alignment.Center,
                             ) {
@@ -401,6 +425,12 @@ fun Explore(nav: Navigation) {
 fun Search(nav: Navigation) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val presses = remember { MutableInteractionSource() }
+    LaunchedEffect(presses) {
+        presses.interactions.collect {
+            if (it is PressInteraction.Release && nav.searchFor.isNotEmpty()) nav.editSearch(nav.searchText)
+        }
+    }
     val query = nav.searchFor
     val type = nav.searchType
     val lib = nav.library
@@ -417,6 +447,7 @@ fun Search(nav: Navigation) {
                 nav.searchText,
                 nav::editSearch,
                 Modifier.fillMaxWidth().focusRequester(focus),
+                interactionSource = presses,
                 singleLine = true,
                 textStyle = TextStyle(color = ink, fontSize = 16.sp),
                 cursorBrush = SolidColor(tint),
@@ -552,7 +583,7 @@ internal fun rememberResults(nav: Navigation, e: Entry): Remote<PagedResults> {
 
 @Composable
 internal fun BoxScope.LocateButton(queue: Boolean = false, click: () -> Unit) {
-    Surface(Modifier.align(Alignment.BottomEnd).padding(end = if (queue) 92.dp else 10.dp, bottom = 14.dp),
+    Surface(Modifier.align(Alignment.BottomEnd).padding(end = if (queue) 57.dp else 29.dp, bottom = 32.dp),
         shape = CircleShape, shadowElevation = 5.dp, tonalElevation = 3.dp) {
         Action("disc", "定位当前", tint, 24, touch = 44, onClick = click)
     }
@@ -763,7 +794,7 @@ private fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResult
                 }
             }
         }
-        if (nav.p.current != null && songs.isNotEmpty()) LocateButton {
+        if (nav.isSource(e) && (status.data.more || songs.playingIndex(nav.p.current) >= 0)) LocateButton {
             fun locate(rows: List<Song>) {
                 val index = rows.playingIndex(nav.p.current)
                 if (index < 0) nav.p.message = "当前歌曲不在此歌单中"
