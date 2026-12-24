@@ -79,6 +79,7 @@ internal fun LocalFileActions(nav: Navigation, song: Song) {
             lib.prefs.edit().putString("lyricsMode:" + next.id, lib.prefs.getString("lyricsMode:" + song.id, null))
                 .putInt("offset:" + next.id, lib.prefs.getInt("offset:" + song.id, 0)).apply()
         }
+        lib.clearMatchState(song)
         lib.matchedLyrics(song).delete()
         lib.prefs.edit().remove("preferMatched:" + song.id).apply()
         nav.updateLocal(mapOf(song.id to next))

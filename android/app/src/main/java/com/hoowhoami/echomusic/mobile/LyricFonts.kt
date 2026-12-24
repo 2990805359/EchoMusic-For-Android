@@ -113,7 +113,7 @@ internal fun FontPicker(nav: Navigation) {
                 }
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             }
-        }, confirmButton = { TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("导入字体") } },
+        }, confirmButton = { TextButton(onClick = { picker.launch(arrayOf("*/*")) }) { Text("导入字体（TTF、OTF、TTC）") } },
         dismissButton = { TextButton(onClick = { show = false }) { Text("关闭") } })
     else AlertDialog(onDismissRequest = { preview = null }, title = { Text(font.name) },
         text = {

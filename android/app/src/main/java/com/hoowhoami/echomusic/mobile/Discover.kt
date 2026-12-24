@@ -110,7 +110,10 @@ fun Track(nav: Navigation, original: Song, card: Boolean = false, onClick: () ->
         if (!card && LocalPages.current.liked(s)) Glyph("heart-filled", 15, Color(0xffee5253))
         if (nav.selection.isNotEmpty())
             Checkbox(checked = nav.selection.any { it.id == s.id }, onCheckedChange = { nav.toggleSelection(s) })
-        else Action("dots", "${s.title} 的更多操作", muted, 21) { nav.more(s) }
+        else {
+            if (s.local.isNotBlank() || s.cloud) PendingMatch(nav, s)
+            Action("dots", "${s.title} 的更多操作", muted, 21) { nav.more(s) }
+        }
     }
 }
 
@@ -154,8 +157,9 @@ fun PlaylistCover(nav: Navigation, e: Entry, size: Int) {
             Box(Modifier.align(Alignment.BottomEnd).padding(3.dp)
                 .background(if (current) tint else Color.Black.copy(.48f), CircleShape)
                 .padding(3.dp), Alignment.Center) {
-                Glyph(if (current && nav.p.playing) "player-pause-filled"
-                    else if (current) "wave-sine" else "player-play-filled", 15, Color.White)
+                if (current) Row(Modifier.size(15.dp), Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+                    repeat(2) { Spacer(Modifier.size(3.dp, 11.dp).background(Color.White, RoundedCornerShape(1.dp))) }
+                } else Glyph("player-play-filled", 15, Color.White)
             }
         }
     }
@@ -404,7 +408,6 @@ fun Explore(nav: Navigation) {
                 Heading("发现音乐")
                 Horizontal {
                     Pill("私人 FM", "radio", true) { nav.go("私人 FM", "fm") }
-                    Pill("排行榜", "chart-bar") { nav.go("音乐排行榜", "ranks") }
                     Pill("精选歌单", "playlist") { nav.go("精选歌单", "playlists") }
                     Pill("Hi-Res", "headphones") { nav.go("Hi-Res 歌单", "playlists", "11292") }
                 }
@@ -432,6 +435,32 @@ fun Search(nav: Navigation) {
         }
     }
     val query = nav.searchFor
+    var lastTerm by rememberSaveable { mutableStateOf("") }
+    var lastType by rememberSaveable { mutableStateOf("song") }
+    val resultsState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    LaunchedEffect(query, nav.searchType) {
+        if (query.isNotBlank()) {
+            lastTerm = query
+            lastType = nav.searchType
+        }
+    }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    val editingResults = query.isEmpty() && lastTerm.isNotEmpty() && !nav.full && nav.sheet.isEmpty()
+    fun restoreResults() {
+        keyboard?.hide()
+        focusManager.clearFocus()
+        nav.searchType = lastType
+        nav.searchText = lastTerm
+        nav.searchFor = lastTerm
+    }
+    androidx.activity.compose.BackHandler(editingResults) { restoreResults() }
+    // With a software keyboard the IME consumes the first system back event.
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    var imeWasOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(editingResults, imeVisible) {
+        if (editingResults && imeWasOpen && !imeVisible) restoreResults()
+        imeWasOpen = editingResults && imeVisible
+    }
     val type = nav.searchType
     val lib = nav.library
     fun submit() {
@@ -556,18 +585,17 @@ fun Search(nav: Navigation) {
                 Option("folder", "浏览本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
             }
         }
-    } else if (type == "local") {
-        val songs =
-            (lib.local + lib.history)
-                .distinctBy { it.id }
-                .filter {
-                    "${it.title} ${it.artist} ${it.album}".contains(query, ignoreCase = true)
-                }
-        LazyColumn {
-            tracks(nav, songs)
-            if (songs.isEmpty()) item { Label("没有匹配的本地记录", 14, muted) }
-        }
-    } else key(type, query) { Catalogue(nav, Entry(query, "result", type)) }
+    } else resultsState.SaveableStateProvider("$type/$query") {
+        if (type == "local") {
+            val songs = (lib.local + lib.history).distinctBy { it.id }.filter {
+                "${it.title} ${it.artist} ${it.album}".contains(query, ignoreCase = true)
+            }
+            LazyColumn {
+                tracks(nav, songs)
+                if (songs.isEmpty()) item { Label("没有匹配的本地记录", 14, muted) }
+            }
+        } else Catalogue(nav, Entry(query, "result", type))
+    }
 }
 
 @Composable
@@ -583,7 +611,7 @@ internal fun rememberResults(nav: Navigation, e: Entry): Remote<PagedResults> {
 
 @Composable
 internal fun BoxScope.LocateButton(queue: Boolean = false, click: () -> Unit) {
-    Surface(Modifier.align(Alignment.BottomEnd).padding(end = if (queue) 57.dp else 29.dp, bottom = 32.dp),
+    Surface(Modifier.align(Alignment.BottomEnd).padding(end = if (queue) 47.dp else 29.dp, bottom = if (queue) 50.dp else 32.dp),
         shape = CircleShape, shadowElevation = 5.dp, tonalElevation = 3.dp) {
         Action("disc", "定位当前", tint, 24, touch = 44, onClick = click)
     }
@@ -645,6 +673,7 @@ fun Catalogue(nav: Navigation, e: Entry) {
     Column(Modifier.fillMaxSize()) {
         if (e.kind == "cloud" && nav.library.signedIn) {
             CloudUpload(nav)
+            ScrapeButton(nav, data.songs, e)
             data.space?.let { space ->
                 val context = LocalContext.current
                 fun size(n: Long) = android.text.format.Formatter.formatFileSize(context, n)

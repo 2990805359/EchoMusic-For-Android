@@ -827,6 +827,35 @@ class AppTest {
     }
 
     @Test
+    fun pendingVersionRequiresExplicitConfirmation() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val source = Song("测试", "未知歌手", cloud = true, hash = "own", cloudKey = "cloud-id")
+        val a = Song("第一版", "歌手甲", hash = "1")
+        val b = Song("第二版", "歌手乙", hash = "2")
+        val lib = service.library
+        lib.save("pending:" + source.id, listOf(a, b))
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        lib.changePlaylist("匹配测试", listOf(source))
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithText("我的").performClick()
+        compose.onNodeWithText("匹配测试").performClick()
+        compose.onNodeWithContentDescription("选择匹配版本").performClick()
+        compose.onNodeWithText("第二版").performClick()
+        compose.onNodeWithText("预览匹配结果").assertIsDisplayed()
+        Assert.assertEquals(source, lib.resolved(source))
+        compose.onNodeWithText("返回").performClick()
+        compose.onNodeWithText("第一版").performClick()
+        compose.onNodeWithText("确认应用").performClick()
+        compose.waitForIdle()
+        Assert.assertEquals(source.copy(artist = "歌手甲"), lib.resolved(source))
+        compose.onNodeWithContentDescription("选择匹配版本").assertDoesNotExist()
+    }
+
+    @Test
     fun chartsAndPublicPlaylistsAppendOnScroll() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -835,8 +864,8 @@ class AppTest {
         compose.setContent {
             CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
         }
-        compose.onNodeWithText("发现").performClick()
         for ((menu, title) in listOf("排行榜" to "TOP500", "精选歌单" to "长歌单")) {
+            if (menu == "精选歌单") compose.onNodeWithText("发现").performClick()
             compose.onNodeWithText(menu).performClick()
             compose.waitUntil(5000) { compose.onAllNodesWithText(title).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText(title).performClick()
@@ -930,7 +959,9 @@ class AppTest {
         val service = controller.get()
         val api = service.library.api as Fixture
         val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        lateinit var dispatcher: androidx.activity.OnBackPressedDispatcher
         compose.setContent {
+            dispatcher = checkNotNull(androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
             CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
         }
         compose.onNodeWithText("搜索音乐、歌手、专辑").performClick()
@@ -943,6 +974,9 @@ class AppTest {
         compose.mainClock.advanceTimeBy(350)
         compose.onNodeWithContentDescription("填入陈柏宇").assertIsDisplayed()
         compose.onNodeWithText("雪夜").assertDoesNotExist()
+        compose.runOnIdle { dispatcher.onBackPressed() }
+        compose.onNodeWithText("雪夜").assertIsDisplayed()
+        field.performTouchInput { click() }
         field.performTextReplacement("陈柏")
         compose.onNodeWithText("雪夜").assertDoesNotExist()
         field.performTextReplacement("陈")
@@ -982,10 +1016,11 @@ class AppTest {
         compose.onNodeWithText("粤语流行").performClick()
         compose.onNodeWithText("发现").performClick()
         compose.onNodeWithText("华语").performClick()
+        compose.onNodeWithText("排行榜").assertDoesNotExist()
+        compose.onNodeWithText("首页").performClick()
         compose.onNodeWithText("排行榜").performClick()
         compose.onNodeWithContentDescription("刷新").performClick()
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("首页").performClick()
         compose.onNodeWithText("发现").performClick()
         Assert.assertEquals(2, requests("everyday_style_recommend"))
         Assert.assertEquals(1, requests("top_playlist"))

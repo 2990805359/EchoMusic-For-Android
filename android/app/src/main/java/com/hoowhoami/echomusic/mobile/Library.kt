@@ -76,6 +76,7 @@ class Library(
                 installation,
                 { account ?: JSONObject() },
             )
+    internal val matchChanges = mutableStateMapOf<String, Int>()
     internal val metadata = SongMetadata(api)
     var shelf by mutableStateOf(AccountShelf(account?.text("userid").orEmpty(), prefs))
         internal set
@@ -210,6 +211,57 @@ class Library(
     fun add(name: String, s: Song) =
         changePlaylist(name, (localPlaylist(name) + s).distinctBy { it.id })
 
+    internal fun readAudioTags(uri: Uri): Song {
+        val name =
+            context.contentResolver
+                .query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                ?: "本地音乐"
+        val m = MediaMetadataRetriever()
+        try {
+            m.setDataSource(context, uri)
+            fun tag(k: Int) = m.extractMetadata(k).orEmpty()
+            val image = runCatching { m.embeddedPicture }.getOrNull()
+            val cover =
+                if (image != null && image.size < 6_000_000) {
+                    val f =
+                        File(
+                            context.filesDir,
+                            "cover-" +
+                                UUID.nameUUIDFromBytes(
+                                    uri.toString().toByteArray()
+                                ),
+                        )
+                    f.writeBytes(image)
+                    Uri.fromFile(f).toString()
+                } else ""
+            val stem = name.substringBeforeLast('.')
+            return Song(
+                tag(MediaMetadataRetriever.METADATA_KEY_TITLE).ifBlank {
+                    stem.substringAfter(" - ")
+                },
+                tag(MediaMetadataRetriever.METADATA_KEY_ARTIST).ifEmpty {
+                    stem.substringBefore(" - ", "未知歌手")
+                },
+                album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
+                cover = cover,
+                ms =
+                    tag(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        .toLongOrNull() ?: 0,
+                local = uri.toString(),
+                year = releaseYear(tag(MediaMetadataRetriever.METADATA_KEY_YEAR)),
+            )
+        } finally {
+            m.release()
+        }
+    }
+
     suspend fun import(uris: List<Uri>, persist: Boolean = true): List<Song> {
         val songs =
             withContext(Dispatchers.IO) {
@@ -222,54 +274,7 @@ class Library(
                             } catch (_: SecurityException) {
                                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             }
-                            val name =
-                                context.contentResolver
-                                    .query(
-                                        uri,
-                                        arrayOf(OpenableColumns.DISPLAY_NAME),
-                                        null,
-                                        null,
-                                        null,
-                                    )
-                                    ?.use { if (it.moveToFirst()) it.getString(0) else null }
-                                    ?: "本地音乐"
-                            val m = MediaMetadataRetriever()
-                            try {
-                                m.setDataSource(context, uri)
-                                fun tag(k: Int) = m.extractMetadata(k).orEmpty()
-                                val image = runCatching { m.embeddedPicture }.getOrNull()
-                                val cover =
-                                    if (image != null && image.size < 6_000_000) {
-                                        val f =
-                                            File(
-                                                context.filesDir,
-                                                "cover-" +
-                                                    UUID.nameUUIDFromBytes(
-                                                        uri.toString().toByteArray()
-                                                    ),
-                                            )
-                                        f.writeBytes(image)
-                                        Uri.fromFile(f).toString()
-                                    } else ""
-                                val stem = name.substringBeforeLast('.')
-                                Song(
-                                    tag(MediaMetadataRetriever.METADATA_KEY_TITLE).ifBlank {
-                                        stem.substringAfter(" - ")
-                                    },
-                                    tag(MediaMetadataRetriever.METADATA_KEY_ARTIST).ifEmpty {
-                                        stem.substringBefore(" - ", "未知歌手")
-                                    },
-                                    album = tag(MediaMetadataRetriever.METADATA_KEY_ALBUM),
-                                    cover = cover,
-                                    ms =
-                                        tag(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                                            .toLongOrNull() ?: 0,
-                                    local = uri.toString(),
-                                    year = releaseYear(tag(MediaMetadataRetriever.METADATA_KEY_YEAR)),
-                                )
-                            } finally {
-                                m.release()
-                            }
+                            readAudioTags(uri)
                         }
                         .getOrNull()
                 }
@@ -298,8 +303,9 @@ class Library(
                             runCatching { context.contentResolver.openInputStream(Uri.parse(s.local))?.use(::embeddedLyrics) }.getOrNull()
                         else null
                         embedded ?: matched.takeIf { it.exists() }?.readText() ?: run {
-                            val target = if (s.downloadedLevel.isNotBlank() && s.hash.isNotBlank()) s else metadata.match(s) ?: s
-                            if (target.hash.isNotEmpty()) api.lyric(target) else ""
+                            if (prefs.getBoolean("unmatched:" + s.id, false) || prefs.contains("pending:" + s.id)) ""
+                            else if (s.hash.isNotEmpty()) api.lyricChoices(s).singleOrNull()?.let { api.fetchLyric(it) }.orEmpty()
+                            else ""
                         }
                     }
                     s.hash.isNotEmpty() -> api.lyric(s)

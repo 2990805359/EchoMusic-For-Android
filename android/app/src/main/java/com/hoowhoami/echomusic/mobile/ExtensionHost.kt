@@ -21,7 +21,10 @@ class ExtensionHost(private val p: PlaybackService) : ServiceConnection {
     }
     val mirrors = MirrorSettings(prefs)
     val mirror: Mirror?
-        get() = if (active(ACCELERATOR) && ACCELERATOR in running) mirrors.current else null
+        get() = if (github.configured) github.current
+            else if (active(ACCELERATOR) && ACCELERATOR in running) mirrors.current else null
+
+    val github = MirrorSettings(p.getSharedPreferences("githubSources", Context.MODE_PRIVATE))
 
     var safe by mutableStateOf(prefs.getBoolean("safe", false))
         private set

@@ -1,7 +1,7 @@
 package com.hoowhoami.echomusic.mobile
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -20,6 +20,8 @@ internal fun LyricSearch(nav: Navigation, song: Song, compact: Boolean = false) 
     var term by remember { mutableStateOf(song.lookupTitle) }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
+    var preview by remember { mutableStateOf("") }
+    var previewName by remember { mutableStateOf("") }
     var choices by remember { mutableStateOf(emptyList<JSONObject>()) }
     fun run(action: suspend () -> Unit) {
         if (busy) return
@@ -31,6 +33,28 @@ internal fun LyricSearch(nav: Navigation, song: Song, compact: Boolean = false) 
             finally { busy = false }
         }
     }
+    if (preview.isNotEmpty()) {
+        AlertDialog(onDismissRequest = { preview = "" }, title = { Text(previewName) },
+            text = { Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
+                if (status.isNotEmpty()) Text(status)
+                LyricPreview(preview)
+            } },
+            confirmButton = { TextButton(enabled = !busy, onClick = {
+                run {
+                    val data = preview
+                    withContext(Dispatchers.IO) { lib.chosenLyrics(song).writeText(data) }
+                    lib.prefs.edit().putString("lyricsMode:" + song.id, "selected").apply()
+                    nav.lyricRevision++
+                    nav.p.desktop.invalidateLyrics()
+                    nav.p.statusLyrics.hide()
+                    nav.p.message = "已设置歌词 · $previewName"
+                    open = false
+                    if (!compact) nav.sheet = ""
+                }
+            }) { Text("确认使用") } },
+            dismissButton = { TextButton(onClick = { preview = "" }) { Text("返回") } })
+        return
+    }
     AlertDialog(onDismissRequest = { open = false }, title = { Text("搜索歌词") },
         text = {
             Column {
@@ -38,8 +62,8 @@ internal fun LyricSearch(nav: Navigation, song: Song, compact: Boolean = false) 
                     singleLine = true, label = { Text("歌名或歌手") })
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (status.isNotEmpty()) Text(status)
-                LazyColumn(Modifier.heightIn(max = 320.dp)) {
-                    itemsIndexed(choices) { index, candidate ->
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    choices.forEachIndexed { index, candidate ->
                         val name = candidate.text("song", "songname").ifBlank { term }
                         val singer = candidate.text("singer", "author")
                         Option("music", "${index + 1} · $name", "$singer  " + time(candidate.optLong("duration"))) {
@@ -47,15 +71,9 @@ internal fun LyricSearch(nav: Navigation, song: Song, compact: Boolean = false) 
                                 val data = lib.api.fetchLyric(candidate)
                                 withContext(Dispatchers.IO) {
                                     if (Lyrics.parse(data).isEmpty()) throw MusicError("此版本没有可用时间轴")
-                                    lib.chosenLyrics(song).writeText(data)
                                 }
-                                lib.prefs.edit().putString("lyricsMode:" + song.id, "selected").apply()
-                                nav.lyricRevision++
-                                nav.p.desktop.invalidateLyrics()
-                                nav.p.statusLyrics.hide()
-                                nav.p.message = "已设置歌词 · $name"
-                                open = false
-                                if (!compact) nav.sheet = ""
+                                preview = data
+                                previewName = name
                             }
                         }
                     }

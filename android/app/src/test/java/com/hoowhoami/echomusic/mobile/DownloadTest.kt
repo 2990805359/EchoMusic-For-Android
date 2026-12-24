@@ -18,6 +18,72 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class DownloadTest {
+    @Test fun mirrorSelectionPersistsAndFallsBackToDirect() = runBlocking {
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val prefs = ctx.getSharedPreferences("routes", Context.MODE_PRIVATE)
+        val settings = MirrorSettings(prefs)
+        settings.show(defaultMirrors)
+        settings.automatic(true)
+        settings.measure { if (it == defaultMirrors[1]) 18L else 140L }
+        assertEquals(defaultMirrors[1].base, MirrorSettings(prefs).current?.base)
+        assertTrue(MirrorSettings(prefs).auto)
+        settings.measure { throw java.io.IOException() }
+        assertNull(settings.current)
+        settings.automatic(false)
+        settings.choose(defaultMirrors.last())
+        settings.measure { 10L }
+        assertEquals(defaultMirrors.last(), settings.current)
+    }
+
+    @Test fun ambiguousScanPersistsWithoutChoosingOrReplacingAudio() = runBlocking {
+        val api = object : KuGou({ "" }, "", { obj() }) {
+            override suspend fun call(module: String, args: org.json.JSONObject): org.json.JSONObject {
+                assertEquals("search", module)
+                fun row(hash: String) = obj("SongName" to "测试", "SingerName" to "歌手",
+                    "FileHash" to hash, "Image" to "https://example.com/$hash.jpg")
+                return obj("data" to obj("lists" to org.json.JSONArray().put(
+                    row("one").put("Group", org.json.JSONArray().put(row("two"))))))
+            }
+        }
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val lib = Library(ctx, api)
+        for (source in listOf(Song("测试", "歌手", local = "content://media/test"),
+            Song("测试", "歌手", cloud = true, hash = "original", cloudKey = "8"))) {
+            val match = lib.matchLocal(ctx, source, false)
+            assertTrue(match.pending)
+            assertEquals(source, match.song)
+            assertTrue(lib.loadLyrics(source).isEmpty())
+            val rows = Library(ctx, api).load("pending:" + source.id)
+            assertEquals(2, rows.size)
+            assertNull(source.matchCandidate(rows))
+            lib.rememberMatch(source, source.replaceTags(rows.last()))
+            assertFalse(lib.prefs.contains("pending:" + source.id))
+            assertEquals(source.copy(cover = rows.last().cover), Library(ctx, api).resolved(source))
+            assertEquals(source, lib.load("original:" + source.id).single())
+            lib.matchedLyrics(source).writeText("[00:01]测试")
+            assertEquals(source, lib.deleteMatch(lib.resolved(source)))
+            assertFalse(lib.matchedLyrics(source).exists())
+            assertFalse(lib.matchLocal(ctx, source, false).pending)
+            assertEquals(source, lib.resolved(source))
+        }
+    }
+
+    @Test fun multipleLyricVersionsWaitForConfirmation() = runBlocking {
+        val api = object : KuGou({ "" }, "", { obj() }) {
+            override suspend fun call(module: String, args: org.json.JSONObject) = when (module) {
+                "search" -> obj()
+                "search_lyric" -> obj("candidates" to org.json.JSONArray().put(obj("id" to 1)).put(obj("id" to 2)))
+                else -> error("No lyric version should have been fetched")
+            }
+        }
+        val ctx = org.robolectric.RuntimeEnvironment.getApplication()
+        val lib = Library(ctx, api)
+        val cloud = Song("测试", "歌手", cloud = true, hash = "own")
+        assertTrue(lib.matchLocal(ctx, cloud, false).pending)
+        assertFalse(lib.matchedLyrics(cloud).exists())
+        assertTrue(lib.loadLyrics(cloud).isEmpty())
+    }
+
     @Test fun correctedTitleUsesLocalAudioAndCachedLyrics() = runBlocking {
         var offline = false
         val api = object : KuGou({ "" }, "", { obj() }) {

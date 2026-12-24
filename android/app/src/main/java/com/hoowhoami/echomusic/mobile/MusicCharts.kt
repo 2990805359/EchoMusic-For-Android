@@ -1,11 +1,12 @@
 package com.hoowhoami.echomusic.mobile
 
 import androidx.compose.foundation.*
+import androidx.compose.foundation.pager.*
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
@@ -34,16 +35,25 @@ fun MusicCharts(nav: Navigation) {
         }.distinctBy { it.second.id }
     }
     val groups = listOf("全部") + charts.map { it.first }.distinct()
-    var selected by rememberSaveable { mutableStateOf("全部") }
-    val current = selected.takeIf { it in groups } ?: "全部"
+    val pager = rememberPagerState { groups.size }
+    val scope = rememberCoroutineScope()
+    val tabs = rememberLazyListState()
+    LaunchedEffect(pager.currentPage, groups) {
+        tabs.animateScrollToItem(pager.currentPage.coerceAtMost(groups.lastIndex))
+    }
     Refreshable(result) {
         Column {
             if (charts.isEmpty()) Status(result, "暂时没有榜单") { result.refresh() }
             else {
-                Horizontal {
-                    groups.forEach { name -> Pill(name, active = current == name) { selected = name } }
+                LazyRow(state = tabs, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    itemsIndexed(groups) { index, name ->
+                        Pill(name, active = pager.currentPage == index) {
+                            scope.launch { pager.animateScrollToPage(index) }
+                        }
+                    }
                 }
-                key(current) {
+                HorizontalPager(pager, Modifier.weight(1f), verticalAlignment = Alignment.Top) { index ->
+                    val current = groups[index]
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
                         items(charts.filter { current == "全部" || it.first == current }, key = { it.second.id }) { (group, entry, titles) ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(tile)

@@ -284,7 +284,8 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         }
     }
 
-    private fun item(song: Song): MediaItem {
+    private fun item(source: Song): MediaItem {
+        val song = library.resolved(source)
         sources[song.id] = song
         val uri =
             if (song.local.isNotEmpty()) Uri.parse(song.local)

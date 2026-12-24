@@ -148,6 +148,7 @@ internal fun LocalTools(nav: Navigation) {
                 }
             }
         }
+        ScrapeButton(nav, lib.local)
         Pill("刷新下载", "refresh") { run(false) }
     }
 }

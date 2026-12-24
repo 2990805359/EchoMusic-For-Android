@@ -80,7 +80,7 @@ fun Sheet(nav: Navigation) {
     val pages = LocalPages.current
     val lib = nav.library
     val ctx = LocalContext.current
-    val s = nav.actionSong ?: p.current
+    val s = (nav.actionSong ?: p.current)?.let { lib.displaySong(it) }
     fun close() {
         nav.sheet = ""
     }
@@ -269,7 +269,9 @@ fun Sheet(nav: Navigation) {
                                         close()
                                     }
                                 }
-                                Option("share", "分享歌曲") {
+                                if (s.local.isNotEmpty()) LocateFile(s)
+                                if (s.local.isNotEmpty() || s.cloud) MatchActions(nav, s)
+                                else Option("share", "分享歌曲") {
                                     val url =
                                         if (s.hash.isBlank() || s.cloud) ""
                                         else
@@ -377,6 +379,7 @@ fun Sheet(nav: Navigation) {
                                                 s.cloud -> "音乐云盘"
                                                 else -> "酷狗音乐"
                                             },
+                                        "本机位置" to if (s.local.isNotBlank()) fileLocation(s)?.path.orEmpty() else "",
                                         "歌曲 ID" to s.mix,
                                     )
                                     .filter { it.second.isNotBlank() }
@@ -387,7 +390,7 @@ fun Sheet(nav: Navigation) {
                                             muted,
                                             modifier = Modifier.padding(top = 12.dp),
                                         )
-                                        Label(v, 16, lines = 4)
+                                        Label(v, 16, lines = if (label == "本机位置") Int.MAX_VALUE else 4)
                                     }
                             }
                         "mode" -> {

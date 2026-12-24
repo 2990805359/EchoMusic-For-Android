@@ -764,7 +764,12 @@ private fun EchoContent(nav: Navigation) {
             ) {
                 PlayerScreen(nav)
             }
-            if (p.plugins.mirrors.open) MirrorPanel(p.plugins.mirrors)
+            val github = p.plugins.github
+            LaunchedEffect(github, github.auto, github.open) {
+                if (github.auto && !github.open && github.stale) github.measure()
+            }
+            if (github.open) MirrorPanel(github)
+            else if (p.plugins.mirrors.open) MirrorPanel(p.plugins.mirrors)
             else if (nav.sheet.isNotEmpty()) Sheet(nav)
             if (nav.dialog.isNotEmpty()) LibraryDialog(nav)
 

@@ -82,7 +82,6 @@ fun Mine(nav: Navigation) {
                         Pill("播放历史", "history") { nav.go("播放历史", "history") }
                         Pill("音乐云盘", "cloud") { nav.go("音乐云盘", "cloud") }
                         Pill("本地音乐", "folder") { nav.go("本地音乐", "local") }
-                        Pill("导入歌单", "download") { nav.go("导入歌单", "import") }
                     }
                     Horizontal {
                         listOf("全部", "自建", "收藏", "专辑", "本机").forEach { label ->
@@ -112,8 +111,12 @@ fun Mine(nav: Navigation) {
                 for (group in ShelfGroup.entries) {
                     val rows = groups[group].orEmpty()
                     val name = group.filterName()
-                    if (rows.isNotEmpty() && (filter == "全部" || filter == name)) {
-                        item { Heading("${group.label} · ${rows.size}") }
+                    if ((rows.isNotEmpty() || group == ShelfGroup.OWN) && (filter == "全部" || filter == name)) {
+                        item {
+                            Heading("${group.label} · ${rows.size}", if (group == ShelfGroup.OWN) "导入歌单" else "") {
+                                nav.go("导入歌单", "import")
+                            }
+                        }
                         items(rows, key = { "${it.entry.kind}:${it.entry.id}" }) {
                             val row = it
                             var confirm by remember(row) { mutableStateOf(false) }
@@ -451,6 +454,11 @@ fun Settings(nav: Navigation) {
         }
         SettingsGroup("下载设置") {
             DownloadSettings(nav)
+            val mirrors = p.plugins.github
+            Option("world", "GitHub 加速源", (if (mirrors.auto) "自动 · " else "") +
+                (mirrors.current?.base?.removePrefix("https://") ?: "GitHub 直连")) {
+                mirrors.show(defaultMirrors)
+            }
         }
         SettingsGroup("外观") {
             ExperienceSwitch("playlist", "隐藏默认收藏", "在首页、我的和添加到歌单列表中隐藏，不影响我喜欢。", lib.hideDefault) {
