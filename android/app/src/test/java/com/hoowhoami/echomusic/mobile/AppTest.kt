@@ -620,6 +620,54 @@ class AppTest {
     }
 
     @Test
+    fun playbackLabelUsesResolvedQualityOnly() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        service.library.quality = "high"
+        val songs = listOf("320", "flac", "").mapIndexed { i, level ->
+            Song("本地$i", "歌手", local = "content://test/$i", downloadedLevel = level)
+        }
+        service.play(songs, autoplay = false)
+        Assert.assertEquals("极高音质", service.playingQualityLabel)
+        // Media3 batches index and quality updates in onEvents on the main looper.
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        service.player.seekTo(1, 0)
+        looper.idle()
+        Assert.assertEquals("无损音质", service.playingQualityLabel)
+        service.player.seekTo(2, 0)
+        looper.idle()
+        Assert.assertEquals("", service.playingQualityLabel)
+    }
+
+    @Test
+    fun desktopControlsHideAndWakeWithoutLocking() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
+        val desktop = controller.get().desktop
+        desktop.configure(DesktopStyle(enabled = true, locked = false))
+        val panel = org.robolectric.util.ReflectionHelpers.getField<android.widget.LinearLayout>(desktop, "root")
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        fun advance(ms: Long) = looper.idleFor(ms, java.util.concurrent.TimeUnit.MILLISECONDS)
+        advance(2900)
+        Assert.assertNotNull(panel.background)
+        advance(200)
+        Assert.assertNull(panel.background)
+        Assert.assertEquals(1, panel.childCount)
+        Assert.assertFalse(desktop.style.locked)
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val event = android.view.MotionEvent.obtain(0L, 0L, action, 15f, 15f, 0)
+            panel.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        Assert.assertNotNull(panel.background)
+        advance(3100)
+        Assert.assertNull(panel.background)
+        desktop.hide()
+    }
+
+    @Test
     fun qualityResetsOnTrackChange() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }

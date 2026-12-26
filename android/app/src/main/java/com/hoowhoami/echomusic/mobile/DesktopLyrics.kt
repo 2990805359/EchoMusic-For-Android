@@ -1,6 +1,8 @@
 package com.hoowhoami.echomusic.mobile
 
 import android.content.Intent
+import android.content.res.Configuration
+import androidx.compose.ui.graphics.toArgb
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -63,6 +65,11 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
         private set
 
     fun configure(s: DesktopStyle) {
+        val lockChanged = style.locked != s.locked
+        if (lockChanged) {
+            root?.removeCallbacks(collapse)
+            setCollapsed(false)
+        }
         style = s
         prefs.edit().putBoolean("enabled", s.enabled).putBoolean("locked", s.locked)
             .putBoolean("translation", s.translation).putBoolean("roma", s.roma)
@@ -71,6 +78,7 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
             .putInt("color", s.color).putInt("align", s.align).apply()
         rendered = null
         update()
+        if (lockChanged && !s.locked) scheduleCollapse()
     }
 
     private val manager by lazy { p.getSystemService(WindowManager::class.java)!! }
@@ -97,16 +105,41 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
 
     private val emptySong = Song("EchoMusic · 等待播放", "")
 
+    private var collapsed = false
+    private val collapse = Runnable { setCollapsed(true) }
+
+    private fun scheduleCollapse() {
+        val panel = root ?: return
+        panel.removeCallbacks(collapse)
+        if (!style.locked && !collapsed) panel.postDelayed(collapse, 3000L)
+    }
+
+    private fun setCollapsed(value: Boolean) {
+        val panel = root ?: return
+        if (collapsed == value || style.locked) return
+        collapsed = value
+        palette = false
+        // Compensate for the toolbar so the lyric stays at the same screen position.
+        val params = panel.layoutParams as LayoutParams
+        params.y = (params.y + if (value) dp(44) else -dp(44)).coerceAtLeast(0)
+        runCatching { manager.updateViewLayout(panel, params) }
+        controls(p.current ?: emptySong)
+    }
+
     private fun controls(song: Song) {
         val panel = root ?: return
         val liked = song !== emptySong && p.pages().liked(song)
-        val key = listOf(style, palette, liked, p.playing)
+        val dark = (p.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val accent = themePalette(p.library.theme, dark, p.library.accent,
+            p.plugins.active(STATIC), p.plugins.theme == 1).primary.toArgb()
+        val hidden = style.locked || collapsed
+        val key = listOf(style, palette, liked, p.playing, hidden, accent)
         if (key == controlsKey) return
         view?.invalidate()
         controlsKey = key
         val label = view ?: return
         panel.removeAllViews()
-        panel.background = if (style.locked) null else GradientDrawable().apply {
+        panel.background = if (hidden) null else GradientDrawable().apply {
             cornerRadius = dp(14).toFloat()
             setColor(0x80000000.toInt())
         }
@@ -135,8 +168,8 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
             control.setOnClickListener { click() }
             addView(control, LinearLayout.LayoutParams(0, -1, 1f))
         }
-        if (!style.locked) row().apply {
-            button("music", "打开 EchoMusic", Color.parseColor("#55EDAB")) {
+        if (!hidden) row().apply {
+            button("music", "打开 EchoMusic", accent) {
                 p.startActivity(Intent(p, MainActivity::class.java).setAction(OPEN_PLAYER)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
             }
@@ -147,7 +180,7 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
             button("x", "关闭桌面歌词") { configure(style.copy(enabled = false)) }
         }
         panel.addView(label, -1, -2)
-        if (style.locked) return
+        if (hidden) return
         row().apply {
             button("settings", "桌面歌词设置", if (palette) Color.parseColor(colors[style.color]) else Color.WHITE) {
                 palette = !palette
@@ -207,6 +240,8 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
     }
 
     fun hide() {
+        root?.removeCallbacks(collapse)
+        collapsed = false
         root?.let { runCatching { manager.removeViewImmediate(it) } }
         root = null
         controlsKey = null
@@ -223,7 +258,18 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
             gravity = Gravity.TOP
             y = prefs.getInt("top", (110 * density).toInt())
         }
-        val panel = LinearLayout(p).apply {
+        val panel = object : LinearLayout(p) {
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    removeCallbacks(collapse)
+                    setCollapsed(false)
+                }
+                val handled = super.dispatchTouchEvent(event)
+                if (!handled || event.actionMasked == MotionEvent.ACTION_UP ||
+                    event.actionMasked == MotionEvent.ACTION_CANCEL) scheduleCollapse()
+                return handled
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(6), dp(2), dp(6), dp(2))
         }
@@ -257,6 +303,7 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
         manager.addView(panel, params)
         root = panel
         view = label
+        scheduleCollapse()
         return label
     }
 

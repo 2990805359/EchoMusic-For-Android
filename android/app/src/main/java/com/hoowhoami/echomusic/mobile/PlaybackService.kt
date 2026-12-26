@@ -622,6 +622,13 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     private fun overrideFor(id: String?) = trackQuality?.takeIf { it.first == id }?.second
     val currentEffect get() = if (overrideFor(current?.id) == null) songEffect else "none"
     private var resolvedQuality by mutableStateOf<String?>(null)
+    val playingQualityLabel get() = when (val level = resolvedQuality) {
+        "128" -> "标准音质"
+        "320" -> "极高音质"
+        "flac" -> "无损音质"
+        "high" -> "Hi-Res"
+        else -> viperNames[level].orEmpty()
+    }
     val currentQuality get() = resolvedQuality ?: overrideFor(current?.id) ?: library.quality
     private fun routeKey(id: String?): String {
         if (mvId != null && mvId == id) return "$id|mv"
@@ -883,7 +890,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         val key = routeKey(current?.id)
         val routes = routeFor(current?.id)
         loudness = routes?.loudness
-        resolvedQuality = routes?.fallbackQuality ?: routes?.quality ?: current?.downloadedLevel?.takeIf { it in qualityNames }
+        resolvedQuality = routes?.fallbackQuality ?: routes?.quality ?: current?.downloadedLevel?.takeIf { it in qualityNames || it in viperNames }
         playbackLabel = when {
             routes?.mv == true -> "MV 音频"
             routes != null && routes.effect != "none" -> songEffects[routes.effect].orEmpty()

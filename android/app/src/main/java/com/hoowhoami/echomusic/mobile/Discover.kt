@@ -299,6 +299,12 @@ fun Home(nav: Navigation) {
                     }
                 }
                 Spacer(Modifier.height(16.dp))
+            }
+            if (lib.history.isNotEmpty()) {
+                item { Heading("最近播放", "全部") { nav.go("播放历史", "history") } }
+                tracks(nav, lib.history, limit = 3)
+            }
+            item {
                 if (lib.displayedLists.isNotEmpty()) {
                     Heading("我的歌单", "全部") { nav.tab = 2 }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -365,12 +371,15 @@ fun Home(nav: Navigation) {
             tracks(nav, songs, cards = true, limit = 6)
             if (songs.size > 6)
                 item {
-                    Option("playlist", "查看全部推荐") { nav.go("风格推荐", "style", tag) }
+                    Option("playlist", "查看更多") {
+                        val category = groups.getOrNull(group)?.text("name")
+                        val child = tags.firstOrNull {
+                            if (tag.isEmpty()) it.optInt("default") == 1 else it.text("id") == tag
+                        }?.text("name")
+                        val title = listOfNotNull(category, child).filter { it.isNotBlank() }.joinToString(" · ")
+                        nav.go(title.ifBlank { "风格推荐" }, "style", tag)
+                    }
                 }
-            if (lib.history.isNotEmpty()) {
-                item { Heading("最近播放", "全部") { nav.go("播放历史", "history") } }
-                tracks(nav, lib.history, limit = 3)
-            }
             item {
                 Heading("推荐歌单", "更多") { nav.go("推荐歌单", "playlists") }
                 if (lists.isEmpty()) Status(album, retry = ::refresh)

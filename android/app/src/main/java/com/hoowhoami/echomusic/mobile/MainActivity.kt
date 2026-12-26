@@ -189,7 +189,7 @@ internal fun launchPalette(prefs: SharedPreferences, plugins: SharedPreferences,
         skin, plugins.getInt("theme", 0) == 1)
 }
 
-private fun themePalette(mode: Int, systemDark: Boolean, index: Int, skin: Boolean, pink: Boolean): ThemePalette {
+internal fun themePalette(mode: Int, systemDark: Boolean, index: Int, skin: Boolean, pink: Boolean): ThemePalette {
     val dark = when (mode) {
         1 -> false
         2 -> true

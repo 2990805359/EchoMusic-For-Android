@@ -3,6 +3,7 @@ package com.hoowhoami.echomusic.mobile
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -394,14 +395,14 @@ fun Progress(p: PlaybackService, compact: Boolean = false) {
             modifier = if (compact) Modifier.fillMaxWidth().padding(horizontal = 9.dp).height(24.dp)
                 else Modifier.fillMaxWidth(),
         )
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
             val size = if (compact) 10 else 12
             val textColor = if (compact) muted else mist
-            Label(time(dragging?.let { (it * duration).toLong() } ?: p.position), size, textColor)
-            Label(time(p.duration.coerceAtLeast(0)), size, textColor)
+            Label(time(dragging?.let { (it * duration).toLong() } ?: p.position), size, textColor,
+                modifier = Modifier.align(Alignment.CenterStart))
+            if (!compact && p.playingQualityLabel.isNotEmpty())
+                Label(p.playingQualityLabel, size, textColor, modifier = Modifier.align(Alignment.Center))
+            Label(time(p.duration.coerceAtLeast(0)), size, textColor, modifier = Modifier.align(Alignment.CenterEnd))
         }
     }
 }
@@ -450,8 +451,13 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         if (previous == target) return@LaunchedEffect
         val adjacent = target == previous + 1 && kotlin.math.abs(state.firstVisibleItemIndex - target) <= 2
         previous = target
-        if (adjacent) state.animateScrollToItem(target)
-        else state.scrollToItem(target)
+        val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
+        if (adjacent && row != null) {
+            // Item offsets already exclude the leading content padding.
+            val remaining = lines.getOrNull(target + 1)?.let { it.at - p.position - offset }
+            val duration = remaining?.let { (it * .65f / p.speed).toInt().coerceIn(100, 900) } ?: 900
+            state.animateScrollBy(row.offset.toFloat(), tween(duration, easing = CubicBezierEasing(.3f, .1f, .4f, 1f)))
+        } else state.scrollToItem(target)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val pad = maxHeight * .39f
@@ -475,6 +481,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         ) {
             itemsIndexed(lines) { i, line ->
                 val selected = i == active
+                val emphasis = animateFloatAsState(if (selected) 1f else .43f, tween(420), label = "歌词渐变")
                 Column(
                     Modifier.fillMaxWidth()
                         .clickable { p.seek(line.at - offset) }
@@ -483,13 +490,16 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
                     var layout by remember(line) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
                     Text(
                         line.text,
-                        modifier = if (selected) Modifier.karaoke(p, line, lines.getOrNull(i + 1)?.at, offset) { layout } else Modifier,
+                        modifier = Modifier.graphicsLayer { alpha = emphasis.value }.then(
+                            if (selected) Modifier.karaoke(p, line, lines.getOrNull(i + 1)?.at, offset) { layout }
+                            else Modifier
+                        ),
                         onTextLayout = { layout = it },
                         fontFamily = lib.fonts.current.family,
                         fontSize = lib.lyricSize.sp,
                         lineHeight = (lib.lyricSize * 1.4f).sp,
                         fontWeight = if (lib.fonts.current.name == "细黑体") FontWeight.Normal else FontWeight.SemiBold,
-                        color = if (selected) Color.White else Color.White.copy(.43f),
+                        color = Color.White,
                     )
                     if (lib.translation && line.translation.isNotBlank())
                         Text(line.translation, fontFamily = lib.fonts.current.family, fontSize = 16.sp, color = mist, maxLines = 5)

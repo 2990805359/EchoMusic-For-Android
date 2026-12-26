@@ -1,6 +1,15 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.34，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.35，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+
+## 0.1.35 标准版
+
+- 歌词页自动换行时平滑滚动，上一句逐渐淡出高亮。短句和倍速播放会相应缩短过渡时间。
+- 全屏播放器在进度条下方居中显示当前播放音质，自动降级时显示实际档位。音质未知时留空。
+- 首页「最近播放」移到「我的歌单」上方。
+- 「风格推荐」底部入口改为「查看更多」，详情页标题显示大类和小类，例如「风格 · 华语流行」。
+- 桌面歌词左上角的音符按钮跟随应用主题色。
+- 桌面歌词解锁时，停止操作约 3 秒后隐藏背景和控制按钮，触碰歌词即可重新显示。
 
 ## 0.1.34 标准版
 

@@ -10,7 +10,7 @@
 **[下载最新版](https://github.com/orangetree618/EchoMusic-For-Android/releases/latest)** · [更新日志](docs/versions.md) · [历史版本](https://github.com/orangetree618/EchoMusic-For-Android/releases) · [从源码构建](#从源码构建)
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](android/app/build.gradle)
-[![Version](https://img.shields.io/badge/version-0.1.34-4C8DFF)](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.34)
+[![Version](https://img.shields.io/badge/version-0.1.35-4C8DFF)](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.35)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white)](android/build.gradle)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Status](https://img.shields.io/badge/status-%E6%B5%8B%E8%AF%95%E7%89%88-orange)](https://github.com/orangetree618/EchoMusic-For-Android/releases)
@@ -26,16 +26,16 @@
 
 ## 下载与安装
 
-[下载 v0.1.34 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.34/EchoMusic-Android-0.1.34-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.34) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.34)
+[下载 v0.1.35 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.35/EchoMusic-Android-0.1.35-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.35) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.35)
 
 | 项目 | 说明 |
 | --- | --- |
 | 系统要求 | Android 8.0（API 26）及以上 |
 | 处理器架构 | arm64-v8a、armeabi-v7a、x86、x86_64，一个 APK 覆盖以上架构 |
 | 应用 ID | `com.hoowhoami.echomusic.mobile` |
-| 源码版本 | 0.1.34（35） |
+| 源码版本 | 0.1.35（36） |
 
-当前 APK 使用调试签名，与上一个发布版本 0.1.33 签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
+当前 APK 使用调试签名，与上一个发布版本 0.1.34 签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
 
 ## 快速上手
 
