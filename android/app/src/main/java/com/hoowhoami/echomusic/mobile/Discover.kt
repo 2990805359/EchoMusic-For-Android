@@ -435,8 +435,8 @@ fun Search(nav: Navigation) {
         }
     }
     val query = nav.searchFor
-    var lastTerm by rememberSaveable { mutableStateOf("") }
-    var lastType by rememberSaveable { mutableStateOf("song") }
+    var lastTerm by remember { mutableStateOf("") }
+    var lastType by remember { mutableStateOf("song") }
     val resultsState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     LaunchedEffect(query, nav.searchType) {
         if (query.isNotBlank()) {
@@ -454,13 +454,6 @@ fun Search(nav: Navigation) {
         nav.searchFor = lastTerm
     }
     androidx.activity.compose.BackHandler(editingResults) { restoreResults() }
-    // With a software keyboard the IME consumes the first system back event.
-    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    var imeWasOpen by remember { mutableStateOf(false) }
-    LaunchedEffect(editingResults, imeVisible) {
-        if (editingResults && imeWasOpen && !imeVisible) restoreResults()
-        imeWasOpen = editingResults && imeVisible
-    }
     val type = nav.searchType
     val lib = nav.library
     fun submit() {
@@ -610,10 +603,19 @@ internal fun rememberResults(nav: Navigation, e: Entry): Remote<PagedResults> {
 }
 
 @Composable
-internal fun BoxScope.LocateButton(queue: Boolean = false, click: () -> Unit) {
-    Surface(Modifier.align(Alignment.BottomEnd).padding(end = if (queue) 47.dp else 29.dp, bottom = if (queue) 50.dp else 32.dp),
+internal fun BoxScope.LocateButton(state: LazyListState, queue: Boolean = false, click: () -> Unit) {
+    var visible by remember(state) { mutableStateOf(true) }
+    LaunchedEffect(state, state.isScrollInProgress) {
+        visible = true
+        if (!state.isScrollInProgress) {
+            delay(2500)
+            visible = false
+        }
+    }
+    if (!visible) return
+    Surface(Modifier.align(Alignment.BottomEnd).padding(end = if (queue) 69.dp else 53.dp, bottom = if (queue) 50.dp else 32.dp),
         shape = CircleShape, shadowElevation = 5.dp, tonalElevation = 3.dp) {
-        Action("disc", "定位当前", tint, 24, touch = 44, onClick = click)
+        Action("disc", "定位当前", tint, 21, touch = 34, onClick = click)
     }
 }
 
@@ -823,7 +825,7 @@ private fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResult
                 }
             }
         }
-        if (nav.isSource(e) && (status.data.more || songs.playingIndex(nav.p.current) >= 0)) LocateButton {
+        if (nav.isSource(e) && (status.data.more || songs.playingIndex(nav.p.current) >= 0)) LocateButton(state) {
             fun locate(rows: List<Song>) {
                 val index = rows.playingIndex(nav.p.current)
                 if (index < 0) nav.p.message = "当前歌曲不在此歌单中"

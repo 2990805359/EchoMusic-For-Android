@@ -74,11 +74,20 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
     }
 
     private val manager by lazy { p.getSystemService(WindowManager::class.java)!! }
-    private var view: TextView? = null
+    private var view: KaraokeLabel? = null
     private var root: LinearLayout? = null
     private var palette = false
     private var controlsKey: List<Any>? = null
-    private var pausedHere = false
+    fun setLocked(locked: Boolean) {
+        palette = false
+        configure(style.copy(locked = locked))
+        if (!style.enabled) return
+        runCatching {
+            p.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        toast(if (locked) "桌面歌词已锁定，可下拉通知栏解锁" else "桌面歌词已解锁")
+    }
     private val paths by lazy {
         org.json.JSONObject(p.assets.open("icons.json").bufferedReader().use { it.readText() })
             .put("lock", "M6 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2 M7 10v-3a5 5 0 0 1 10 0v3")
@@ -86,11 +95,14 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
     private fun dp(n: Int) = (n * p.resources.displayMetrics.density).roundToInt()
     private fun toast(text: String) = Toast.makeText(p, text, Toast.LENGTH_SHORT).show()
 
+    private val emptySong = Song("EchoMusic · 等待播放", "")
+
     private fun controls(song: Song) {
         val panel = root ?: return
-        val liked = p.pages().liked(song)
+        val liked = song !== emptySong && p.pages().liked(song)
         val key = listOf(style, palette, liked, p.playing)
         if (key == controlsKey) return
+        view?.invalidate()
         controlsKey = key
         val label = view ?: return
         panel.removeAllViews()
@@ -130,9 +142,7 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
             }
             addView(View(p), LinearLayout.LayoutParams(0, 1, 4f))
             button("lock", "锁定桌面歌词") {
-                palette = false
-                configure(style.copy(locked = true))
-                toast("已锁定，可在应用的歌词设置中解锁")
+                setLocked(true)
             }
             button("x", "关闭桌面歌词") { configure(style.copy(enabled = false)) }
         }
@@ -145,7 +155,6 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
             }
             button("player-skip-back", "上一首") { p.step(false) }
             button(if (p.playing) "player-pause" else "player-play", if (p.playing) "暂停" else "播放") {
-                pausedHere = p.playing
                 p.toggle()
                 update()
             }
@@ -186,6 +195,7 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
     private var loaded: String? = null
     private var lines = emptyList<Line>()
     private var job: Job? = null
+    private var lastPosition = -1L
     private var rendered: Int? = null
     private var permissionCheck = 0L
 
@@ -200,13 +210,12 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
         root?.let { runCatching { manager.removeViewImmediate(it) } }
         root = null
         controlsKey = null
-        pausedHere = false
         palette = false
         view = null
         invalidateLyrics()
     }
 
-    private fun window(): TextView {
+    private fun window(): KaraokeLabel {
         val density = p.resources.displayMetrics.density
         val params = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT,
             LayoutParams.TYPE_APPLICATION_OVERLAY, LayoutParams.FLAG_NOT_FOCUSABLE,
@@ -218,7 +227,7 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
             orientation = LinearLayout.VERTICAL
             setPadding(dp(6), dp(2), dp(6), dp(2))
         }
-        val label = TextView(p).apply {
+        val label = KaraokeLabel(p, false).apply {
             val pad = (8 * density).toInt()
             setPadding(pad, pad, pad, pad)
             maxLines = 6
@@ -252,9 +261,8 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
     }
 
     fun update() {
-        val song = p.current
-        if (p.playing) pausedHere = false
-        if (!style.enabled || (!p.playing && !pausedHere && !(view != null && p.requested)) || song == null) {
+        val song = p.current ?: emptySong
+        if (!style.enabled) {
             if (view != null) hide()
             return
         }
@@ -269,7 +277,7 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
         if (loaded != song.id) {
             invalidateLyrics()
             loaded = song.id
-            job = scope.launch {
+            if (song !== emptySong) job = scope.launch {
                 val result = try { p.library.loadLyrics(song) }
                     catch (e: Exception) { ensureActive(); emptyList() }
                 ensureActive()
@@ -277,7 +285,11 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
                 rendered = null
             }
         }
-        val position = p.position + p.library.prefs.getInt("offset:${song.id}", 0)
+        val offset = p.library.prefs.getInt("offset:${song.id}", 0)
+        val position = p.position + offset
+        if (view?.offset != offset || !p.playing && lastPosition != position) view?.invalidate()
+        lastPosition = position
+        view?.offset = offset
         val index = lines.binarySearchBy(position) { it.at }.let { if (it < 0) -it - 2 else it }
         if (index == rendered) {
             controls(song)
@@ -313,6 +325,10 @@ internal class DesktopLyrics(private val p: PlaybackService, private val scope: 
             label.textSize = style.size.toFloat()
             label.setTypeface(p.library.fonts.current.face, if (style.bold) Typeface.BOLD else Typeface.NORMAL)
             label.gravity = listOf(Gravity.START, Gravity.CENTER, Gravity.END)[style.align]
+            label.line = line?.takeIf { it.text.isNotBlank() }
+            label.next = lines.getOrNull(index + 1)?.at
+            label.offset = offset
+            label.pendingColor = if (style.color == 1) 0x88FFFFFF.toInt() else Color.WHITE
             label.text = text
             rendered = index
         } catch (e: RuntimeException) {
@@ -339,9 +355,9 @@ internal fun DesktopLyricOptions(p: PlaybackService) {
         }.onFailure { p.message = "请在系统设置中允许 EchoMusic 显示在其他应用上层" }
     }
     if (!s.enabled) return
-    Label("拖动歌词调整位置，点音符返回播放页，点齿轮调颜色和字号。锁定后触摸穿透，回到这里解锁。", 13, muted, lines = 3)
+    Label("拖动歌词调整位置，点音符返回播放页，点齿轮调颜色和字号。锁定后触摸穿透，可在通知栏点锁或回到这里解锁。", 13, muted, lines = 3)
     Horizontal {
-        Pill(if (s.locked) "解锁" else "锁定", active = s.locked) { desktop.configure(s.copy(locked = !s.locked)) }
+        Pill(if (s.locked) "解锁" else "锁定", active = s.locked) { desktop.setLocked(!s.locked) }
         Pill("下一句", active = s.next) { desktop.configure(s.copy(next = !s.next)) }
         Pill("翻译", active = s.translation) { desktop.configure(s.copy(translation = !s.translation)) }
         Pill("音译", active = s.roma) { desktop.configure(s.copy(roma = !s.roma)) }

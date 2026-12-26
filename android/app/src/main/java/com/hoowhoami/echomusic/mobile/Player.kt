@@ -480,19 +480,11 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
                         .clickable { p.seek(line.at - offset) }
                         .padding(vertical = 13.dp)
                 ) {
-                    val words = buildAnnotatedString {
-                        if (!selected || line.words.isEmpty()) append(line.text)
-                        else
-                            for (w in line.words) withStyle(
-                                SpanStyle(
-                                    color = if (p.position + offset >= w.at) Color.White else mist
-                                )
-                            ) {
-                                append(w.value)
-                            }
-                    }
+                    var layout by remember(line) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
                     Text(
-                        words,
+                        line.text,
+                        modifier = if (selected) Modifier.karaoke(p, line, lines.getOrNull(i + 1)?.at, offset) { layout } else Modifier,
+                        onTextLayout = { layout = it },
                         fontFamily = lib.fonts.current.family,
                         fontSize = lib.lyricSize.sp,
                         lineHeight = (lib.lyricSize * 1.4f).sp,

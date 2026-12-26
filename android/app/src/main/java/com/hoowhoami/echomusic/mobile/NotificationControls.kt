@@ -36,13 +36,14 @@ internal class NotificationControls(private val service: PlaybackService) : Medi
         }
     }
 
-    fun state() = Pair(
+    fun state() = Triple(
         service.current?.let { service.pages().liked(it) } == true,
         service.desktop.style.enabled,
+        service.desktop.style.locked && service.desktop.style.enabled,
     )
 
     fun buttons(): List<CommandButton> {
-        val (liked, enabled) = state()
+        val (liked, enabled, locked) = state()
         return listOf(
             CommandButton.Builder(CommandButton.ICON_UNDEFINED)
                 .setCustomIconResId(if (liked) R.drawable.heart_on else R.drawable.heart_off)
@@ -51,9 +52,9 @@ internal class NotificationControls(private val service: PlaybackService) : Medi
                 .setSlots(CommandButton.SLOT_BACK_SECONDARY, CommandButton.SLOT_OVERFLOW)
                 .build(),
             CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-                .setCustomIconResId(if (enabled) R.drawable.lyrics_on else R.drawable.lyrics_off)
+                .setCustomIconResId(if (locked) R.drawable.lyrics_lock else if (enabled) R.drawable.lyrics_on else R.drawable.lyrics_off)
                 .setSessionCommand(lyrics)
-                .setDisplayName(if (enabled) "关闭桌面歌词" else "开启桌面歌词")
+                .setDisplayName(if (locked) "解锁桌面歌词" else if (enabled) "关闭桌面歌词" else "开启桌面歌词")
                 .setSlots(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
                 .build(),
         )
@@ -88,7 +89,8 @@ internal class NotificationControls(private val service: PlaybackService) : Medi
                     show("请先在 EchoMusic 的歌词设置中授权桌面歌词")
                     return SessionResult.RESULT_ERROR_PERMISSION_DENIED
                 }
-                desktop.configure(desktop.style.copy(enabled = !desktop.style.enabled))
+                if (desktop.style.enabled && desktop.style.locked) desktop.setLocked(false)
+                else desktop.configure(desktop.style.copy(enabled = !desktop.style.enabled))
             }
             else -> return SessionResult.RESULT_ERROR_NOT_SUPPORTED
         }

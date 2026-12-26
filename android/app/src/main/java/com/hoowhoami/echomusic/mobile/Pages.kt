@@ -257,7 +257,7 @@ fun Page(nav: Navigation, e: Entry) {
                                 item { Option("trash", "清空播放历史") { nav.dialog = "history" } }
                         }
                     }
-                    if (e.kind == "playlistLocal" && nav.isSource(e) && songs.playingIndex(nav.p.current) >= 0) LocateButton {
+                    if (e.kind == "playlistLocal" && nav.isSource(e) && songs.playingIndex(nav.p.current) >= 0) LocateButton(state) {
                         val index = songs.playingIndex(nav.p.current)
                         if (index < 0) nav.p.message = "当前歌曲不在此歌单中"
                         else scope.launch {
@@ -527,6 +527,7 @@ fun Settings(nav: Navigation) {
                 lines = 4,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
+            Option("refresh", "检查更新", "GitHub Releases") { nav.updateCheck++ }
             Option("info-circle", "开源协议", "GPL v3") { nav.go("GNU GPL v3", "about") }
             Option("list-details", "第三方声明") { nav.go("第三方声明", "licenses") }
             if (lib.signedIn) Option("logout", "退出登录", lib.username) { nav.dialog = "logout" }

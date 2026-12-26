@@ -283,7 +283,14 @@ class AppTest {
             Assert.assertEquals("测试曲", service.current?.title)
             val controls = NotificationControls(service)
             Assert.assertEquals(listOf("我喜欢", "开启桌面歌词"), controls.buttons().map { it.displayName })
+            org.robolectric.shadows.ShadowSettings.setCanDrawOverlays(true)
             service.desktop.configure(service.desktop.style.copy(enabled = true))
+            Assert.assertEquals("测试曲", service.desktop.displayedText)
+            service.desktop.setLocked(true)
+            Assert.assertEquals("解锁桌面歌词", controls.buttons().last().displayName)
+            controls.perform(controls.buttons().last().sessionCommand!!)
+            Assert.assertFalse(service.desktop.style.locked)
+            Assert.assertTrue(service.desktop.style.enabled)
             Assert.assertEquals("关闭桌面歌词", controls.buttons().last().displayName)
             controls.perform(controls.buttons().last().sessionCommand!!)
             Assert.assertFalse(service.desktop.style.enabled)
@@ -633,6 +640,29 @@ class AppTest {
     }
 
     @Test
+    fun karaokeTimingAndReleaseChecks() {
+        val row = Line(100, "一二三", listOf(Word(100, 400, "一二"), Word(700, 100, "三")))
+        Assert.assertEquals(.5f, row.sungOffset(200, null))
+        Assert.assertEquals(2f, row.sungOffset(600, null))
+        Assert.assertEquals(2.5f, row.sungOffset(750, null))
+        Assert.assertEquals(3f, row.sungOffset(900, null))
+        Assert.assertEquals(1.5f, row.copy(words = emptyList()).sungOffset(600, 1100))
+        val name = "EchoMusic-Android-0.1.34-standard.apk"
+        val url = "https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.34/$name"
+        val asset = JSONObject().put("name", name).put("size", 123).put("browser_download_url", url)
+            .put("digest", "sha256:" + "a".repeat(64))
+        val json = JSONObject().put("tag_name", "v0.1.34").put("assets", org.json.JSONArray().put(asset))
+            .put("body", "## 本次更新\n- 更新说明\n## 标准版")
+        Assert.assertNull(parseRelease(json, "0.1.34"))
+        Assert.assertNull(parseRelease(json, "0.2.0"))
+        val release = requireNotNull(parseRelease(json, "0.1.9"))
+        Assert.assertEquals("• 更新说明", release.notes)
+        Assert.assertEquals("https://example.com/$url", githubRoute(release.url, Mirror("https://example.com", "")))
+        asset.put("digest", "bad")
+        Assert.assertTrue(runCatching { parseRelease(json, "0.1.33") }.isFailure)
+    }
+
+    @Test
     fun desktopLyricsFollowOffsetAndPause() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -651,10 +681,29 @@ class AppTest {
         service.library.prefs.edit().putInt("offset:${song.id}", 3000).apply()
         desktop.update()
         Assert.assertEquals("第二句", desktop.displayedText)
+        val bar = service.statusLyrics
+        bar.save(BarStyle(true, false, false, false, true, 50, 28, 54, 0, 13, 2))
         service.playing = false
+        bar.update()
+        Assert.assertEquals("歌曲已暂停，即将隐藏歌词", bar.displayedText)
+        org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(3100))
+        bar.update()
+        Assert.assertNull(bar.displayedText)
         desktop.update()
-        Assert.assertNull(desktop.displayedText)
+        Assert.assertEquals("第二句", desktop.displayedText)
         Assert.assertTrue(desktop.style.enabled)
+        service.clearQueue()
+        desktop.update()
+        Assert.assertEquals("EchoMusic · 等待播放", desktop.displayedText)
+        val nav = Navigation(service)
+        nav.go("搜索", "search")
+        nav.searchType = "album"
+        nav.search("测试曲")
+        nav.back()
+        nav.go("搜索", "search")
+        Assert.assertEquals("", nav.searchText)
+        Assert.assertEquals("", nav.searchFor)
+        Assert.assertEquals("song", nav.searchType)
     }
 
     @Test

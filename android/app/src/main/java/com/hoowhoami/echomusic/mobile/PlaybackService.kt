@@ -33,6 +33,50 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             get() = this@PlaybackService
     }
 
+    // Media3 suppresses even idle notifications while its timeline is empty.
+    private val notifications by lazy { getSystemService(android.app.NotificationManager::class.java) }
+    private val idleId = 3401
+    private val idleUnlock = "echo.unlock.desktop"
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action != idleUnlock) return super.onStartCommand(intent, flags, startId)
+        if (desktop.style.enabled && desktop.style.locked) desktop.setLocked(false)
+        if (current == null) stopSelfResult(startId)
+        return START_NOT_STICKY
+    }
+
+    internal fun refreshPlaybackCard() {
+        if (current != null) {
+            notifications.cancel(idleId)
+            onUpdateNotification(session, player.isPlaying)
+            return
+        }
+        if (!notifications.areNotificationsEnabled()) return
+        val channel = "emptyQueue"
+        notifications.createNotificationChannel(android.app.NotificationChannel(
+            channel, "待播放", android.app.NotificationManager.IMPORTANCE_LOW))
+        val card = android.app.Notification.Builder(this, channel)
+            .setSmallIcon(R.drawable.lyrics_off)
+            .setContentTitle("EchoMusic")
+            .setContentText("选择歌曲开始播放")
+            .setContentIntent(session.sessionActivity)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .apply {
+                if (desktop.style.enabled && desktop.style.locked) {
+                    val unlock = PendingIntent.getService(this@PlaybackService, idleId,
+                        Intent(this@PlaybackService, PlaybackService::class.java).setAction(idleUnlock),
+                        PendingIntent.FLAG_IMMUTABLE)
+                    addAction(android.app.Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(this@PlaybackService, R.drawable.lyrics_lock),
+                        "解锁桌面歌词", unlock).build())
+                }
+            }
+            .setStyle(android.app.Notification.MediaStyle().setMediaSession(session.platformToken))
+            .build()
+        runCatching { notifications.notify(idleId, card) }
+    }
+
     private val binder = Connection()
     val downloads by lazy { MusicDownloads(this, scope) }
 
@@ -228,6 +272,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
         val controls = NotificationControls(this)
+        setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_ALWAYS)
         setMediaNotificationProvider(controls.provider)
         session = MediaSession.Builder(this, player)
             .setSessionActivity(intent)
@@ -235,7 +280,10 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             .setMediaButtonPreferences(controls.buttons())
             .build()
         scope.launch {
-            snapshotFlow { controls.state() }.collect { session.setMediaButtonPreferences(controls.buttons()) }
+            snapshotFlow { controls.state() }.collect {
+                session.setMediaButtonPreferences(controls.buttons())
+                if (current == null && desktop.style.enabled) refreshPlaybackCard()
+            }
         }
         addSession(session)
         player.addListener(this)
@@ -419,6 +467,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         val items = queue.map(::item)
         sources.keys.retainAll(queue.map { it.id }.toSet())
         urls.entries.removeIf { it.value.first <= SystemClock.elapsedRealtime() }
+        notifications.cancel(idleId)
         player.setMediaItems(items, from, ms)
         if (!restoring) saveQueue()
         if (source != null && page != null && (page.more || count < songs.size) && page.songs == songs) {
@@ -535,6 +584,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         failedSong = null
         sleep(0)
         update()
+        refreshPlaybackCard()
         saveQueue()
         save()
     }
@@ -694,6 +744,10 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
 
     override fun onEvents(p: Player, events: Player.Events) {
         update()
+        if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) || events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
+            desktop.update()
+            statusLyrics.update()
+        }
         if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) {
             plugins.notifyPlayback("trackchange")
         }
@@ -883,6 +937,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        notifications.cancel(idleId)
         overlap.clear()
         desktop.hide()
         statusLyrics.hide()

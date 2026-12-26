@@ -7,7 +7,7 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
-import android.widget.TextView
+import androidx.compose.ui.graphics.Brush
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
@@ -24,7 +24,11 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
 import kotlin.math.roundToInt
 
-private val palette = listOf(0xff55eca8, 0xffff86aa, 0xff74caff, 0xffb694ff, 0xffffca71, 0xffffffff, 0xff191919).map { Color(it) }
+private val palette = listOf(0xff29d98c, 0xffe35e8a, 0xff42b4e0, 0xff8652e5, 0xffe5b24f, 0xffffffff, 0xff191919).map { Color(it) }
+
+private fun pending(color: Color) = androidx.compose.ui.graphics.lerp(
+    color, if (color == Color.White) Color.Gray else Color.White, .49f
+)
 
 internal data class BarStyle(
     val enabled: Boolean, val tap: Boolean, val paused: Boolean, val title: Boolean, val center: Boolean,
@@ -41,7 +45,10 @@ internal class StatusLyrics(private val p: PlaybackService, private val scope: C
         private set
     var preview = false
     private val wm = p.getSystemService(WindowManager::class.java)
-    private var label: TextView? = null
+    private var wasPlaying = false
+    private var hideAt = 0L
+    private var label: KaraokeLabel? = null
+    internal val displayedText get() = label?.text?.toString()
     private var loaded: String? = null
     private var job: Job? = null
     private var lines = emptyList<Line>()
@@ -71,13 +78,17 @@ internal class StatusLyrics(private val p: PlaybackService, private val scope: C
     fun update() {
         val s = style
         val song = p.current
-        if (!s.enabled || (!preview && (song == null || !p.playing && !s.paused))) {
+        val time = android.os.SystemClock.elapsedRealtime()
+        if (p.playing || !s.enabled || s.paused) hideAt = 0
+        else if (wasPlaying) hideAt = time + 3000
+        wasPlaying = s.enabled && p.playing
+        val pausing = time < hideAt
+        if (!s.enabled || (!preview && (song == null || !p.playing && !s.paused && !pausing))) {
             if (label != null || job != null) hide()
             return
         }
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (label == null || now >= checkAt) {
-            checkAt = now + 2000
+        if (label == null || time >= checkAt) {
+            checkAt = time + 2000
             if (!Settings.canDrawOverlays(p)) {
                 save(s.copy(enabled = false))
                 return
@@ -93,23 +104,21 @@ internal class StatusLyrics(private val p: PlaybackService, private val scope: C
                 lines = result
             }
         }
+        val offset = song?.let { p.library.prefs.getInt("offset:${it.id}", 0) } ?: 0
+        val i = lines.binarySearchBy(p.position + offset) { it.at }.let { if (it < 0) -it - 2 else it }
+        val row = lines.getOrNull(i)?.takeIf { !s.title && it.text.isNotBlank() && (p.playing || s.paused) }
         val text = when {
+            pausing -> "歌曲已暂停，即将隐藏歌词"
             song == null || (!p.playing && !s.paused) -> "将在歌曲播放时展示歌词"
-            s.title -> song.title
-            else -> {
-                val pos = p.position + p.library.prefs.getInt("offset:${song.id}", 0)
-                val i = lines.binarySearchBy(pos) { it.at }.let { if (it < 0) -it - 2 else it }
-                lines.getOrNull(i)?.text?.takeIf { it.isNotBlank() } ?: song.title
-            }
+            else -> row?.text ?: song.title
         }
         try {
             val metrics = p.resources.displayMetrics
-            val v = label ?: TextView(p).apply {
+            val v = label ?: KaraokeLabel(p, true).apply {
                 setSingleLine()
-                ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
-                isSelected = true
-                marqueeRepeatLimit = -1
-                setShadowLayer(3f, 0f, 1f, android.graphics.Color.BLACK)
+                ellipsize = null
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setShadowLayer(1.4f, 0f, 0.5f, 0x30000000)
                 setOnClickListener { if (style.tap && p.current != null) p.toggle() }
             }
             if (rendered != s || screen != metrics.widthPixels) {
@@ -127,11 +136,23 @@ internal class StatusLyrics(private val p: PlaybackService, private val scope: C
                 v.textSize = s.size.toFloat()
                 v.gravity = if (s.center) Gravity.CENTER else Gravity.START
                 v.setTextColor(palette[s.color].toArgb())
+                v.pendingColor = pending(palette[s.color]).toArgb()
                 if (label == null) wm.addView(v, params) else wm.updateViewLayout(v, params)
                 label = v
                 rendered = s
             }
+            // Timed lyrics use their own scroll position. Keep untimed titles readable too.
+            val marquee = row == null && !pausing && song != null && (p.playing || s.paused)
+            if (marquee != v.isSelected) {
+                v.ellipsize = if (marquee) android.text.TextUtils.TruncateAt.MARQUEE else null
+                v.marqueeRepeatLimit = -1
+                v.isSelected = marquee
+            }
+            v.line = row
+            v.next = lines.getOrNull(i + 1)?.at
+            v.offset = offset
             if (v.text.toString() != text) v.text = text
+            v.invalidate()
         } catch (e: RuntimeException) {
             hide()
             save(s.copy(enabled = false))
@@ -217,10 +238,16 @@ internal fun StatusLyricSettings(p: PlaybackService) {
                 palette.forEachIndexed { i, color ->
                     val shape = RoundedCornerShape(10.dp)
                     Box(Modifier.size(40.dp).border(2.dp, if (s.color == i) tint else tile, shape)
-                        .padding(5.dp).background(color, shape).clickable { bar.save(s.copy(color = i)) })
+                        .padding(5.dp).background(Brush.linearGradient(
+                            0f to color, .5f to color, .5f to pending(color), 1f to pending(color)
+                        ), shape).clickable { bar.save(s.copy(color = i)) })
                 }
             }
-            Label("部分系统会遮挡状态栏区域，可向下调整歌词位置。开启点击播放暂停后，歌词区域会接收触摸。", 13, muted, lines = 4)
+            TextButton(modifier = Modifier.align(Alignment.CenterHorizontally), onClick = {
+                bar.save(BarStyle(true, false, false, false, true, 50, 28, 54, 0, 13, 2))
+            }) { Text("重置所有参数", color = tint) }
+            Label("深色表示已唱部分，浅色表示待唱部分。长句会跟随进度移动。关闭暂停显示后，暂停约 3 秒隐藏。", 13, muted, lines = 5)
+            Label("若看不到歌词，请检查悬浮窗权限，或向下调整位置避开系统状态栏。开启点击播放暂停后，歌词区域会接收触摸。", 13, muted, lines = 5)
             TextButton(onClick = ::authorize) { Text("检查悬浮窗权限") }
         }
     }

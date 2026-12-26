@@ -166,7 +166,7 @@ fun Sheet(nav: Navigation) {
                                 Option("refresh", "重试加载更多歌曲") { p.extendQueue(retry = true) }
                         }
                     }
-                    if (p.index in p.queue.indices) LocateButton(queue = true) {
+                    if (p.index in p.queue.indices) LocateButton(state, queue = true) {
                         scope.launch { state.animateScrollToItem(p.index, -state.layoutInfo.viewportSize.height / 3) }
                     }
                 }

@@ -85,19 +85,22 @@ class MainActivity : ComponentActivity(), ServiceConnection {
             if (player != null && loaded != null) CompositionLocalProvider(LocalIcons provides loaded) {
                 LaunchedEffect(player) {
                     withFrameNanos { }
+                    player.refreshPlaybackCard()
                     reveal = true
                 }
                 EchoMusic(player, openPlayer) { openPlayer = false }
                 if (Build.VERSION.SDK_INT >= 33) {
                     val permission = android.Manifest.permission.POST_NOTIFICATIONS
-                    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+                    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+                        if (allowed) player.refreshPlaybackCard()
+                    }
                     var resumed by remember { mutableStateOf(false) }
                     androidx.lifecycle.compose.LifecycleResumeEffect(Unit) {
                         resumed = true
                         onPauseOrDispose { resumed = false }
                     }
-                    LaunchedEffect(player.playing, resumed) {
-                        if (resumed && player.playing && !player.library.prefs.getBoolean("notificationAsked", false) &&
+                    LaunchedEffect(player, resumed) {
+                        if (resumed && !player.library.prefs.getBoolean("notificationAsked", false) &&
                             checkSelfPermission(permission) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
                             player.library.prefs.edit().putBoolean("notificationAsked", true).apply()
                             launcher.launch(permission)
@@ -402,6 +405,7 @@ class Navigation(val p: PlaybackService) {
 
     var actionSong by mutableStateOf<Song?>(null)
     var dialog by mutableStateOf("")
+    var updateCheck by mutableIntStateOf(0)
     var searchText by mutableStateOf("")
     var searchFor by mutableStateOf("")
     var searchType by mutableStateOf("song")
@@ -418,6 +422,7 @@ class Navigation(val p: PlaybackService) {
 
     fun open(e: Entry) {
         selection.clear()
+        if (e.kind == "search") editSearch("")
         if (full && e.kind == "comments") playerReturns.add(stack.size)
         full = false
         sheet = ""
@@ -618,6 +623,7 @@ private fun EchoContent(nav: Navigation) {
                                 }
                                 nav.lyricRevision++
                                 nav.p.desktop.invalidateLyrics()
+                                nav.p.statusLyrics.hide()
                                 "已导入歌词"
                             }
                             .getOrDefault("请选择带时间轴的 UTF-8 歌词文件")
@@ -664,6 +670,7 @@ private fun EchoContent(nav: Navigation) {
     }
     BackHandler(nav.selection.isNotEmpty() || nav.full || nav.page != null || nav.tab != 0) { nav.back() }
     MaterialTheme(colorScheme = colors) {
+        UpdatePrompt(nav)
         if (nav.scanReport.isNotEmpty()) androidx.compose.material3.AlertDialog(
             onDismissRequest = { nav.scanReport = "" },
             title = { Text("扫描与匹配完成") },

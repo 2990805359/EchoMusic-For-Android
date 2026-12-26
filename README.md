@@ -10,7 +10,7 @@
 **[下载最新版](https://github.com/orangetree618/EchoMusic-For-Android/releases/latest)** · [更新日志](docs/versions.md) · [历史版本](https://github.com/orangetree618/EchoMusic-For-Android/releases) · [从源码构建](#从源码构建)
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](android/app/build.gradle)
-[![Version](https://img.shields.io/badge/version-0.1.33-4C8DFF)](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.33)
+[![Version](https://img.shields.io/badge/version-0.1.34-4C8DFF)](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.34)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white)](android/build.gradle)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Status](https://img.shields.io/badge/status-%E6%B5%8B%E8%AF%95%E7%89%88-orange)](https://github.com/orangetree618/EchoMusic-For-Android/releases)
@@ -26,16 +26,16 @@
 
 ## 下载与安装
 
-[下载 v0.1.33 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.33/EchoMusic-Android-0.1.33-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.33) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.33)
+[下载 v0.1.34 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.34/EchoMusic-Android-0.1.34-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.34) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.34)
 
 | 项目 | 说明 |
 | --- | --- |
 | 系统要求 | Android 8.0（API 26）及以上 |
 | 处理器架构 | arm64-v8a、armeabi-v7a、x86、x86_64，一个 APK 覆盖以上架构 |
 | 应用 ID | `com.hoowhoami.echomusic.mobile` |
-| 版本 | 0.1.33（34） |
+| 源码版本 | 0.1.34（35） |
 
-当前 APK 使用调试签名，与上一个发布版本 0.1.32 签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
+当前 APK 使用调试签名，与上一个发布版本 0.1.33 签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
 
 ## 快速上手
 
@@ -58,6 +58,7 @@
 
 ## 更多功能
 
+- **应用更新**　启动时检查 GitHub 正式版，也可在「设置 → 关于 → 检查更新」查看。APK 使用已选 GitHub 加速源下载，校验通过后由系统确认安装。
 - **播放与音质**　支持锁屏、通知栏和耳机控制，可调整音质、歌曲过渡、音量均衡、播放速度及下载备用音质。
 - **歌词与音效**　支持逐字或逐行歌词、翻译与音译、状态栏悬浮歌词、均衡器和音效管理。
 - **在线曲库**　支持推荐、歌单、歌手、专辑、有声内容、MV、评论和分类搜索。可通过验证码或扫码登录酷狗账号。
