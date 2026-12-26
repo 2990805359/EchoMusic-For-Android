@@ -5,7 +5,7 @@
 # EchoMusic For Android
 
 一款用 Kotlin、Jetpack Compose 和 Media3 构建的 Android 音乐播放器。
-在同一个曲库里听在线音乐、管理本地文件和酷狗音乐云盘。
+听在线音乐，管理本地音频和酷狗音乐云盘。
 
 **[下载最新版](https://github.com/orangetree618/EchoMusic-For-Android/releases/latest)** · [更新日志](docs/versions.md) · [历史版本](https://github.com/orangetree618/EchoMusic-For-Android/releases) · [从源码构建](#从源码构建)
 
@@ -19,6 +19,11 @@
 
 这是 [EchoMusic 桌面版](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 移植，与酷狗无官方隶属关系。在线内容、音质和下载权限取决于账号、地区及服务可用性。
 
+> [!IMPORTANT]
+> **本项目由作者在 AI 辅助下开发，目前处于测试阶段。** 部分功能可能出现错误或与设备不兼容。使用前请备份本机歌单、设置和重要文件，涉及账号、云盘或文件删除的操作请仔细确认。
+>
+> 本项目按现状提供，不保证功能始终可用或数据不会丢失。请自行评估使用风险。在适用法律允许的范围内，作者对因使用或无法使用本软件造成的数据丢失、账号异常及其他损失不承担责任。
+
 ## 下载与安装
 
 [下载 v0.1.33 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.33/EchoMusic-Android-0.1.33-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.33) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.33)
@@ -30,8 +35,7 @@
 | 应用 ID | `com.hoowhoami.echomusic.mobile` |
 | 版本 | 0.1.33（34） |
 
-> [!IMPORTANT]
-> 当前为测试版，APK 使用调试签名。与上一个发布版本 0.1.32 签名一致，可覆盖安装。更新前建议备份本机歌单和设置。自行构建的 APK 可能使用不同签名，建议用下方的并行安装方式测试。
+当前 APK 使用调试签名，与上一个发布版本 0.1.32 签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
 
 ## 快速上手
 
@@ -66,6 +70,8 @@
 测速使用公开插件目录。镜像服务可看到请求链接，请仅选择可信线路。此设置用于访问 GitHub 公开资源，**当前版本仍需从发布页下载安装包更新**。
 
 ## 从源码构建
+
+本仓库独立维护 Android 版。使用 Android Studio 时，请打开 [android/](android/) 目录。命令行构建无需另行克隆桌面版或启动接口服务器。
 
 准备 JDK 17 或 21、Android SDK Platform 36 和 Build Tools 35.0.1。以下命令从仓库根目录开始执行。首次运行 Gradle 和 Robolectric 需要联网下载依赖。
 
@@ -119,26 +125,35 @@ npm run build
 | [android/core](android/core) | 数据模型、接口适配、传输逻辑和 JVM 测试 |
 | [android/api](android/api) 与 [server](server) | 接口打包脚本及 KuGouMusicApi 源码，已包含在仓库中 |
 | [android/examples](android/examples) | 插件示例 |
-| [src](src)、[native](native)、[tests](tests)、[build](build) | 保留的桌面版源码、原生模块、测试和打包资源，常规 Android 构建无需编译这些目录 |
+| [RELEASE_NOTES](RELEASE_NOTES) | 各版本更新内容、安装包校验值与对应源码 |
 
 ## 文档与兼容性
 
-[版本记录](docs/versions.md) · [功能对照与验收说明](android/PARITY.md) · [插件指南](android/PLUGINS.md) · [桌面版说明](docs/desktop.md) · [第三方声明](THIRD_PARTY_NOTICES.md)
+[版本记录](docs/versions.md) · [功能对照（0.1.26）](android/PARITY.md) · [插件指南（0.1.15）](android/PLUGINS.md) · [桌面版上游](https://github.com/hoowhoami/EchoMusic) · [第三方声明](THIRD_PARTY_NOTICES.md)
 
 Android 版与桌面版的功能仍有差异。真实账号读写、会员内容、短信登录、设备投放及部分音效仍需在具体设备和网络环境下验证。应用不附带歌曲或登录凭据，请仅使用已获授权的内容。
 
-## 🙏 致谢
+## 致谢
 
-衷心感谢 **[hoowhoami](https://github.com/hoowhoami)** 开发并开源 **[EchoMusic 桌面版](https://github.com/hoowhoami/EchoMusic)**。本项目建立在原作者的项目设计、功能实现、接口适配和视觉资源之上；没有桌面版，就没有这次 Android 原生移植。
+感谢 **[hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic)** 开源桌面版。Android 版沿用了原项目的产品设计、部分接口逻辑与视觉资源，并用 Kotlin 和 Jetpack Compose 实现移动端界面。
 
-同时感谢：
+### 源码与资源来源
 
-- **[MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi)**：接口逻辑来源。
-- EchoMusic 所使用及保留的开源依赖、字体、图标和资源作者。
-- 各测试版本的使用者与反馈者。
+- [MakcRe/KuGouMusicApi](https://github.com/MakcRe/KuGouMusicApi) 提供酷狗接口实现。[server/](server/) 保留接口源码，Android 打包脚本从中选取所需模块。
+- [hoowhoami/EchoMusicPlugins](https://github.com/hoowhoami/EchoMusicPlugins) 提供插件目录和开发接口参考。黑胶唱片、静态主题和频谱可视化等功能参考了对应插件的设计与配置。
+- [T-T2333/github-accelerator](https://github.com/T-T2333/github-accelerator) 提供镜像数据与加速插件设计，镜像来源可追溯至 [XIU2/UserScript](https://github.com/XIU2/UserScript)。详见[原始署名说明](android/examples/github-accelerator/NOTICE)。
+- [Tabler Icons](https://github.com/tabler/tabler-icons) 提供界面图标。感谢 AndroidX、Media3、Coil、OkHttp、QuickJS 等开源项目及其贡献者。
 
-原桌面版基线为 `b23bf3130e2af496af6dd4e477ec44ed3728d0a2`，接口基线为 `795b67b58a050c4411bc12dd746118f5031ebf4c`。原作者与本项目的发布决定无关。
+### 功能设计参考
 
-## 📄 许可证
+- **酷狗奖励助手** 参考 [DeH40/echomusic-kugou-reward](https://github.com/DeH40/echomusic-kugou-reward) 的功能流程，在 Android 端实现原生交互。
+- **封面取色歌词** 参考 [rinnki-L/cover-color-lyric](https://github.com/rinnki-L/cover-color-lyric) 的设计，用专辑封面色调渲染歌词页面。
+- **音乐刮削** 参考 [xhongc/music-tag-web](https://github.com/xhongc/music-tag-web) 的音乐元数据刮削与候选筛选思路。Android 版自行实现匹配与确认流程，结果保存在应用内。
+
+感谢参与测试和反馈的用户。以上项目的作者不参与本移植版的发布决策。
+
+移植基线见 [EchoMusic b23bf31](https://github.com/hoowhoami/EchoMusic/tree/b23bf3130e2af496af6dd4e477ec44ed3728d0a2) 和 [KuGouMusicApi 795b67b](https://github.com/MakcRe/KuGouMusicApi/tree/795b67b58a050c4411bc12dd746118f5031ebf4c)。
+
+## 许可证
 
 本项目沿用 **[GPL-3.0-only](LICENSE)**。分发修改版或二进制文件时，请同时遵守许可证、原项目版权及 [第三方声明](THIRD_PARTY_NOTICES.md)。

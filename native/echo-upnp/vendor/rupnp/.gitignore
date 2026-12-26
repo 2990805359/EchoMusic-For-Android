@@ -1,5 +1,0 @@
-/target
-/.idea
-/descriptions
-**/*.rs.bk
-Cargo.lock

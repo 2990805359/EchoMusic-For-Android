@@ -1,8 +1,20 @@
-# Third-Party Notices
+# Android 第三方声明
+
+本项目基于 [EchoMusic](https://github.com/hoowhoami/EchoMusic/tree/b23bf3130e2af496af6dd4e477ec44ed3728d0a2) 移植，沿用 [GPL-3.0-only](LICENSE)。
+
+- Android 依赖及版本见 [app](android/app/build.gradle) 和 [core](android/core/build.gradle) 的 Gradle 配置。
+- [KuGouMusicApi 许可](server/LICENSE) 和[接口资源、图标及 RE2/J 声明](android/app/src/main/assets/notices.txt)随源码提供。接口打包依赖见 [package-lock.json](android/api/package-lock.json)。
+- [EchoMusicPlugins 许可](android/app/src/main/assets/plugin-license.txt)及 GitHub 加速插件的[许可](android/examples/github-accelerator/LICENSE)与[署名](android/examples/github-accelerator/NOTICE)保留在对应目录。
+
+以下为移植基线的桌面版第三方声明，出于署名和来源追溯目的保留。文中的桌面路径均相对于上游基线，所列组件不代表 Android APK 的依赖清单。
+
+---
+
+## Desktop Third-Party Notices
 
 EchoMusic is distributed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
 
-This file summarizes important third-party components used by EchoMusic, especially components that are bundled with the application or affect redistribution terms. It is not a full dependency lockfile. For complete dependency trees, see [pnpm-lock.yaml](pnpm-lock.yaml) and the Cargo lockfiles under `native/`.
+This file summarizes important third-party components used by EchoMusic, especially components that are bundled with the application or affect redistribution terms. It is not a full dependency lockfile. For complete dependency trees, see [pnpm-lock.yaml](https://github.com/hoowhoami/EchoMusic/blob/b23bf3130e2af496af6dd4e477ec44ed3728d0a2/pnpm-lock.yaml) and the Cargo lockfiles under `native/`.
 
 ## Bundled And License-Relevant Components
 
