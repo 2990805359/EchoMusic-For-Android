@@ -223,15 +223,7 @@ fun Page(nav: Navigation, e: Entry) {
                 Box(Modifier.weight(1f)) {
                     LazyColumn(Modifier.fillMaxSize(), state = state) {
                         if (e.kind == "local") {
-                            item { LocalTools(nav) }
-                            item {
-                                Option(
-                                    "music-plus",
-                                    if (nav.importing) "正在导入…" else "从设备导入音乐",
-                                    "可多选",
-                                    action = nav.pickMusic,
-                                )
-                            }
+                            if (nav.importing) item { Label(nav.scanProgress.ifBlank { "处理中…" }, 13, muted, lines = 2) }
                             items(nav.p.downloads.active.values.toList(), key = { it.song.id }) { task ->
                                 DownloadRow(nav, task)
                             }
@@ -240,7 +232,7 @@ fun Page(nav: Navigation, e: Entry) {
                             item {
                                 Label(
                                     when (e.kind) {
-                                        "local" -> "选择音频文件后，音乐会保留在原位置。"
+                                        "local" -> "点击右上角 ⋮ 扫描歌曲或从设备导入音乐。"
                                         "playlistLocal" -> "从歌曲菜单选择「添加到歌单」。"
                                         else -> "还没有听过的歌曲"
                                     },

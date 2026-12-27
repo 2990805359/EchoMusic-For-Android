@@ -656,8 +656,7 @@ fun Catalogue(nav: Navigation, e: Entry) {
     val data = result.data
     Column(Modifier.fillMaxSize()) {
         if (e.kind == "cloud" && nav.library.signedIn) {
-            CloudUpload(nav)
-            ScrapeButton(nav, data.songs, e)
+            if (nav.importing) Label(nav.scanProgress.ifBlank { "处理中…" }, 13, muted, lines = 2)
             data.space?.let { space ->
                 val context = LocalContext.current
                 fun size(n: Long) = android.text.format.Formatter.formatFileSize(context, n)

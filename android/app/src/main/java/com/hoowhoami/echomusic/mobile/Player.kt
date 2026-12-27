@@ -1,5 +1,6 @@
 package com.hoowhoami.echomusic.mobile
 
+import coil.imageLoader
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -117,6 +118,13 @@ fun MiniPlayer(nav: Navigation) {
 }
 
 @Composable
+internal fun PlaybackService.nextRecordCover(currentCover: String): String? {
+    if (queue.size < 2) return null
+    val next = player.nextMediaItemIndex.takeIf { it in queue.indices } ?: 0
+    return library.displaySong(queue[next]).cover.takeIf { it.isNotBlank() && it != currentCover }
+}
+
+@Composable
 fun PlayerScreen(nav: Navigation) {
     val p = nav.p
     val s = nav.library.displaySong(p.current ?: return)
@@ -130,6 +138,13 @@ fun PlayerScreen(nav: Navigation) {
             coil.request.ImageRequest.Builder(context).data(s.cover).size(1024).build()
         }
     )
+    if (p.plugins.coverStyle == "record") {
+        p.nextRecordCover(s.cover)?.let { url ->
+            LaunchedEffect(context, url) {
+                context.imageLoader.execute(coil.request.ImageRequest.Builder(context).data(url).size(1024).build())
+            }
+        }
+    }
     val fullscreen = p.plugins.coverStyle == "full" && !nav.lyrics
     val loaded = artwork?.state as? coil.compose.AsyncImagePainter.State.Success
     // Keep the previous artwork visible while Coil decodes the next track.
@@ -428,7 +443,7 @@ fun Progress(p: PlaybackService, compact: Boolean = false) {
             Label(time(dragging?.let { (it * duration).toLong() } ?: p.position), size, textColor,
                 modifier = Modifier.align(Alignment.CenterStart))
             if (!compact && p.playingQualityLabel.isNotEmpty())
-                Label(p.playingQualityLabel, size, textColor, modifier = Modifier.align(Alignment.Center))
+                Label(p.playingQualityLabel, size, textColor, modifier = Modifier.align(Alignment.Center).offset(y = (-7).dp))
             Label(time(p.duration.coerceAtLeast(0)), size, textColor, modifier = Modifier.align(Alignment.CenterEnd))
         }
     }
@@ -561,13 +576,18 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
                 else -> last
             }
             SideEffect { last = frame }
-            Box(Modifier.size(side).shadow(14.dp).background(Color(0xff202430))
-                .border(1.dp, Color.White.copy(.2f))) {
-                Crossfade(frame, animationSpec = tween(320), label = "唱片换封面") { painter ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        if (painter != null) Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                        else Glyph("disc", size / 3, mist)
-                    }
+            // Slide decoded snapshots together. Neither layer re-requests its URL during the slide.
+            AnimatedContent(frame, transitionSpec = {
+                if (initialState == null || targetState == null)
+                    EnterTransition.None togetherWith ExitTransition.None
+                else slideInHorizontally(tween(360)) { it } togetherWith
+                    slideOutHorizontally(tween(360)) { -it }
+            }, label = "唱片换封面", modifier = Modifier.size(side).shadow(14.dp)
+                .background(Color(0xff202430)).border(1.dp, Color.White.copy(.2f)).clipToBounds()) { painter ->
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    if (painter != null) Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    else if (artwork == null || artwork.state is coil.compose.AsyncImagePainter.State.Error)
+                        Glyph("disc", size / 3, mist)
                 }
             }
         }

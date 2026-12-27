@@ -14,12 +14,12 @@ import kotlinx.coroutines.*
 import org.json.JSONObject
 
 @Composable
-internal fun ScrapeButton(nav: Navigation, songs: List<Song>, cloud: Entry? = null) {
+internal fun ScrapeButton(nav: Navigation, songs: List<Song>, cloud: Entry? = null, dismiss: () -> Unit = {}) {
     val context = LocalContext.current.applicationContext
     val lib = nav.library
-    if (cloud != null && nav.importing) Label(nav.scanProgress.ifBlank { "处理中…" }, 13, muted, lines = 2)
-    Option("disc", "一键刮削封面和歌词") {
-        if (nav.importing) return@Option
+    fun scrape() {
+        if (nav.importing) return
+        dismiss()
         nav.importing = true
         val owner = lib.shelf
         nav.libraryScope.launch {
@@ -51,6 +51,9 @@ internal fun ScrapeButton(nav: Navigation, songs: List<Song>, cloud: Entry? = nu
             }
         }
     }
+    if (cloud != null) CloudAction("brush", "一键刮削", ::scrape)
+    else DropdownMenuItem({ Text("一键刮削封面和歌词") }, ::scrape,
+        enabled = !nav.importing, leadingIcon = { Glyph("brush") })
 }
 
 @Composable

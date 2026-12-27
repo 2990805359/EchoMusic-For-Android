@@ -1,6 +1,14 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.37，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.38，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+
+## 0.1.38 标准版
+
+- 唱片封面恢复横向滑动切歌。提前加载下一首封面，优先使用本地和云盘歌曲已匹配的封面。切换时保留已加载的图片，避免滑动中闪出默认唱片。
+- 播放页音质标识上移，居中放在进度条和播放按钮之间。
+- 本地音乐右上角的「⋮」集中放置扫描歌曲、刮削封面和歌词、刷新下载和从设备导入音乐。
+- 音乐云盘右上角新增上传箭头和刷子。长按分别显示「上传音乐」和「一键刮削」。
+- 发现页歌单固定显示「推荐」和「Hi-Res」，点「全部分类」可上下滚动浏览各组标签。选择后点右侧标签可重新筛选。
 
 ## 0.1.37 标准版
 

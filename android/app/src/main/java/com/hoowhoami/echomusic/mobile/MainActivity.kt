@@ -712,6 +712,11 @@ private fun EchoContent(nav: Navigation) {
                                             context.startActivity(Intent.createChooser(send, "分享"))
                                         }
                                     }
+                                    if (page.kind == "local") LocalTools(nav)
+                                    if (page.kind == "cloud" && nav.library.signedIn) {
+                                        CloudUpload(nav)
+                                        ScrapeButton(nav, emptyList(), page)
+                                    }
                                     if (page.kind == "playlistLocal") {
                                         var open by remember { mutableStateOf(false) }
                                         Box {

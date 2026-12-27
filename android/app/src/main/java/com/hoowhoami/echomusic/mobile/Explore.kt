@@ -59,7 +59,7 @@ fun Explore(nav: Navigation) {
         key(tab) {
             when (tab) {
                 "歌单" -> {
-                    PlaylistCategories(nav, categoryName) { id, name -> category = id; categoryName = name }
+                    PlaylistCategories(nav, category, categoryName) { id, name -> category = id; categoryName = name }
                     key(category) {
                         val e = Entry(tab, "playlists", category)
                         val res = rememberResults(nav, e)
@@ -132,13 +132,16 @@ private fun LazyListScope.cards(nav: Navigation, res: Remote<*>, entries: List<E
 }
 
 @Composable
-private fun PlaylistCategories(nav: Navigation, current: String, select: (String, String) -> Unit) {
+private fun PlaylistCategories(nav: Navigation, id: String, current: String, select: (String, String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    var group by rememberSaveable { mutableIntStateOf(0) }
-    Horizontal {
-        Pill(if (current == "推荐") "歌单分类 · 推荐" else current, "chevron-down", true) { open = true }
-        if (current != "推荐") Pill("推荐") { select("0", "推荐") }
-        if (current != "Hi-Res") Pill("Hi-Res") { select("11292", "Hi-Res") }
+    val custom = id != "0" && id != "11292"
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Pill("推荐", active = id == "0") { select("0", "推荐") }
+        Pill("Hi-Res", active = id == "11292") { select("11292", "Hi-Res") }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            Pill(if (custom) current else "全部分类", "chevron-down", custom) { open = true }
+        }
     }
     if (!open) return
     val res = remote("playlist_tags") { nav.library.api.call("playlist_tags") }
@@ -147,29 +150,31 @@ private fun PlaylistCategories(nav: Navigation, current: String, select: (String
     AlertDialog(onDismissRequest = { open = false }, title = { Text("歌单分类") },
         confirmButton = { TextButton({ open = false }) { Text("关闭") } },
         text = {
-            Column {
-                if (groups.isEmpty()) Status(res) { res.refresh() }
-                else {
-                    val names = groups.map { it.text("tag_name") }
-                    val index = group.coerceIn(names.indices)
-                    Choices(names, names[index]) { group = names.indexOf(it) }
-                    key(index) {
-                        LazyColumn(Modifier.heightIn(max = 340.dp)) {
-                            items(groups[index].optJSONArray("son").objects().chunked(3)) { row ->
-                                Row(Modifier.fillMaxWidth()) {
-                                    row.forEach { tag ->
-                                        val name = tag.text("tag_name")
-                                        val label = "${names[index]} · $name"
-                                        TextButton({
-                                            select(tag.text("tag_id"), label)
-                                            open = false
-                                        }, Modifier.weight(1f), contentPadding = PaddingValues(2.dp)) {
-                                            Label(name, 13, if (current == label) tint else ink, lines = 2)
-                                        }
-                                    }
-                                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+            if (groups.isEmpty()) Status(res) { res.refresh() }
+            else LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                groups.forEach { group ->
+                    val title = group.text("tag_name")
+                    val tags = group.optJSONArray("son").objects().filter {
+                        it.text("tag_id").isNotBlank() && it.text("tag_name").isNotBlank()
+                    }.distinctBy { it.text("tag_id") }
+                    if (tags.isEmpty()) return@forEach
+                    item { Label(title, 15, bold = true, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) }
+                    items(tags.chunked(3)) { row ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { tag ->
+                                val name = tag.text("tag_name")
+                                val value = tag.text("tag_id")
+                                val active = id == value
+                                Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp))
+                                    .background(if (active) tint.copy(.16f) else tile)
+                                    .clickable {
+                                        select(value, "$title · $name")
+                                        open = false
+                                    }.padding(3.dp), Alignment.Center) {
+                                    Label(name, 13, if (active) tint else ink, active, lines = 2)
                                 }
                             }
+                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }

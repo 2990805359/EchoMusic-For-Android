@@ -9,6 +9,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CloudAction(icon: String, label: String, click: () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) { Action(icon, label, onClick = click) }
+}
+
 @Composable
 fun CloudUpload(nav: Navigation) {
     val context = LocalContext.current
@@ -30,14 +40,21 @@ fun CloudUpload(nav: Navigation) {
             if (name.isNullOrBlank()) status = "无法读取文件名" else selected = uri to name
         }
     }
-    if (job == null) Option("cloud", "上传音乐", "选择本机音频") { picker.launch(arrayOf("audio/*")) }
-    else {
-        Label(filename, 15, bold = true)
-        if (percent == 0) LinearProgressIndicator(color = tint)
-        else LinearProgressIndicator(progress = { percent / 100f }, color = tint)
-        TextButton(onClick = { job?.cancel() }) { Text("取消上传") }
+    CloudAction("upload", "上传音乐") { if (job == null) picker.launch(arrayOf("audio/*")) }
+    if (job != null) AlertDialog(onDismissRequest = {},
+        title = { Text(filename) },
+        text = {
+            androidx.compose.foundation.layout.Column {
+                Text(status)
+                if (percent == 0) LinearProgressIndicator(color = tint)
+                else LinearProgressIndicator(progress = { percent / 100f }, color = tint)
+            }
+        },
+        confirmButton = { TextButton(onClick = { job?.cancel() }) { Text("取消上传") } })
+    else if (status.isNotBlank()) LaunchedEffect(status) {
+        nav.p.message = status
+        status = ""
     }
-    if (status.isNotBlank()) Label(status, 14, muted, lines = 3)
     selected?.let { (uri, name) ->
         AlertDialog(onDismissRequest = { selected = null },
             title = { Text("上传到酷狗云盘？") },

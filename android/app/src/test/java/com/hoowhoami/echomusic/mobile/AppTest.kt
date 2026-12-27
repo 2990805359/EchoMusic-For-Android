@@ -1109,6 +1109,44 @@ class AppTest {
     }
 
     @Test
+    fun recordPreloadTracksMatchedCoverAndSkipsSameArtwork() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val first = Song("当前", "歌手", local = "content://test/current", cover = "same")
+        val next = Song("下一首", "歌手", local = "content://test/next")
+        service.play(listOf(first, next), autoplay = false)
+        val lib = service.library
+        lib.save("matched:" + next.id, listOf(next.copy(cover = "matched")))
+        compose.setContent { Label(service.nextRecordCover(first.cover) ?: "无需预加载") }
+        compose.onNodeWithText("matched").assertIsDisplayed()
+        compose.runOnIdle {
+            lib.save("matched:" + next.id, listOf(next.copy(cover = first.cover)))
+            lib.matchChanges[next.id] = 1
+        }
+        compose.onNodeWithText("无需预加载").assertIsDisplayed()
+    }
+
+    @Test
+    fun cloudLongPressExplainsActionWithoutActivatingIt() {
+        var clicks = 0
+        compose.setContent {
+            androidx.compose.foundation.layout.Row {
+                CloudAction("upload", "上传音乐") { clicks++ }
+                CloudAction("brush", "一键刮削") { clicks++ }
+            }
+        }
+        for (label in listOf("上传音乐", "一键刮削")) {
+            compose.onNodeWithContentDescription(label).performTouchInput { longClick() }
+            compose.onNodeWithText(label).assertIsDisplayed()
+            compose.mainClock.advanceTimeBy(2000)
+        }
+        Assert.assertEquals(0, clicks)
+        compose.onNodeWithContentDescription("上传音乐").performTouchInput { click() }
+        Assert.assertEquals(1, clicks)
+    }
+
+    @Test
     fun exploreFiltersAndSwitchesCatalogues() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -1120,7 +1158,10 @@ class AppTest {
         fun tap(name: String) { compose.onNodeWithText(name).performClick() }
         tap("发现")
         tap("歌单")
-        tap("歌单分类 · 推荐")
+        tap("Hi-Res")
+        compose.onAllNodesWithText("Hi-Res").assertCountEquals(1)
+        tap("推荐")
+        tap("全部分类")
         tap("学习")
         compose.onNodeWithText("场景 · 学习").assertIsDisplayed()
         compose.onNodeWithText("长歌单").assertIsDisplayed()
@@ -1936,9 +1977,13 @@ class AppTest {
         capture("home")
         compose.onNodeWithText("我的").performClick()
         compose.onNodeWithText("本地音乐").performClick()
+        compose.onNodeWithText("扫描歌曲").assertDoesNotExist()
+        compose.onNodeWithContentDescription("本地音乐设置").performClick()
+        compose.onNodeWithText("一键刮削封面和歌词").assertIsDisplayed()
         compose.onNodeWithText("从设备导入音乐").assertIsDisplayed()
         compose.onNodeWithText("扫描歌曲").assertIsDisplayed()
-        compose.onNodeWithText("刷新下载").assertIsDisplayed()
+        compose.onNodeWithText("刷新下载").performClick()
+        compose.onNodeWithText("扫描歌曲").assertDoesNotExist()
         compose.onNodeWithContentDescription("返回").performClick()
         val song = Song("回声", "Echo Music", ms = 205000, local = "content://test/1")
         compose.runOnIdle {

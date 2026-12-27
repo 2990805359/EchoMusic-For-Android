@@ -13,7 +13,7 @@ import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -136,21 +136,32 @@ internal fun LocalTools(nav: Navigation) {
         if (ok) run(true)
         else nav.p.message = "需要音乐和音频权限，再次点击扫描可前往设置"
     }
-    Column {
-        Option("search", "扫描歌曲") {
-            if (nav.importing) return@Option
-            when {
-                granted() -> run(true)
-                lib.prefs.getBoolean("asked:$permission", false) ->
-                    settings.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
-                else -> {
-                    lib.prefs.edit().putBoolean("asked:$permission", true).apply()
-                    request.launch(permission)
-                }
+    fun scan() {
+        when {
+            granted() -> run(true)
+            lib.prefs.getBoolean("asked:$permission", false) ->
+                settings.launch(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")))
+            else -> {
+                lib.prefs.edit().putBoolean("asked:$permission", true).apply()
+                request.launch(permission)
             }
         }
-        if (nav.importing) Label(nav.scanProgress.ifBlank { "处理中…" }, 13, muted, lines = 2)
-        ScrapeButton(nav, lib.local)
-        Option("refresh", "刷新下载") { if (!nav.importing) run(false) }
+    }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Action("dots-vertical", "本地音乐设置") { open = true }
+        DropdownMenu(open, { open = false }) {
+            @Composable
+            fun item(icon: String, title: String, action: () -> Unit) {
+                DropdownMenuItem({ Text(title) }, enabled = !nav.importing, leadingIcon = { Glyph(icon) }, onClick = {
+                    open = false
+                    action()
+                })
+            }
+            item("search", "扫描歌曲", ::scan)
+            ScrapeButton(nav, lib.local, dismiss = { open = false })
+            item("refresh", "刷新下载") { run(false) }
+            item("music-plus", "从设备导入音乐", nav.pickMusic)
+        }
     }
 }
