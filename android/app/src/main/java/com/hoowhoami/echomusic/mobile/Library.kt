@@ -146,6 +146,7 @@ class Library(
     var roma by mutableStateOf(prefs.getBoolean("roma", false))
     internal val fonts by lazy { LyricFonts(context) }
     var lyricSize by mutableIntStateOf(prefs.getInt("lyricSize", 25))
+    var coverLyrics by mutableStateOf(prefs.getBoolean("coverLyrics", true))
     var coverLyricSize by mutableIntStateOf(prefs.getInt("coverLyricSize", 16).coerceIn(12, 28))
     var insertSingle by mutableStateOf(prefs.getBoolean("insertSingle", false))
     var history by mutableStateOf(load("history"))
@@ -175,6 +176,7 @@ class Library(
             .putBoolean("translation", translation)
             .putBoolean("roma", roma)
             .putInt("lyricSize", lyricSize)
+            .putBoolean("coverLyrics", coverLyrics)
             .putInt("coverLyricSize", coverLyricSize)
             .apply()
     }

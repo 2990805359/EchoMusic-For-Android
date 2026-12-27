@@ -10,7 +10,7 @@
 **[下载最新版](https://github.com/orangetree618/EchoMusic-For-Android/releases/latest)** · [更新日志](docs/versions.md) · [历史版本](https://github.com/orangetree618/EchoMusic-For-Android/releases) · [从源码构建](#从源码构建)
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](android/app/build.gradle)
-[![Version](https://img.shields.io/badge/version-0.1.35-4C8DFF)](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.35)
+[![Version](https://img.shields.io/badge/version-0.1.37-4C8DFF)](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.37)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white)](android/build.gradle)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Status](https://img.shields.io/badge/status-%E6%B5%8B%E8%AF%95%E7%89%88-orange)](https://github.com/orangetree618/EchoMusic-For-Android/releases)
@@ -26,16 +26,16 @@
 
 ## 下载与安装
 
-[下载 v0.1.35 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.35/EchoMusic-Android-0.1.35-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.35) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.35)
+[下载 v0.1.37 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.37/EchoMusic-Android-0.1.37-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.37) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.37)
 
 | 项目 | 说明 |
 | --- | --- |
 | 系统要求 | Android 8.0（API 26）及以上 |
 | 处理器架构 | arm64-v8a、armeabi-v7a、x86、x86_64，一个 APK 覆盖以上架构 |
 | 应用 ID | `com.hoowhoami.echomusic.mobile` |
-| 源码版本 | 0.1.35（36） |
+| 源码版本 | 0.1.37（38） |
 
-当前 APK 使用调试签名，与上一个发布版本 0.1.34 签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
+当前 APK 使用调试签名，与上一个发布版本 0.1.36 签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
 
 ## 快速上手
 
@@ -43,7 +43,14 @@
 | --- | --- |
 | 播放手机里的音乐 | 打开「我的 → 本地音乐」，选择「扫描歌曲」或「从设备导入音乐」。本地歌曲可添加到本机歌单。 |
 | 导入已有歌单 | 登录后，在「我的」页面找到「自建歌单」标题右侧的「导入歌单」，支持链接、截图和歌名列表。 |
-| 浏览排行榜 | 从首页进入「排行榜」，左右滑动切换分类。 |
+| 找到推荐歌单 | 首页「推荐歌单」位于「风格推荐」上方，点「更多」查看完整列表。 |
+| 按分类选歌单 | 点「发现 → 歌单 → 歌单分类 · 推荐」，选择场景、主题、语种、风格、心情或年代，再点具体标签。点当前标签可重新选择。 |
+| 浏览排行榜 | 从首页或发现页进入「排行榜」，左右滑动切换分类。 |
+| 查看新专辑和新歌 | 发现页默认打开「新歌速递」。点「新碟上架」可浏览专辑。两个页面都可按华语、欧美、日本或韩国筛选。 |
+| 查找歌手 | 在「发现 → 歌手」选择性别和类型，横滑下方的字母栏，按首字母筛选。点头像进入歌手详情。 |
+| 隐藏封面上的歌词 | 打开播放页的「歌词设置」，关闭默认开启的「封面歌词」。仍可切换到歌词页查看完整歌词。 |
+| 使用唱片封面 | 在「设置 → 外观 → 歌词封面设置」选择「唱片封面」。播放时露出唱片，暂停时收回，切歌时新封面在原位淡入。 |
+| 调整歌单权限 | 打开酷狗自建歌单，点刷新按钮旁的「⋯ → 歌单隐私权限」，选择公开或私密并确认同步。 |
 | 返回刚才的搜索结果 | 点搜索词可查看联想建议。收起键盘后建议仍保留，再按系统返回键可恢复结果。点左侧箭头退出后，从首页重新搜索时输入框会清空。 |
 | 定位正在播放的歌曲 | 在歌单或播放队列中点右下方的唱片按钮。停止滚动 2.5 秒后按钮会隐藏，滑动列表即可再次显示。 |
 | 解锁桌面歌词 | 下拉通知栏，点播放卡片上的锁。也可以在「设置 → 歌词设置 → 桌面歌词」中解锁。 |

@@ -17,8 +17,9 @@ import org.json.JSONObject
 internal fun ScrapeButton(nav: Navigation, songs: List<Song>, cloud: Entry? = null) {
     val context = LocalContext.current.applicationContext
     val lib = nav.library
-    Pill(if (nav.importing) nav.scanProgress.ifBlank { "处理中…" } else "一键刮削封面和歌词", "search") {
-        if (nav.importing) return@Pill
+    if (cloud != null && nav.importing) Label(nav.scanProgress.ifBlank { "处理中…" }, 13, muted, lines = 2)
+    Option("disc", "一键刮削封面和歌词") {
+        if (nav.importing) return@Option
         nav.importing = true
         val owner = lib.shelf
         nav.libraryScope.launch {

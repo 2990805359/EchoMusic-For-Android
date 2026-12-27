@@ -136,8 +136,9 @@ internal fun LocalTools(nav: Navigation) {
         if (ok) run(true)
         else nav.p.message = "需要音乐和音频权限，再次点击扫描可前往设置"
     }
-    Horizontal {
-        Pill(if (nav.importing) nav.scanProgress.ifBlank { "正在检查…" } else "扫描歌曲", "search") {
+    Column {
+        Option("search", "扫描歌曲") {
+            if (nav.importing) return@Option
             when {
                 granted() -> run(true)
                 lib.prefs.getBoolean("asked:$permission", false) ->
@@ -148,7 +149,8 @@ internal fun LocalTools(nav: Navigation) {
                 }
             }
         }
+        if (nav.importing) Label(nav.scanProgress.ifBlank { "处理中…" }, 13, muted, lines = 2)
         ScrapeButton(nav, lib.local)
-        Pill("刷新下载", "refresh") { run(false) }
+        Option("refresh", "刷新下载") { if (!nav.importing) run(false) }
     }
 }

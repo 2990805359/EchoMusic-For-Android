@@ -149,9 +149,10 @@ fun PlayerScreen(nav: Navigation) {
         lyrics.data?.let { previous = it }
         if (failed && !previous.isNullOrEmpty()) p.message = "刷新失败，已保留原歌词"
     }
+    val backdrop by animateColorAsState(coverColor ?: Color(0xff405b75), tween(550), label = "封面背景")
     Box(
         Modifier.fillMaxSize().clipToBounds()
-            .background(Brush.verticalGradient(listOf(coverColor ?: Color(0xff405b75), if (coverColor != null) Color(0xff10141d) else Color(0xff1e344b))))
+            .background(Brush.verticalGradient(listOf(backdrop, if (coverColor != null) Color(0xff10141d) else Color(0xff1e344b))))
     ) {
         if (fullArt != null) {
             val base by animateColorAsState(coverColor ?: Color(0xff243950), tween(650), label = "封面底色")
@@ -225,12 +226,12 @@ fun PlayerScreen(nav: Navigation) {
                         Row(Modifier.fillMaxSize().then(swipe), verticalAlignment = Alignment.CenterVertically) {
                             if (!nav.lyrics || wide) {
                                 val h = this@artworkArea.maxHeight.value
-                                val captions = !wide && !rows.isNullOrEmpty() && h > 103
+                                val captions = lib.coverLyrics && !wide && !rows.isNullOrEmpty() && h > 103
                                 val line = with(LocalDensity.current) { (lib.coverLyricSize * 1.4f).sp.toDp() }
                                 val compact = h < maxOf(240f, line.value * 3 + 144f)
                                 val captionHeight = if (compact) maxOf(38.dp, line + 10.dp)
                                     else maxOf(92.dp, line * 3 + 24.dp)
-                                val reserve = if (captions || (!wide && rows == null && h > 103)) captionHeight.value + 8 else 8f
+                                val reserve = if (captions || (lib.coverLyrics && !wide && rows == null && h > 103)) captionHeight.value + 8 else 8f
                                 val size =
                                     minOf(
                                             (h - reserve) * .94f,
@@ -250,6 +251,7 @@ fun PlayerScreen(nav: Navigation) {
                                             .clickable { nav.lyrics = true })
                                     } else AlbumArtwork(nav, s, size, artwork)
                                     if (captions) CoverLyrics(nav, s, rows.orEmpty(), compact, captionHeight)
+                                    else if (reserve > 8f) Spacer(Modifier.height(captionHeight))
                                 }
                             }
                             if (nav.lyrics || wide)
@@ -540,7 +542,7 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
     val p = nav.p
     val cover = Modifier.semantics { contentDescription = "专辑封面" }
     if (p.plugins.coverStyle == "record") {
-        val progress by animateFloatAsState(if (p.playing) 1f else 0f, tween(480), label = "唱片收放")
+        val progress by animateFloatAsState(if (p.playing || p.requested) 0f else 1f, tween(420), label = "唱片收放")
         val side = size.dp * (.75f + .25f * progress)
         Box(cover.size(size.dp).clickable { nav.lyrics = true }, contentAlignment = Alignment.Center) {
             Canvas(Modifier.offset(x = size.dp * .16f * (1f - progress)).size(size.dp * .68f)
@@ -552,12 +554,21 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
                     this.size.minDimension * (.22f + .0105f * i),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(.7f))
             }
-            AnimatedContent(s.cover, transitionSpec = {
-                slideInHorizontally(tween(360)) { it } + fadeIn() togetherWith
-                    slideOutHorizontally(tween(360)) { -it } + fadeOut()
-            }, label = "唱片换封面") { url ->
-                Cover(url, size, 0, Color.White, Modifier.size(side).shadow(14.dp)
-                    .border(1.dp, Color.White.copy(.2f)), if (url == s.cover) artwork else null)
+            var last by remember { mutableStateOf<androidx.compose.ui.graphics.painter.Painter?>(null) }
+            val frame = when (val state = artwork?.state) {
+                is coil.compose.AsyncImagePainter.State.Success -> state.painter
+                is coil.compose.AsyncImagePainter.State.Error, null -> null
+                else -> last
+            }
+            SideEffect { last = frame }
+            Box(Modifier.size(side).shadow(14.dp).background(Color(0xff202430))
+                .border(1.dp, Color.White.copy(.2f))) {
+                Crossfade(frame, animationSpec = tween(320), label = "唱片换封面") { painter ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        if (painter != null) Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Glyph("disc", size / 3, mist)
+                    }
+                }
             }
         }
         return

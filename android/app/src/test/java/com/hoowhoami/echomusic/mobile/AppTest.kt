@@ -75,8 +75,15 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
             return obj("status" to 1)
         }
         if (module == "youth_listen_song") return obj("status" to 1, "error_code" to listenCode)
+        if (module == "playlist_tags")
+            return JSONObject("""{"data":[{"tag_name":"场景","son":[{"tag_name":"学习","tag_id":"587"}]}]}""")
+        if (module == "top_album")
+            return JSONObject("""{"data":{"chn":[{"albumname":"新专辑","albumid":10}],"kor":[{"albumname":"韩国新碟","albumid":11}]}}""")
+        if (module == "artist_lists")
+            return JSONObject("""{"data":{"info":[{"title":"热门","singer":[{"singername":"热门歌手","singerid":1}]},{"title":"A","singer":[{"singername":"Alice","singerid":2}]}]}}""")
         if (module == "rank_list")
-            return obj("data" to obj("list" to JSONArray().put(obj("rankid" to 5, "rankname" to "TOP500"))))
+            return obj("data" to obj("list" to JSONArray().put(obj("rankid" to 5, "rankname" to "TOP500",
+                "songs" to JSONArray().put(obj("songname" to "榜单预览曲目"))))))
         if (module == "top_playlist" && args.has("category_id"))
             return obj("data" to obj("list" to JSONArray().put(obj("gid" to "public1", "name" to "长歌单"))))
         if ((module == "search" && args.optString("keywords") == "分页") ||
@@ -1102,6 +1109,37 @@ class AppTest {
     }
 
     @Test
+    fun exploreFiltersAndSwitchesCatalogues() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        fun tap(name: String) { compose.onNodeWithText(name).performClick() }
+        tap("发现")
+        tap("歌单")
+        tap("歌单分类 · 推荐")
+        tap("学习")
+        compose.onNodeWithText("场景 · 学习").assertIsDisplayed()
+        compose.onNodeWithText("长歌单").assertIsDisplayed()
+        tap("新碟上架")
+        tap("韩国")
+        compose.onNodeWithText("韩国新碟").assertIsDisplayed()
+        compose.onNodeWithText("新专辑").assertDoesNotExist()
+        tap("歌手")
+        tap("A")
+        compose.onNodeWithText("Alice").assertIsDisplayed()
+        tap("排行榜")
+        tap("热门")
+        compose.onNodeWithText("TOP500").assertIsDisplayed()
+        compose.onNodeWithText("1   榜单预览曲目").assertIsDisplayed()
+        tap("新歌速递")
+        compose.onNodeWithText("韩国").assertExists()
+    }
+
+    @Test
     fun recommendationsSurviveNavigationAndRefreshIndependently() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -1115,7 +1153,7 @@ class AppTest {
         compose.onNodeWithText("粤语流行").performClick()
         compose.onNodeWithText("发现").performClick()
         compose.onNodeWithText("华语").performClick()
-        compose.onNodeWithText("排行榜").assertDoesNotExist()
+        compose.onNodeWithText("排行榜").assertIsDisplayed()
         compose.onNodeWithText("首页").performClick()
         compose.onNodeWithText("排行榜").performClick()
         compose.onNodeWithContentDescription("刷新").performClick()
@@ -1944,6 +1982,12 @@ class AppTest {
         compose.onNodeWithText("衬线体").performClick()
         compose.onNodeWithText("设为歌词字体").performClick()
         compose.runOnIdle { Assert.assertEquals("衬线体", service.library.fonts.current.name) }
+        compose.onNodeWithText("封面歌词").performScrollTo().performClick()
+        compose.runOnIdle {
+            Assert.assertFalse(service.library.coverLyrics)
+            Assert.assertFalse(service.library.prefs.getBoolean("coverLyrics", true))
+        }
+        compose.onNodeWithText("封面歌词").performClick()
         compose.onNodeWithText("封面页歌词大小调整  16").performScrollTo().assertIsDisplayed()
         val coverSlider = SemanticsMatcher.expectValue(
             SemanticsProperties.ProgressBarRangeInfo, ProgressBarRangeInfo(16f, 12f..28f))

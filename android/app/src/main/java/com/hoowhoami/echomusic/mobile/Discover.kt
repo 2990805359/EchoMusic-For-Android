@@ -327,6 +327,23 @@ fun Home(nav: Navigation) {
                     }
                     Spacer(Modifier.height(12.dp))
                 }
+                Heading("推荐歌单", "更多") { nav.go("推荐歌单", "playlists") }
+                if (lists.isEmpty()) Status(album, retry = ::refresh)
+                else
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(lists.take(12)) { entry ->
+                            Column(Modifier.width(132.dp).clickable { nav.open(entry) }) {
+                                Cover(entry.cover, 132, 12)
+                                Label(
+                                    entry.title,
+                                    13,
+                                    modifier = Modifier.padding(top = 7.dp),
+                                    lines = 2,
+                                )
+                            }
+                        }
+                    }
+                Spacer(Modifier.height(12.dp))
                 Heading("风格推荐", if (songs.isEmpty()) "" else "播放全部") { nav.play(songs) }
                 if (groups.isNotEmpty()) {
                     Row(
@@ -381,54 +398,9 @@ fun Home(nav: Navigation) {
                     }
                 }
             item {
-                Heading("推荐歌单", "更多") { nav.go("推荐歌单", "playlists") }
-                if (lists.isEmpty()) Status(album, retry = ::refresh)
-                else
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(lists.take(12)) { entry ->
-                            Column(Modifier.width(132.dp).clickable { nav.open(entry) }) {
-                                Cover(entry.cover, 132, 12)
-                                Label(
-                                    entry.title,
-                                    13,
-                                    modifier = Modifier.padding(top = 7.dp),
-                                    lines = 2,
-                                )
-                            }
-                        }
-                    }
                 if (songs.isEmpty() && !picks.loading)
                     Option("folder", "本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
             }
-        }
-    }
-}
-
-@Composable
-fun Explore(nav: Navigation) {
-    var tag by rememberSaveable { mutableStateOf("全部") }
-    key(tag) {
-        val e = Entry("新歌速递", "releases", tag)
-        val res = rememberResults(nav, e)
-        val songs = res.data.songs
-        PagedList(nav, e, res) {
-            item {
-                SearchBar(nav)
-                Heading("发现音乐")
-                Horizontal {
-                    Pill("私人 FM", "radio", true) { nav.go("私人 FM", "fm") }
-                    Pill("精选歌单", "playlist") { nav.go("精选歌单", "playlists") }
-                    Pill("Hi-Res", "headphones") { nav.go("Hi-Res 歌单", "playlists", "11292") }
-                }
-                Heading("新歌速递", if (songs.isNotEmpty()) "播放全部" else "") { nav.play(songs, source = e, data = res.data) }
-                Horizontal {
-                    listOf("全部", "华语", "欧美", "韩国", "日本").forEach { t ->
-                        Pill(t, active = tag == t) { nav.selection.clear(); tag = t }
-                    }
-                }
-            }
-            if (songs.isEmpty()) item { Status(res) { res.refresh() } }
-            tracks(nav, songs) { i, ms -> nav.play(songs, i, ms, e, res.data) }
         }
     }
 }
@@ -640,6 +612,7 @@ internal fun PagedList(
     e: Entry,
     result: Remote<PagedResults>,
     state: LazyListState = rememberLazyListState(),
+    columns: Int = 1,
     content: LazyListScope.() -> Unit,
 ) {
     val data = result.data
@@ -655,7 +628,7 @@ internal fun PagedList(
             snapshotFlow {
                 val layout = state.layoutInfo
                 val last = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
-                layout.totalItemsCount >= data.count && last >= 0 && last >= layout.totalItemsCount - 7
+                layout.totalItemsCount >= (data.count + columns - 1) / columns && last >= 0 && last >= layout.totalItemsCount - 7
             }.first { it }
             next()
         }

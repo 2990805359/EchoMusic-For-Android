@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 const esbuild = require('esbuild')
 const modules = `
- effects_artist effects_brand effects_brand_detail effects_match get_model privilege_lite search audio_match search_hot search_suggest top_song top_playlist rank_list rank_audio
+ effects_artist effects_brand effects_brand_detail effects_match get_model privilege_lite search audio_match search_hot search_suggest top_song top_album artist_lists playlist_tags top_playlist rank_list rank_audio
  playlist_detail album_detail album_songs artist_audios_new playlist_track_all playlist_track_all_new
  everyday_recommend everyday_style_recommend personal_fm recommend_songs
  youth_union_vip youth_day_vip youth_day_vip_upgrade youth_listen_song user_verify song_auth song_url_auth song_url search_lyric lyric

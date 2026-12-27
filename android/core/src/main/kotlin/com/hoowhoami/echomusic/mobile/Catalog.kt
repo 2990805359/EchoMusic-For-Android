@@ -381,6 +381,7 @@ fun JSONObject.entry(kind: String): Entry? {
                 "SpecialName",
                 "AlbumName",
                 "album_name",
+                "albumname",
                 "MVName",
                 "MvName",
                 "video_name",

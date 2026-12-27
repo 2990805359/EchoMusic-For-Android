@@ -453,11 +453,16 @@ fun Sheet(nav: Navigation) {
                                 valueRange = 16f..34f,
                                 onValueChangeFinished = lib::saveSettings,
                             )
+                            ExperienceSwitch("language", "封面歌词", "在播放页封面下方显示同步歌词", lib.coverLyrics) {
+                                lib.coverLyrics = it
+                                lib.saveSettings()
+                            }
                             Label("封面页歌词大小调整  ${lib.coverLyricSize}", 15)
                             Slider(
                                 lib.coverLyricSize.toFloat(),
                                 { lib.coverLyricSize = it.roundToInt() },
                                 valueRange = 12f..28f,
+                                enabled = lib.coverLyrics,
                                 onValueChangeFinished = lib::saveSettings,
                             )
                             p.current?.let { track ->

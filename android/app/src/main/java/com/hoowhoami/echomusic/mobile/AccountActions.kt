@@ -92,7 +92,7 @@ fun AccountActions(nav: Navigation, e: Entry, toolbar: Boolean = false, onLongDi
                     for (privateMode in listOf(true, false)) {
                         TextButton(onClick = { privacy = privateMode }, enabled = !busy) {
                             RadioButton(privacy == privateMode, onClick = null)
-                            Text(if (privateMode) "私密歌单" else "公开歌单")
+                            Text(if (privateMode) "私密歌单" else "公开歌单", color = ink)
                         }
                     }
                 }

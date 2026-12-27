@@ -220,10 +220,10 @@ fun Page(nav: Navigation, e: Entry) {
             val state = rememberLazyListState()
             val scope = rememberCoroutineScope()
             Column(Modifier.fillMaxSize()) {
-                if (e.kind == "local") LocalTools(nav)
                 Box(Modifier.weight(1f)) {
                     LazyColumn(Modifier.fillMaxSize(), state = state) {
                         if (e.kind == "local") {
+                            item { LocalTools(nav) }
                             item {
                                 Option(
                                     "music-plus",
@@ -361,7 +361,7 @@ private fun ExperienceRow(icon: String, title: String, hint: String, click: () -
 }
 
 @Composable
-private fun ExperienceSwitch(icon: String, title: String, hint: String, checked: Boolean, change: (Boolean) -> Unit) {
+internal fun ExperienceSwitch(icon: String, title: String, hint: String, checked: Boolean, change: (Boolean) -> Unit) {
     ExperienceRow(icon, title, hint, { change(!checked) }, checked) {
         Switch(checked, null, colors = SwitchDefaults.colors(checkedTrackColor = tint))
     }
