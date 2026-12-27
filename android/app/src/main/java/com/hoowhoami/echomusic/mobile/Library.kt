@@ -377,6 +377,11 @@ class AccountShelf(val owner: String, private val preferences: android.content.S
 
     private val removed = mutableSetOf<Long>()
 
+    fun applyLists(result: List<AccountList>) {
+        removed.retainAll(result.map { it.accountId }.toSet())
+        lists = result.filterNot { it.accountId in removed }
+    }
+
     fun forget(list: AccountList) {
         removed.add(list.accountId)
         lists = lists.filterNot { it.accountId == list.accountId }
@@ -393,8 +398,7 @@ class AccountShelf(val owner: String, private val preferences: android.content.S
         try {
             val result = api.accountPlaylists(owner)
             currentCoroutineContext().ensureActive()
-            removed.retainAll(result.map { it.accountId }.toSet())
-            lists = result.filterNot { it.accountId in removed }
+            applyLists(result)
         } catch (ex: Exception) {
             currentCoroutineContext().ensureActive()
             error = ex.readable()

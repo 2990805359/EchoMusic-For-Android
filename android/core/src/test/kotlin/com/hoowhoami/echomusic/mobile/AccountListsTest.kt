@@ -11,6 +11,36 @@ class AccountListsTest {
             override suspend fun call(module: String, args: JSONObject) = block(module, args)
         }
 
+    @Test fun privacyAndSharingUseGlobalIdAndVerifyServerState() {
+        val row = obj("name" to "自建", "listid" to 22, "list_create_gid" to "collection_3_11_22_1",
+            "is_pri" to 0, "total_ver" to 5)
+        val list = row.accountList("11")!!
+        assertEquals("collection_3_11_22_1", playlistId(list.kugouLink("11")!!))
+        val saved = row.accountList("33")!!
+        assertTrue(saved.kugouLink("33")!!.endsWith("&cType=1"))
+        assertNull(list.copy(privateList = true).kugouLink("11"))
+        assertNull(list.copy(globalId = "").kugouLink("11"))
+        var accept = true
+        val api = fixture { module, args ->
+            when (module) {
+                "user_playlist" -> obj("data" to obj("total_ver" to 5, "info" to JSONArray().put(row)))
+                "playlist_update" -> {
+                    assertEquals(22, args.getInt("listid"))
+                    if (accept) row.put("is_pri", args.getInt("is_pri"))
+                    obj("status" to 1)
+                }
+                else -> error(module)
+            }
+        }
+        runBlocking {
+            api.updatePrivacy("11", list, true)
+            api.updatePrivacy("11", row.accountList("11")!!, false)
+        }
+        accept = false
+        assertThrows(MusicError::class.java) { runBlocking { api.updatePrivacy("11", list, true) } }
+        assertThrows(IllegalArgumentException::class.java) { runBlocking { api.updatePrivacy("33", saved, true) } }
+    }
+
     @Test fun batchAddPreservesSelectionOrderAndDeduplicates() = runBlocking {
         val api = fixture { module, args ->
             assertEquals("playlist_tracks_add", module)

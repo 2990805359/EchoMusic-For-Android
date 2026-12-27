@@ -388,45 +388,32 @@ internal fun QualityChoices(p: PlaybackService, song: Song, playback: Boolean, c
         val info = qualities?.get(id)
         val size = info?.text("size_text").orEmpty()
         val badge = badges[index]
-        if (!playback) {
-            val unavailable = info != null && info.has("exists") && !info.optBoolean("exists") && info.optInt("exists") != 1
-            val detail = when {
-                qualities == null -> "查询中…"
-                unavailable -> "暂无此音源"
-                size.isBlank() -> "大小未知"
-                else -> size
-            }
-            if (unavailable || qualities == null) {
-                Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp)) {
-                    Label(title, 16, muted, modifier = Modifier.weight(1f))
-                    Label("$detail · $badge", 14, muted)
-                }
-                return@forEachIndexed
-            }
-            Option("download", title, "$detail · $badge") {
-                p.downloads.start(song, id)
-                close()
-            }
-            return@forEachIndexed
-        }
         val reason = when {
+            !playback && qualities == null -> "查询中…"
+            !playback && info != null && info.has("exists") &&
+                !info.optBoolean("exists") && info.optInt("exists") != 1 -> "暂无此音源"
+            !playback -> ""
             qualities == null -> "正在查询音质…"
             qualities.isNullOrEmpty() && id !in viperNames -> ""
             else -> qualityRestriction(id, info, if (shelf.vipFailed) emptyList() else shelf.terms.filter { it.active(checkedAt) })
         }
         val available = reason.isEmpty()
-        val selected = p.currentQuality == id
+        val selected = playback && p.currentQuality == id
         Row(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                 .background(if (selected) tint.copy(alpha = .13f) else Color.Transparent)
-                .clickable(enabled = available) { p.selectQuality(song, id); close() }
+                .clickable(enabled = available) {
+                    if (playback) p.selectQuality(song, id) else p.downloads.start(song, id)
+                    close()
+                }
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(Modifier.weight(1f)) {
                 Label(if (id == "320") "高品质" else title, 16,
                     if (!available) muted else if (selected) tint else ink, bold = true)
-                if (!available || size.isNotBlank()) Label(if (available) size else reason, 13, muted)
+                if (!available || !playback || size.isNotBlank())
+                    Label(if (available) size.ifBlank { "大小未知" } else reason, 13, muted)
             }
             val badgeColor = when (id) {
                 "128" -> Color(0xff64748b)

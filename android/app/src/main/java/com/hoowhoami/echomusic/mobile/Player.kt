@@ -130,7 +130,15 @@ fun PlayerScreen(nav: Navigation) {
             coil.request.ImageRequest.Builder(context).data(s.cover).size(1024).build()
         }
     )
-    val coverColor = if (p.plugins.active(COVER_COLOR)) artworkColor(s.cover) else null
+    val fullscreen = p.plugins.coverStyle == "full" && !nav.lyrics
+    val loaded = artwork?.state as? coil.compose.AsyncImagePainter.State.Success
+    // Keep the previous artwork visible while Coil decodes the next track.
+    var previousArt by remember(fullscreen) { mutableStateOf<androidx.compose.ui.graphics.painter.Painter?>(null) }
+    val fullArt = if (fullscreen && s.cover.isNotBlank() && artwork?.state !is coil.compose.AsyncImagePainter.State.Error)
+        loaded?.painter ?: previousArt else null
+    SideEffect { previousArt = fullArt }
+    val fullCover = fullArt != null
+    val coverColor = if (p.plugins.coverStyle in setOf("full", "record") || p.plugins.active(COVER_COLOR)) artworkColor(s.cover) else null
     val lyrics = remember(pages, s.id, nav.lyricRevision) { pages.lyrics(s, nav.lyricRevision, lib) }
     var previous by remember(pages, s.id) { mutableStateOf<List<Line>?>(null) }
     val loading = lyrics.loading
@@ -145,7 +153,20 @@ fun PlayerScreen(nav: Navigation) {
         Modifier.fillMaxSize().clipToBounds()
             .background(Brush.verticalGradient(listOf(coverColor ?: Color(0xff405b75), if (coverColor != null) Color(0xff10141d) else Color(0xff1e344b))))
     ) {
-        if (s.cover.isNotBlank() && android.os.Build.VERSION.SDK_INT >= 31) {
+        if (fullArt != null) {
+            val base by animateColorAsState(coverColor ?: Color(0xff243950), tween(650), label = "封面底色")
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(base, lerp(base, Color.Black, .56f)))))
+            Box(Modifier.fillMaxWidth().fillMaxHeight(.76f)) {
+                Crossfade(fullArt, Modifier.fillMaxSize(), tween(650), label = "全屏切歌") { painter ->
+                    Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                }
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                    0f to Color.Black.copy(.5f), .24f to Color.Transparent,
+                    .58f to Color.Black.copy(.08f), .84f to base.copy(.85f),
+                    1f to lerp(base, Color.Black, .42f)
+                )))
+            }
+        } else if (s.cover.isNotBlank() && android.os.Build.VERSION.SDK_INT >= 31) {
             // Upscale a thumbnail with bilinear filtering instead of blurring a full-screen layer.
             val backdrop = remember(context, s.cover) {
                 coil.request.ImageRequest.Builder(context).data(s.cover)
@@ -223,7 +244,11 @@ fun PlayerScreen(nav: Navigation) {
                                     Modifier.weight(1f),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    AlbumArtwork(nav, s, size, artwork)
+                                    if (fullCover) {
+                                        Spacer(Modifier.fillMaxWidth().weight(1f)
+                                            .semantics { contentDescription = "专辑封面" }
+                                            .clickable { nav.lyrics = true })
+                                    } else AlbumArtwork(nav, s, size, artwork)
                                     if (captions) CoverLyrics(nav, s, rows.orEmpty(), compact, captionHeight)
                                 }
                             }
@@ -514,6 +539,29 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
 fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.AsyncImagePainter?) {
     val p = nav.p
     val cover = Modifier.semantics { contentDescription = "专辑封面" }
+    if (p.plugins.coverStyle == "record") {
+        val progress by animateFloatAsState(if (p.playing) 1f else 0f, tween(480), label = "唱片收放")
+        val side = size.dp * (.75f + .25f * progress)
+        Box(cover.size(size.dp).clickable { nav.lyrics = true }, contentAlignment = Alignment.Center) {
+            Canvas(Modifier.offset(x = size.dp * .16f * (1f - progress)).size(size.dp * .68f)
+                .shadow(9.dp, CircleShape)) {
+                val dark = Color(0xff101012)
+                val glint = Color(0xff525255)
+                drawCircle(Brush.sweepGradient(listOf(dark, glint, dark, glint, dark)))
+                for (i in 1..26) drawCircle(Color.White.copy(.11f),
+                    this.size.minDimension * (.22f + .0105f * i),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(.7f))
+            }
+            AnimatedContent(s.cover, transitionSpec = {
+                slideInHorizontally(tween(360)) { it } + fadeIn() togetherWith
+                    slideOutHorizontally(tween(360)) { -it } + fadeOut()
+            }, label = "唱片换封面") { url ->
+                Cover(url, size, 0, Color.White, Modifier.size(side).shadow(14.dp)
+                    .border(1.dp, Color.White.copy(.2f)), if (url == s.cover) artwork else null)
+            }
+        }
+        return
+    }
     if (!p.plugins.vinyl) {
         Cover(
             s.cover,

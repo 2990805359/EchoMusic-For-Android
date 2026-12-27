@@ -20,6 +20,10 @@ module.exports = (params, useAxios) => {
     intro: params.intro || '',
   };
 
+  if (params.is_pri === 0 || params.is_pri === 1) {
+    dataMap.is_pri = params.is_pri;
+  }
+
   if (params.name) {
     dataMap.name = params.name;
   }

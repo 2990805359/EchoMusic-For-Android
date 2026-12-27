@@ -20,6 +20,8 @@ data class AccountList(
     val tags: String = "",
     val intro: String = "",
     val likedList: Boolean = false,
+    val globalId: String = "",
+    val privateList: Boolean? = null,
 )
 
 private val collectionId = Regex("collection_3_([0-9]+)_([0-9]+)_[0-9]+")
@@ -90,6 +92,12 @@ fun JSONObject.accountList(owner: String): AccountList? {
         text("tags"),
         text("intro"),
         likedList,
+        publicId,
+        when (optString("is_pri")) {
+            "1", "true" -> true
+            "0", "false" -> false
+            else -> null
+        },
     )
 }
 
@@ -149,6 +157,30 @@ suspend fun KuGou.createAccountPlaylist(owner: String, title: String, privateLis
             ),
         )
     if (response.optInt("status") != 1) throw MusicError("未确认创建成功，请先刷新歌单")
+}
+
+// Long URL used by server/module/playlist_share_official.js before shortening.
+fun AccountList.kugouLink(owner: String): String? {
+    if (group == ShelfGroup.ALBUM || privateList == true ||
+        !globalId.matches(Regex("[A-Za-z0-9_-]{1,128}")) || (owner.toLongOrNull() ?: 0) <= 0) return null
+    val own = group == ShelfGroup.OWN
+    return "https://activity.kugou.com/share/v-a00a45b0/index.html?u=$owner" +
+        "&h1=143298444507010930495471534764048014549&h2=406dd14b2efd5e51affd6da64c84d0f6" +
+        "&specialid=${if (own) "-2147483648" else "0"}&global_specialid=$globalId&cType=${if (own) 0 else 1}"
+}
+
+suspend fun KuGou.updatePrivacy(owner: String, list: AccountList, privateList: Boolean): List<AccountList> {
+    require(list.group == ShelfGroup.OWN && list.accountId > 0 && !list.pinned)
+    val latest = call("user_playlist", obj("page" to 1, "pagesize" to 1)).child("data")
+    if (latest.optLong("total_ver", -1L) != list.version) throw MusicError("歌单信息已变化，请刷新后重试")
+    val result = call("playlist_update", obj("listid" to list.accountId, "total_ver" to list.version,
+        "type" to 0, "sort" to (list.order.takeUnless { it == Int.MAX_VALUE } ?: 0),
+        "intro" to list.intro, "tags" to list.tags, "is_pri" to if (privateList) 1 else 0))
+    if (result.optInt("status") != 1) throw MusicError("酷狗未接受隐私设置")
+    val lists = accountPlaylists(owner)
+    val updated = lists.find { it.group == ShelfGroup.OWN && it.accountId == list.accountId }
+    if (updated?.privateList != privateList) throw MusicError("酷狗尚未确认隐私设置，请刷新后核对")
+    return lists
 }
 
 suspend fun KuGou.updateCover(list: AccountList, filename: String) {

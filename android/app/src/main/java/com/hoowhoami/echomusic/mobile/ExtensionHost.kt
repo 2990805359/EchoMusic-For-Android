@@ -35,8 +35,12 @@ class ExtensionHost(private val p: PlaybackService) : ServiceConnection {
     var installed by mutableStateOf(prefs.getStringSet("installed", emptySet()).orEmpty().toSet())
         private set
 
-    var vinyl by mutableStateOf(prefs.getBoolean("vinyl", VINYL in enabled))
+    var coverStyle by mutableStateOf(
+        prefs.getString("coverStyle", null)
+            ?: if (prefs.getBoolean("vinyl", VINYL in enabled)) "vinyl" else "default"
+    )
         private set
+    val vinyl get() = coverStyle == "vinyl"
 
     init {
         if (VINYL in installed) {
@@ -47,9 +51,10 @@ class ExtensionHost(private val p: PlaybackService) : ServiceConnection {
         }
     }
 
-    fun setVinylEnabled(value: Boolean) {
-        vinyl = value
-        prefs.edit().putBoolean("vinyl", value).apply()
+    fun chooseCover(style: String) {
+        require(style in setOf("default", "vinyl", "full", "record"))
+        coverStyle = style
+        prefs.edit().putString("coverStyle", style).putBoolean("vinyl", vinyl).apply()
     }
 
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))

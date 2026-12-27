@@ -245,6 +245,8 @@ class AppTest {
         compose.onNodeWithContentDescription("曲目2 的更多操作").performClick()
         compose.onNodeWithText("下载歌曲").performClick()
         compose.onNodeWithText("选择下载音质").assertExists()
+        for (badge in listOf("SD", "HQ", "SQ", "HR"))
+            compose.onNodeWithText(badge).assertExists()
         compose.runOnIdle { Assert.assertFalse((lib.api as Fixture).calls.contains("user_verify")) }
         compose.onNodeWithText("无损").performClick()
         compose.runOnIdle {
@@ -1203,7 +1205,14 @@ class AppTest {
         compose.onNodeWithText("创建").assertIsNotEnabled()
         compose.onNodeWithText("取消").performClick()
         compose.onNodeWithText("城市夜色").performClick()
-        compose.onNodeWithText("替换封面").assertIsDisplayed()
+        compose.onNodeWithText("替换封面").assertDoesNotExist()
+        compose.onNodeWithContentDescription("歌单设置").performClick()
+        for (item in listOf("重命名", "替换封面", "分享歌单", "删除歌单"))
+            compose.onNodeWithText(item).assertIsDisplayed()
+        compose.onNodeWithText("歌单隐私权限").performClick()
+        compose.onNodeWithText("私密歌单", substring = true).performClick()
+        compose.onNodeWithText("确认同步").assertIsEnabled()
+        compose.onNodeWithText("取消").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("雪夜").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("雪夜").assertIsDisplayed()
         compose.onNodeWithContentDescription("返回").performClick()
@@ -1220,6 +1229,11 @@ class AppTest {
         compose.onNodeWithText("收藏").performClick()
         compose.onNodeWithText("默认收藏").assertDoesNotExist()
         compose.onNodeWithText("华语经典").performClick()
+        compose.onNodeWithContentDescription("歌单设置").performClick()
+        compose.onNodeWithText("分享歌单").assertIsDisplayed()
+        compose.onNodeWithText("歌单隐私权限").assertDoesNotExist()
+        compose.onNodeWithText("取消收藏").performClick()
+        compose.onNodeWithText("取消").performClick()
         compose.waitUntil(5000) { compose.onAllNodesWithText("雪夜").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("雪夜").assertIsDisplayed()
         compose.onNodeWithContentDescription("返回").performClick()
@@ -1303,8 +1317,13 @@ class AppTest {
             val restored = Library(service)
             Assert.assertTrue(restored.hideDefault && restored.simultaneous)
         }
-        compose.onNodeWithText("黑胶唱片").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("黑胶唱片开关").performClick()
+        compose.onNodeWithText("歌词封面设置").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("全屏封面开关").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("唱片封面开关").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("全屏封面开关").assertIsOff()
+        compose.runOnIdle { Assert.assertEquals("record", service.plugins.coverStyle) }
+        compose.onNodeWithContentDescription("黑胶封面开关").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("唱片封面开关").assertIsOff()
         compose.onNodeWithText("唱片转速").performScrollTo().performClick()
         compose.onNodeWithText("36秒/圈").performClick()
         compose.runOnIdle {

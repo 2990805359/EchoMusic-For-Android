@@ -638,7 +638,7 @@ fun playlistId(input: String): String? {
                 uri.path.startsWith("/EchoMusic/share") &&
                 params["type"] == "playlist" -> params["id"]
             uri.host == "www.kugou.com" || uri.host?.endsWith(".kugou.com") == true ->
-                params["gid"] ?: params["global_collection_id"]
+                params["gid"] ?: params["global_collection_id"] ?: params["global_specialid"]
             else -> null
         }
     return id?.takeIf(valid::matches)

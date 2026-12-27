@@ -482,11 +482,20 @@ fun Settings(nav: Navigation) {
                     }
                 }
             }
-            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Label("黑胶唱片", 15, modifier = Modifier.weight(1f))
-                Switch(p.plugins.vinyl, { p.plugins.setVinylEnabled(it) }, Modifier.semantics { contentDescription = "黑胶唱片开关" })
+            var expanded by remember { mutableStateOf(false) }
+            val covers = mapOf("full" to "全屏封面", "record" to "唱片封面", "vinyl" to "黑胶封面")
+            Option("disc", "歌词封面设置", covers[p.plugins.coverStyle] ?: "默认封面") {
+                expanded = !expanded
             }
-            if (p.plugins.vinyl) SettingChoice(
+            if (expanded) covers.forEach { (style, title) ->
+                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Label(title, 15, modifier = Modifier.weight(1f))
+                    Switch(p.plugins.coverStyle == style, {
+                        p.plugins.chooseCover(if (it) style else "default")
+                    }, Modifier.semantics { contentDescription = "${title}开关" })
+                }
+            }
+            if (expanded && p.plugins.vinyl) SettingChoice(
                 "repeat", "唱片转速", listOf(12, 24, 36).associate { it.toString() to "${it}秒/圈" },
                 p.plugins.period.toString(),
             ) { p.plugins.settings(seconds = it.toInt()) }

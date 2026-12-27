@@ -698,7 +698,9 @@ private fun EchoContent(nav: Navigation) {
                                         bold = true,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    page.shareLink()?.let { link ->
+                                    val accountPlaylist = page.kind in setOf("playlist", "mine") &&
+                                        shelf.lists.any { it.entry.kind == page.kind && it.entry.id == page.id }
+                                    if (!accountPlaylist) page.shareLink()?.let { link ->
                                         Action("share", "分享") {
                                             val send =
                                                 Intent(Intent.ACTION_SEND)
@@ -710,9 +712,18 @@ private fun EchoContent(nav: Navigation) {
                                             context.startActivity(Intent.createChooser(send, "分享"))
                                         }
                                     }
-                                    if (page.kind == "playlistLocal")
-                                        Action("trash", "删除歌单") { nav.dialog = "delete" }
-                                    else if (
+                                    if (page.kind == "playlistLocal") {
+                                        var open by remember { mutableStateOf(false) }
+                                        Box {
+                                            Action("dots-vertical", "歌单设置") { open = true }
+                                            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                                                DropdownMenuItem({ Text("删除歌单", color = MaterialTheme.colorScheme.error) }, {
+                                                    open = false
+                                                    nav.dialog = "delete"
+                                                })
+                                            }
+                                        }
+                                    } else if (
                                         page.kind !in
                                             setOf(
                                                 "settings",
@@ -730,6 +741,7 @@ private fun EchoContent(nav: Navigation) {
                                         Action("refresh", "刷新") {
                                             nav.retry++
                                         }
+                                    if (accountPlaylist) AccountActions(nav, page, toolbar = true)
                                 }
                             }
                             if (page == null)
