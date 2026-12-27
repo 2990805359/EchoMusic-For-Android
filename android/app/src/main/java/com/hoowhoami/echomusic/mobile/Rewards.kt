@@ -80,6 +80,27 @@ internal class Rewards(private val lib: Library, private val scope: CoroutineSco
         log("高级设置已保存 · 超时 $timeout 秒")
     }
 
+    var notice by mutableStateOf("")
+    fun enter() {
+        if (!valid() || !autoClaim || claimed || done("entered")) return
+        prefs.edit().putString(prefix + "entered", day.toString()).apply()
+        scope.launch {
+            running.values.toList().joinAll()
+            if (!valid() || !autoClaim || claimed) return@launch
+            if (pending || dailyClosed) checkPending() else submit(false)
+            running["claim"]?.join()
+            checkedLater?.join()
+            running["upgrade"]?.join()
+            if (!valid()) return@launch
+            val until = conceptEnd()
+            notice = if (claimed && until > 0) {
+                "今日领取概念VIP成功，概念VIP有效期至" + vipDate(until.toString())
+            } else "今日领取概念VIP失败，" + claimError.ifBlank {
+                upgradeStatus.ifBlank { "未确认概念VIP有效期延长，请在奖励助手中核对" }
+            }
+        }
+    }
+
     fun start() {
         if (!valid() || claimed || running.isNotEmpty()) return
         if (pending || dailyClosed) {
@@ -94,7 +115,11 @@ internal class Rewards(private val lib: Library, private val scope: CoroutineSco
         if (!valid() || song.cloud || song.local.isNotBlank() || (song.mix.toLongOrNull() ?: 0) <= 0) return
         finished = song
         log("自然播放结束 · ${song.title} · ${song.mix}")
-        if (autoListen && !reported) submit(true, song)
+        if (autoListen && !reported && !listenClosed) scope.launch {
+            // A daily claim can still be checking the account when the track ends.
+            while (running.isNotEmpty()) running.values.toList().joinAll()
+            if (autoListen && valid() && !reported) submit(true, song)
+        }
     }
 
     private fun saveLogs() = prefs.edit().putString(prefix + "logs", JSONArray(logs.toList()).toString()).apply()
@@ -410,7 +435,7 @@ internal fun RewardButton(nav: Navigation) {
                     for (listen in listOf(false, true)) {
                         val key = if (listen) "listen" else "claim"
                         val done = if (listen) rewards.reported else rewards.claimed
-                        val job = rewards.running[key]
+                        val job = rewards.running[key].takeUnless { done }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Label(if (listen) "听歌上报" else "每日奖励领取", 15)

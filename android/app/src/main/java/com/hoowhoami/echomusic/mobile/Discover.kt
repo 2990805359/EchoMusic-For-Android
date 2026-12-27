@@ -155,7 +155,7 @@ fun PlaylistCover(nav: Navigation, e: Entry, size: Int) {
         if (e.kind in setOf("mine", "playlist", "playlistLocal")) {
             val current = nav.isSource(e)
             Box(Modifier.align(Alignment.BottomEnd).padding(3.dp)
-                .background(if (current) tint else Color.Black.copy(.48f), CircleShape)
+                .background(Color.Black.copy(.48f), CircleShape)
                 .padding(3.dp), Alignment.Center) {
                 if (current) Row(Modifier.size(15.dp), Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
                     repeat(2) { Spacer(Modifier.size(3.dp, 11.dp).background(Color.White, RoundedCornerShape(1.dp))) }
@@ -277,6 +277,10 @@ fun Home(nav: Navigation) {
     val songs = remember(picks.data) { picks.data.tracks() }
     val album = remember(pages) { pages.albums }
     val requests = listOf(initial, picks, album).distinct()
+    if (!initial.loading && !album.loading && nav.homeReady !== lib.shelf) {
+        val shelf = lib.shelf
+        SideEffect { nav.homeReady = shelf }
+    }
     fun refresh() = requests.forEach { it.refresh() }
 
     val lists = remember(album.data) { album.data.rows().mapNotNull { it.entry("playlist") } }

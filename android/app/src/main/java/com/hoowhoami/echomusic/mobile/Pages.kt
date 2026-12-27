@@ -266,8 +266,16 @@ fun Page(nav: Navigation, e: Entry) {
 
 @Composable
 private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Label(title, 14, tint, bold = true, modifier = Modifier.padding(start = 8.dp, top = 18.dp, bottom = 8.dp))
-    Column(
+    val collapsible = title != "关于"
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(true) }
+    Row(Modifier.fillMaxWidth().then(if (collapsible) Modifier.clickable { expanded = !expanded } else Modifier)
+        .padding(start = 8.dp, end = 12.dp, top = 18.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Label(title, 14, tint, bold = true, modifier = Modifier.weight(1f))
+        if (collapsible) Glyph(if (expanded) "chevron-down" else "chevron-right", 18, muted,
+            if (expanded) "收起$title" else "展开$title")
+    }
+    if (expanded) Column(
         Modifier.fillMaxWidth().background(tile, RoundedCornerShape(18.dp)).padding(6.dp),
         content = content,
     )
@@ -348,7 +356,7 @@ private fun ExperienceRow(icon: String, title: String, hint: String, click: () -
             Label(title, 15, modifier = Modifier.weight(1f), lines = 2)
             end()
         }
-        Label(hint, 12, muted, modifier = Modifier.padding(start = 33.dp, top = 3.dp), lines = 4)
+        if (hint.isNotEmpty()) Label(hint, 12, muted, modifier = Modifier.padding(start = 33.dp, top = 3.dp), lines = 4)
     }
 }
 
@@ -474,11 +482,9 @@ fun Settings(nav: Navigation) {
                     }
                 }
             }
-            var expanded by remember { mutableStateOf(false) }
+            val expanded = p.plugins.coverStyle != "default"
             val covers = mapOf("full" to "全屏封面", "record" to "唱片封面", "vinyl" to "黑胶封面")
-            Option("disc", "歌词封面设置", covers[p.plugins.coverStyle] ?: "默认封面") {
-                expanded = !expanded
-            }
+            ExperienceSwitch("disc", "歌曲封面设置", "", expanded, p.plugins::enableCover)
             if (expanded) covers.forEach { (style, title) ->
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label(title, 15, modifier = Modifier.weight(1f))

@@ -53,8 +53,14 @@ class ExtensionHost(private val p: PlaybackService) : ServiceConnection {
 
     fun chooseCover(style: String) {
         require(style in setOf("default", "vinyl", "full", "record"))
+        if (style == "default" && coverStyle != "default")
+            prefs.edit().putString("previousCoverStyle", coverStyle).apply()
         coverStyle = style
         prefs.edit().putString("coverStyle", style).putBoolean("vinyl", vinyl).apply()
+    }
+
+    fun enableCover(enabled: Boolean) {
+        chooseCover(if (enabled) prefs.getString("previousCoverStyle", null) ?: "full" else "default")
     }
 
     var theme by mutableIntStateOf(prefs.getInt("theme", 0))

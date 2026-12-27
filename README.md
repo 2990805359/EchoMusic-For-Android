@@ -10,7 +10,7 @@
 **[下载最新版](https://github.com/orangetree618/EchoMusic-For-Android/releases/latest)** · [更新日志](docs/versions.md) · [历史版本](https://github.com/orangetree618/EchoMusic-For-Android/releases) · [从源码构建](#从源码构建)
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](android/app/build.gradle)
-[![Version](https://img.shields.io/badge/version-0.1.38-4C8DFF)](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.38)
+[![Version](https://img.shields.io/badge/version-0.1.39-4C8DFF)](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.39)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white)](android/build.gradle)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Status](https://img.shields.io/badge/status-%E6%B5%8B%E8%AF%95%E7%89%88-orange)](https://github.com/orangetree618/EchoMusic-For-Android/releases)
@@ -26,16 +26,16 @@
 
 ## 下载与安装
 
-[下载 v0.1.38 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.38/EchoMusic-Android-0.1.38-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.38) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.38)
+[下载 v0.1.39 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.39/EchoMusic-Android-0.1.39-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.39) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.39)
 
 | 项目 | 说明 |
 | --- | --- |
 | 系统要求 | Android 8.0（API 26）及以上 |
 | 处理器架构 | arm64-v8a、armeabi-v7a、x86、x86_64，一个 APK 覆盖以上架构 |
 | 应用 ID | `com.hoowhoami.echomusic.mobile` |
-| 源码版本 | 0.1.38（39） |
+| 源码版本 | 0.1.39（40） |
 
-当前 APK 使用调试签名，与上一个发布版本 0.1.37 签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
+当前 APK 使用调试签名，与上一个发布版本 0.1.38 签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
 
 ## 快速上手
 
@@ -49,7 +49,9 @@
 | 查看新专辑和新歌 | 发现页默认打开「新歌速递」。点「新碟上架」可浏览专辑。两个页面都可按华语、欧美、日本或韩国筛选。 |
 | 查找歌手 | 在「发现 → 歌手」选择性别和类型，横滑下方的字母栏，按首字母筛选。点头像进入歌手详情。 |
 | 隐藏封面上的歌词 | 打开播放页的「歌词设置」，关闭默认开启的「封面歌词」。仍可切换到歌词页查看完整歌词。 |
-| 使用唱片封面 | 在「设置 → 外观 → 歌词封面设置」选择「唱片封面」。播放时露出唱片，暂停时收回，切歌时等新封面加载好再横向滑动。 |
+| 切换歌曲封面 | 打开「设置 → 外观 → 歌曲封面设置」。首次开启默认使用全屏封面，也可选择唱片或黑胶。关闭后恢复默认封面，重新开启时恢复上次选择。全屏优先加载原图，唱片沿用 0.1.36 的收放动画。 |
+| 收起设置项 | 点分类标题即可折叠或展开该分类。「关于」始终展开。 |
+| 查看播放音质 | 恢复上次播放的在线歌曲时，应用会先读取缓存并查询可用音质。打开播放页，在进度条下方查看音质，无需先点播放。 |
 | 调整歌单权限 | 打开酷狗自建歌单，点刷新按钮旁的「⋯ → 歌单隐私权限」，选择公开或私密并确认同步。 |
 | 返回刚才的搜索结果 | 点搜索词可查看联想建议。收起键盘后建议仍保留，再按系统返回键可恢复结果。点左侧箭头退出后，从首页重新搜索时输入框会清空。 |
 | 定位正在播放的歌曲 | 在歌单或播放队列中点右下方的唱片按钮。停止滚动 2.5 秒后按钮会隐藏，滑动列表即可再次显示。 |
@@ -76,7 +78,9 @@
 
 最初临时起意，想把桌面端的插件模块移植到 Android 上。实际动手后发现，移植比预想中复杂得多，所以暂时不打算继续开发。**应用里的插件模块目前还是半成品，但不影响其他功能的正常使用。**
 
-现阶段先将「酷狗奖励助手」插件的签到和每日奖励领取功能内置到应用中，无需另行安装插件即可使用。
+点首页搜索栏旁的「酷狗奖励」图标即可打开内置的酷狗奖励助手。开启「进入应用自动领取概念 VIP」后，每个账号每天（北京时间）首次加载首页一秒后会尝试领取奖励。若只获得畅听 VIP，助手会尝试升级。顶部提示显示核实后的概念 VIP 到期时间或失败原因，失败后可在助手中手动重试。
+
+「听完歌曲自动上报」可单独开关。自然播放完符合条件的在线歌曲后，助手会提交听歌记录，上报成功后显示「完成」。
 
 ### 桌面与状态栏歌词
 
@@ -86,7 +90,7 @@
 
 ### 应用更新与 GitHub 加速
 
-从 0.1.34 标准版起，应用启动时会检查 GitHub 正式版，成功检查后 6 小时内不再自动检查。随时可在「设置 → 关于 → 检查更新」手动检查。有新版本时，弹窗会列出更新内容、安装包大小和下载线路。
+每次打开应用或从后台返回时，标准版都会检查 GitHub 正式版。选择「稍后」会在下次打开时再次提醒。勾选「此版本不再提示」只会跳过该版本的自动提醒，后续新版本仍会提示。随时可在「设置 → 关于 → 检查更新」手动检查。有新版本时，弹窗会列出更新内容、安装包大小和下载线路。
 
 打开「设置 → 下载设置 → GitHub 加速源」，点击「一键测速」，可手动选择线路、应用最快线路或开启自动选择。选择「恢复直连」即可停用镜像。
 

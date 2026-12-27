@@ -5,6 +5,10 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -93,6 +97,9 @@ private suspend fun download(ctx: Context, release: AppRelease, mirror: Mirror?,
         }
     }
 
+internal fun AppRelease.shouldPrompt(manual: Boolean, ignoredVersion: String?) =
+    manual || version != ignoredVersion
+
 @Composable
 internal fun UpdatePrompt(nav: Navigation) {
     val ctx = LocalContext.current
@@ -104,27 +111,32 @@ internal fun UpdatePrompt(nav: Navigation) {
     var error by remember { mutableStateOf("") }
     var file by remember { mutableStateOf<File?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(nav.updateCheck) {
-        val manual = nav.updateCheck > 0
+    var opening by remember { mutableIntStateOf(0) }
+    var handled by remember { mutableIntStateOf(0) }
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { opening++ }
+    LaunchedEffect(nav.updateCheck, opening) {
+        val manual = nav.updateCheck > handled
+        if (opening == 0 || release != null) return@LaunchedEffect
+        handled = nav.updateCheck
         if (!manual && activity !is MainActivity) return@LaunchedEffect
         if (BuildConfig.APPLICATION_ID.endsWith(".preview")) {
             if (manual) p.message = "预览版请使用配套安装包"
             return@LaunchedEffect
         }
         val prefs = p.library.prefs
-        val now = System.currentTimeMillis()
-        if (!manual && now - prefs.getLong("checkedRelease", 0) in 0L..21600000L) return@LaunchedEffect
         if (manual) p.message = "正在检查更新…"
         try {
-            release = latest()
-            prefs.edit().putLong("checkedRelease", now).apply()
+            release = latest()?.takeIf { it.shouldPrompt(manual, prefs.getString("ignoredRelease", null)) }
             if (manual && release == null) p.message = "已是最新版本"
         } catch (e: Exception) {
             ensureActive()
             if (manual) p.message = "检查更新失败，请检查 GitHub 连接或稍后重试"
         }
     }
+    SideEffect { nav.updateVisible = release != null }
     val item = release ?: return
+    val prefs = p.library.prefs
+    var ignored by remember(item.version) { mutableStateOf(prefs.getString("ignoredRelease", null) == item.version) }
     val mirror = p.plugins.mirror
     fun close() {
         busy?.cancel()
@@ -144,7 +156,10 @@ internal fun UpdatePrompt(nav: Navigation) {
         ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
-    AlertDialog(onDismissRequest = ::close, title = { Text("发现新版本 ${item.version}") },
+    AlertDialog(onDismissRequest = ::close,
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.padding(horizontal = 16.dp).widthIn(max = 560.dp).fillMaxWidth(),
+        title = { Text("发现新版本 ${item.version}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(item.notes.ifBlank { "此版本未提供更新说明" },
@@ -155,23 +170,35 @@ internal fun UpdatePrompt(nav: Navigation) {
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = { TextButton(onClick = ::close) { Text(if (busy == null) "稍后" else "取消下载") } },
         confirmButton = {
-            Button(enabled = busy == null, onClick = {
-                error = ""
-                busy = scope.launch(start = CoroutineStart.LAZY) {
-                    try {
-                        val apk = file ?: download(ctx, item, mirror) { progress = it }
-                        file = apk
-                        install(apk)
-                    } catch (e: Exception) {
-                        ensureActive()
-                        error = if (file == null) "下载或校验失败，请重试或切换加速源" else "无法打开安装程序，请检查安装权限"
-                    } finally {
-                        if (isActive) busy = null
-                    }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).toggleable(ignored, role = Role.Checkbox) {
+                    ignored = it
+                    prefs.edit().putString("ignoredRelease", if (it) item.version else null).apply()
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(ignored, null)
+                    Text("此版本不再提示", Modifier.padding(start = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (MaterialTheme.colorScheme.surface.luminance() < .5f)
+                            androidx.compose.ui.graphics.Color(0xffdddddd) else androidx.compose.ui.graphics.Color(0xff444444))
                 }
-                busy?.start()
-            }) { Text(if (busy != null) "${(progress * 100).toInt()}%" else if (file != null) "安装" else "立即更新") }
+                TextButton(onClick = ::close) { Text(if (busy == null) "稍后" else "取消下载") }
+                Button(enabled = busy == null, contentPadding = PaddingValues(horizontal = 14.dp), onClick = {
+                    error = ""
+                    busy = scope.launch(start = CoroutineStart.LAZY) {
+                        try {
+                            val apk = file ?: download(ctx, item, mirror) { progress = it }
+                            file = apk
+                            install(apk)
+                        } catch (e: Exception) {
+                            ensureActive()
+                            error = if (file == null) "下载或校验失败，请重试或切换加速源" else "无法打开安装程序，请检查安装权限"
+                        } finally {
+                            if (isActive) busy = null
+                        }
+                    }
+                    busy?.start()
+                }) { Text(if (busy != null) "${(progress * 100).toInt()}%" else if (file != null) "安装" else "立即更新") }
+            }
         })
 }

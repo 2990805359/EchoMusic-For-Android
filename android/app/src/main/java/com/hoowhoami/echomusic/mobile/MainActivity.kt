@@ -405,6 +405,8 @@ class Navigation(val p: PlaybackService) {
 
     var actionSong by mutableStateOf<Song?>(null)
     var dialog by mutableStateOf("")
+    var homeReady by mutableStateOf<AccountShelf?>(null)
+    var updateVisible by mutableStateOf(false)
     var updateCheck by mutableIntStateOf(0)
     var searchText by mutableStateOf("")
     var searchFor by mutableStateOf("")
@@ -553,8 +555,14 @@ private fun EchoContent(nav: Navigation) {
     nav.libraryScope = scope
     val shelf = lib.shelf
     if (shelf.owner.isNotEmpty()) {
+        if (nav.homeReady === shelf) androidx.lifecycle.compose.LifecycleResumeEffect(shelf) {
+            val entry = scope.launch {
+                delay(1000)
+                if (lib.shelf === shelf) p.rewards.enter()
+            }
+            onPauseOrDispose { entry.cancel() }
+        }
         androidx.lifecycle.compose.LifecycleResumeEffect(shelf) {
-            p.rewards.start()
             val task = scope.launch {
                 while (isActive) {
                     shelf.refreshVip(lib.api)
@@ -796,6 +804,29 @@ private fun EchoContent(nav: Navigation) {
             else if (p.plugins.mirrors.open) MirrorPanel(p.plugins.mirrors)
             else if (nav.sheet.isNotEmpty()) Sheet(nav)
             if (nav.dialog.isNotEmpty()) LibraryDialog(nav)
+            if (shelf.owner.isNotBlank()) {
+                val rewards = p.rewards
+                val notice = rewards.notice
+                if (notice.isNotEmpty() && !nav.updateVisible && !nav.rewardOpen &&
+                    nav.dialog.isEmpty() && nav.sheet.isEmpty()) {
+                    androidx.lifecycle.compose.LifecycleResumeEffect(rewards, notice) {
+                        val dismiss = scope.launch {
+                            delay(5000)
+                            rewards.notice = ""
+                        }
+                        onPauseOrDispose { dismiss.cancel() }
+                    }
+                    Row(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(18.dp)
+                        .widthIn(max = 520.dp).fillMaxWidth()
+                        .background(Color(0xea343e4a), RoundedCornerShape(18.dp))
+                        .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Glyph("music", 24, Color.White)
+                        Spacer(Modifier.width(12.dp))
+                        Text(notice, color = Color.White, fontSize = 14.sp)
+                    }
+                }
+            }
 
         }
     }

@@ -301,6 +301,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
                 library.prefs.getString("collection", null),
             )
             restoring = false
+            if (!experience.autoPlay) current?.let { warmQuality(it) }
         }
         plugins.start()
         scope.launch {
@@ -621,6 +622,35 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     private var trackQuality by mutableStateOf<Pair<String, String>?>(null)
     private fun overrideFor(id: String?) = trackQuality?.takeIf { it.first == id }?.second
     val currentEffect get() = if (overrideFor(current?.id) == null) songEffect else "none"
+    // Persist just the actual label for the last route, never its signed URL.
+    private fun labelKey(key: String) = "${library.shelf.owner}|$key"
+    private fun warmQuality(song: Song) {
+        if (song.local.isNotEmpty() || song.cloud || song.hash.isBlank()) return
+        val key = routeKey(song.id)
+        val shelf = library.shelf
+        val quality = library.quality
+        val effect = songEffect
+        val fallback = library.playbackFallback
+        scope.launch {
+            try {
+                if (quality in viperNames && shelf.owner.isNotBlank() && shelf.terms.isEmpty()) {
+                    if (!shelf.vipLoading) shelf.refreshVip(library.api)
+                    else while (shelf.vipLoading) delay(50)
+                }
+                if (current != song || library.shelf !== shelf || requested || routeKey(song.id) != key) return@launch
+                val routes = library.api.playbackRoutes(song, quality, effect = effect, fallback = fallback,
+                    terms = shelf.terms.takeUnless { shelf.vipFailed }.orEmpty())
+                if (current == song && library.shelf === shelf && !requested && routeKey(song.id) == key &&
+                    routeFor(song.id) == null) {
+                    urls[key] = SystemClock.elapsedRealtime() + 180_000L to routes
+                    update()
+                }
+            } catch (e: Exception) {
+                ensureActive() // Offline startup can still display the cached level.
+            }
+        }
+    }
+
     private var resolvedQuality by mutableStateOf<String?>(null)
     val playingQualityLabel get() = when (val level = resolvedQuality) {
         "128" -> "标准音质"
@@ -811,7 +841,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         player.pause()
         overlap.clear()
         if (wasRequested && !blocked && song != null && lower != null && library.playbackFallback == "auto" &&
-            error.errorCode in 2000..4999 && previous?.preview == false && mvId == null) {
+            error.errorCode in 2000..4999 && !previous.preview && mvId == null) {
             val ms = position
             scope.launch {
                 yield()
@@ -890,7 +920,17 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         val key = routeKey(current?.id)
         val routes = routeFor(current?.id)
         loudness = routes?.loudness
-        resolvedQuality = routes?.fallbackQuality ?: routes?.quality ?: current?.downloadedLevel?.takeIf { it in qualityNames || it in viperNames }
+        // The active song can keep playing its old route after the default quality changes.
+        val matching = urls[key]?.takeIf { it.first > SystemClock.elapsedRealtime() }?.second
+        val resolved = routes ?: matching
+        val actual = resolved?.fallbackQuality ?: resolved?.quality
+        val prefs = library.prefs
+        val cacheKey = labelKey(key)
+        val cached = if (prefs.getString("lastQualityKey", null) == cacheKey) prefs.getString("lastQuality", null) else null
+        if (actual != null && actual != cached && resolved === matching)
+            prefs.edit().putString("lastQualityKey", cacheKey).putString("lastQuality", actual).apply()
+        resolvedQuality = actual ?: current?.downloadedLevel?.takeIf { it in qualityNames || it in viperNames }
+            ?: cached?.takeIf { resolved == null }
         playbackLabel = when {
             routes?.mv == true -> "MV 音频"
             routes != null && routes.effect != "none" -> songEffects[routes.effect].orEmpty()

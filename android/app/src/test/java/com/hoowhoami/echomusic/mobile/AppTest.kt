@@ -34,6 +34,11 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
         calls.add(module)
+        if (module == "user_verify") return obj("status" to 1, "data" to obj("auth" to "fixture"))
+        if (module == "song_auth") return obj("status" to 1, "data" to obj("auth" to "fixture", "open_time" to "1"))
+        if (module == "song_url_auth" && args.text("hash") == "startup")
+            return if (args.text("quality") == "128") obj("status" to 1, "url" to "https://example.invalid/test")
+                else obj("status" to 2)
         if (module == "privilege_lite" && args.text("hash") == "viptest") {
             val qualities = JSONArray()
             for (id in qualityNames.keys + viperNames.keys) {
@@ -626,6 +631,36 @@ class AppTest {
         compose.onNodeWithText("知道了").performClick()
         compose.onNodeWithText("返回品牌").performClick()
         compose.onNodeWithText("测试品牌").assertExists()
+    }
+
+    @Test
+    fun startupResolvesFallbackWithoutPlaying() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication()
+        val queue = listOf(Song("测试", "歌手", "startup", "42"))
+        app.getSharedPreferences("echo", 0).edit().putString("queue", queue.encode()).putString("quality", "320").apply()
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        Assert.assertFalse(service.player.playWhenReady)
+        Assert.assertEquals("标准音质", service.playingQualityLabel)
+        Assert.assertEquals("128", service.library.prefs.getString("lastQuality", null))
+    }
+
+    @Test
+    fun skipOnlyTheSelectedAutomaticUpdate() {
+        val release = AppRelease("0.1.40", "", "", "", 1)
+        Assert.assertTrue(release.shouldPrompt(false, null))
+        Assert.assertFalse(release.shouldPrompt(false, "0.1.40"))
+        Assert.assertTrue(release.shouldPrompt(true, "0.1.40"))
+        Assert.assertTrue(release.copy(version = "0.1.41").shouldPrompt(false, "0.1.40"))
+    }
+
+    @Test
+    fun originalCoverOnlyChangesImageSize() {
+        val image = "https://imge.kugou.com/stdmusic/400/a.jpg?name=/400/"
+        Assert.assertEquals(image.replaceFirst("/400/", "/0/"), originalCover(image))
+        for (url in listOf("content://media/400/1", "https://example.org/400/a", "file:///400/song.jpg"))
+            Assert.assertEquals(url, originalCover(url))
     }
 
     @Test
@@ -1396,11 +1431,18 @@ class AppTest {
             val restored = Library(service)
             Assert.assertTrue(restored.hideDefault && restored.simultaneous)
         }
-        compose.onNodeWithText("歌词封面设置").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("全屏封面开关").performScrollTo().performClick()
+        compose.onNodeWithText("外观").performScrollTo().performClick()
+        compose.onNodeWithText("歌曲封面设置").assertDoesNotExist()
+        compose.onNodeWithText("外观").performClick()
+        compose.onNodeWithText("歌曲封面设置").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("全屏封面开关").performScrollTo().assertIsOn()
         compose.onNodeWithContentDescription("唱片封面开关").performScrollTo().performClick()
         compose.onNodeWithContentDescription("全屏封面开关").assertIsOff()
         compose.runOnIdle { Assert.assertEquals("record", service.plugins.coverStyle) }
+        compose.onNodeWithText("歌曲封面设置").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("唱片封面开关").assertDoesNotExist()
+        compose.onNodeWithText("歌曲封面设置").performClick()
+        compose.onNodeWithContentDescription("唱片封面开关").assertIsOn()
         compose.onNodeWithContentDescription("黑胶封面开关").performScrollTo().performClick()
         compose.onNodeWithContentDescription("唱片封面开关").assertIsOff()
         compose.onNodeWithText("唱片转速").performScrollTo().performClick()
@@ -1535,6 +1577,8 @@ class AppTest {
             view = LocalView.current
             CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
         }
+        compose.runOnIdle { Assert.assertEquals("", api.claimDate) }
+        compose.mainClock.advanceTimeBy(1200)
         compose.runOnIdle {
             Assert.assertEquals(rewardDay().toString(), api.claimDate)
             Assert.assertTrue(service.rewards.pending)
@@ -1552,6 +1596,47 @@ class AppTest {
             service.rewards.start()
             Assert.assertEquals(2, api.calls.count { it == "youth_day_vip" })
         }
+    }
+
+    @Test
+    fun rewardNoticeWaitsUntilAssistantCloses() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        service.library.shelf = AccountShelf("notice")
+        service.rewards.configure(claim = false)
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
+        }
+        compose.onNodeWithContentDescription("酷狗奖励").performClick()
+        compose.runOnIdle { service.rewards.notice = "领取结果测试" }
+        compose.mainClock.advanceTimeBy(5500)
+        compose.onNodeWithText("领取结果测试").assertDoesNotExist()
+        compose.onNodeWithText("关闭").performClick()
+        compose.onNodeWithText("领取结果测试").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(5500)
+        compose.onNodeWithText("领取结果测试").assertDoesNotExist()
+    }
+
+    @Test
+    fun rewardNoticesRequireVerifiedExpiryAndRespectDailyAttempts() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val api = service.library.api as Fixture
+        service.library.shelf = AccountShelf("entry1")
+        api.claimCode = 20018
+        service.rewards.enter()
+        Assert.assertTrue(service.rewards.notice.contains("失败"))
+        service.library.shelf = AccountShelf("entry1")
+        service.rewards.enter()
+        Assert.assertEquals(1, api.calls.count { it == "youth_day_vip" })
+        service.library.shelf = AccountShelf("entry2")
+        api.claimCode = 0
+        api.musicOnly = true
+        service.rewards.enter()
+        Assert.assertTrue(service.rewards.notice.contains("成功，概念VIP有效期至209"))
     }
 
     @Test

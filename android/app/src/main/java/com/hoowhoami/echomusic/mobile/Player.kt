@@ -124,6 +124,14 @@ internal fun PlaybackService.nextRecordCover(currentCover: String): String? {
     return library.displaySong(queue[next]).cover.takeIf { it.isNotBlank() && it != currentCover }
 }
 
+internal fun originalCover(url: String): String {
+    val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return url
+    val host = uri.host ?: return url
+    if (!host.endsWith(".kugou.com") && !host.endsWith(".kgimg.com")) return url
+    val path = uri.rawPath
+    return url.replaceFirst(path, path.replaceFirst(Regex("/(100|120|150|200|240|300|400|480|500|600|800)/"), "/0/"))
+}
+
 @Composable
 fun PlayerScreen(nav: Navigation) {
     val p = nav.p
@@ -146,11 +154,20 @@ fun PlayerScreen(nav: Navigation) {
         }
     }
     val fullscreen = p.plugins.coverStyle == "full" && !nav.lyrics
-    val loaded = artwork?.state as? coil.compose.AsyncImagePainter.State.Success
+    val original = remember(s.cover) { originalCover(s.cover) }
+    val hd = if (p.plugins.coverStyle == "full" && original.isNotEmpty()) {
+        coil.compose.rememberAsyncImagePainter(remember(context, original) {
+            coil.request.ImageRequest.Builder(context).data(original).size(2048)
+                .precision(coil.size.Precision.EXACT).build()
+        })
+    } else null
+    val loaded = hd?.state as? coil.compose.AsyncImagePainter.State.Success
+        ?: artwork?.state as? coil.compose.AsyncImagePainter.State.Success
     // Keep the previous artwork visible while Coil decodes the next track.
     var previousArt by remember(fullscreen) { mutableStateOf<androidx.compose.ui.graphics.painter.Painter?>(null) }
-    val fullArt = if (fullscreen && s.cover.isNotBlank() && artwork?.state !is coil.compose.AsyncImagePainter.State.Error)
-        loaded?.painter ?: previousArt else null
+    val failedArt = artwork?.state is coil.compose.AsyncImagePainter.State.Error &&
+        hd?.state is coil.compose.AsyncImagePainter.State.Error
+    val fullArt = if (fullscreen && s.cover.isNotBlank() && !failedArt) loaded?.painter ?: previousArt else null
     SideEffect { previousArt = fullArt }
     val fullCover = fullArt != null
     val coverColor = if (p.plugins.coverStyle in setOf("full", "record") || p.plugins.active(COVER_COLOR)) artworkColor(s.cover) else null
@@ -557,7 +574,7 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
     val p = nav.p
     val cover = Modifier.semantics { contentDescription = "专辑封面" }
     if (p.plugins.coverStyle == "record") {
-        val progress by animateFloatAsState(if (p.playing || p.requested) 0f else 1f, tween(420), label = "唱片收放")
+        val progress by animateFloatAsState(if (p.playing) 1f else 0f, tween(480), label = "唱片收放")
         val side = size.dp * (.75f + .25f * progress)
         Box(cover.size(size.dp).clickable { nav.lyrics = true }, contentAlignment = Alignment.Center) {
             Canvas(Modifier.offset(x = size.dp * .16f * (1f - progress)).size(size.dp * .68f)
@@ -569,26 +586,12 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
                     this.size.minDimension * (.22f + .0105f * i),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(.7f))
             }
-            var last by remember { mutableStateOf<androidx.compose.ui.graphics.painter.Painter?>(null) }
-            val frame = when (val state = artwork?.state) {
-                is coil.compose.AsyncImagePainter.State.Success -> state.painter
-                is coil.compose.AsyncImagePainter.State.Error, null -> null
-                else -> last
-            }
-            SideEffect { last = frame }
-            // Slide decoded snapshots together. Neither layer re-requests its URL during the slide.
-            AnimatedContent(frame, transitionSpec = {
-                if (initialState == null || targetState == null)
-                    EnterTransition.None togetherWith ExitTransition.None
-                else slideInHorizontally(tween(360)) { it } togetherWith
-                    slideOutHorizontally(tween(360)) { -it }
-            }, label = "唱片换封面", modifier = Modifier.size(side).shadow(14.dp)
-                .background(Color(0xff202430)).border(1.dp, Color.White.copy(.2f)).clipToBounds()) { painter ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    if (painter != null) Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    else if (artwork == null || artwork.state is coil.compose.AsyncImagePainter.State.Error)
-                        Glyph("disc", size / 3, mist)
-                }
+            AnimatedContent(s.cover, transitionSpec = {
+                slideInHorizontally(tween(360)) { it } + fadeIn() togetherWith
+                    slideOutHorizontally(tween(360)) { -it } + fadeOut()
+            }, label = "唱片换封面") { url ->
+                Cover(url, size, 0, Color.White, Modifier.size(side).shadow(14.dp)
+                    .border(1.dp, Color.White.copy(.2f)), if (url == s.cover) artwork else null)
             }
         }
         return
