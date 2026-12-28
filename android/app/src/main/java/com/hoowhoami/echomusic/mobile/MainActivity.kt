@@ -383,6 +383,7 @@ class Navigation(val p: PlaybackService) {
     var pluginDetail by mutableStateOf<org.json.JSONObject?>(null)
     var tab by mutableIntStateOf(0)
     val stack = mutableStateListOf<Entry>()
+    internal val expandedSettings = mutableStateListOf<String>()
     val page
         get() = stack.lastOrNull()
 
@@ -424,6 +425,7 @@ class Navigation(val p: PlaybackService) {
 
     fun open(e: Entry) {
         selection.clear()
+        if (e.kind == "settings") expandedSettings.clear()
         if (e.kind == "search") editSearch("")
         if (full && e.kind == "comments") playerReturns.add(stack.size)
         full = false

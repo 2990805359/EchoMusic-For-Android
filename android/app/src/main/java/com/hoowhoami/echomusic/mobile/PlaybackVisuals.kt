@@ -25,11 +25,18 @@ import kotlin.math.*
 @Composable
 fun artworkColor(cover: String): Color? {
     val context = LocalContext.current
-    var color by remember(cover) { mutableStateOf<Color?>(null) }
+    var color by remember { mutableStateOf<Color?>(null) }
     LaunchedEffect(cover) {
-        if (cover.isBlank()) return@LaunchedEffect
+        if (cover.isBlank()) {
+            color = null
+            return@LaunchedEffect
+        }
         val request = ImageRequest.Builder(context).data(cover).allowHardware(false).size(64).build()
-        val bitmap = (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap ?: return@LaunchedEffect
+        val bitmap = (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap
+        if (bitmap == null) {
+            color = null
+            return@LaunchedEffect
+        }
         val hsv = FloatArray(3)
         var best = 0f
         var hue = 0f
@@ -38,7 +45,7 @@ fun artworkColor(cover: String): Color? {
             val score = hsv[1] * hsv[2]
             if (score > best) { best = score; hue = hsv[0] }
         }
-        if (best > .08f) color = Color.hsv(hue, .56f, .48f)
+        color = if (best > .08f) Color.hsv(hue, .56f, .48f) else null
     }
     return color
 }

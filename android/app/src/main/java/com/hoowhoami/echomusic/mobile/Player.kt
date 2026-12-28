@@ -15,6 +15,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -263,7 +264,9 @@ fun PlayerScreen(nav: Navigation) {
                                 val compact = h < maxOf(240f, line.value * 3 + 144f)
                                 val captionHeight = if (compact) maxOf(38.dp, line + 10.dp)
                                     else maxOf(92.dp, line * 3 + 24.dp)
-                                val reserve = if (captions || (lib.coverLyrics && !wide && rows == null && h > 103)) captionHeight.value + 8 else 8f
+                                val reserveCaptions = lib.coverLyrics && !wide && h > 103 &&
+                                    (rows == null || captions || p.plugins.coverStyle == "record")
+                                val reserve = if (reserveCaptions) captionHeight.value + 8 else 8f
                                 val size =
                                     minOf(
                                             (h - reserve) * .94f,
@@ -493,6 +496,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         }
         return
     }
+    val alignment = lib.lyricAlignment.align
     val offset = remember(s.id, nav.lyricRevision) { lib.prefs.getInt("offset:${s.id}", 0) }
     val active by
         remember(lines, offset) {
@@ -545,11 +549,13 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
                     Modifier.fillMaxWidth()
                         .clickable { p.seek(line.at - offset) }
                         .padding(vertical = 13.dp)
+                        .graphicsLayer { alpha = emphasis.value }
                 ) {
                     var layout by remember(line) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
                     Text(
                         line.text,
-                        modifier = Modifier.graphicsLayer { alpha = emphasis.value }.then(
+                        textAlign = alignment,
+                        modifier = Modifier.fillMaxWidth().then(
                             if (selected) Modifier.karaoke(p, line, lines.getOrNull(i + 1)?.at, offset) { layout }
                             else Modifier
                         ),
@@ -561,11 +567,54 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
                         color = Color.White,
                     )
                     if (lib.translation && line.translation.isNotBlank())
-                        Text(line.translation, fontFamily = lib.fonts.current.family, fontSize = 16.sp, color = mist, maxLines = 5)
-                    if (lib.roma && line.roma.isNotBlank()) Text(line.roma, fontFamily = lib.fonts.current.family, fontSize = 15.sp, color = mist, maxLines = 5)
+                        Text(line.translation, Modifier.fillMaxWidth().padding(top = 3.dp),
+                            textAlign = alignment, fontFamily = lib.fonts.current.family,
+                            fontSize = lib.translationSize.sp, lineHeight = (lib.translationSize * 1.4f).sp,
+                            color = Color.White.copy(.9f))
+                    if (lib.roma && line.roma.isNotBlank())
+                        Text(line.roma, Modifier.fillMaxWidth().padding(top = 3.dp), textAlign = alignment,
+                            fontFamily = lib.fonts.current.family, fontSize = 15.sp, lineHeight = 21.sp, color = mist)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun RecordSleeve(artwork: coil.compose.AsyncImagePainter?, size: Int) {
+    // Hold decoded painters, not the live Coil request that changes on each skip.
+    val latest by rememberUpdatedState(artwork?.state)
+    var current by remember { mutableStateOf<Painter?>(null) }
+    var outgoing by remember { mutableStateOf<Painter?>(null) }
+    val slide = remember { Animatable(1f) }
+    LaunchedEffect(Unit) {
+        // Finish one slide before sampling the latest request again. Intermediate skips coalesce.
+        snapshotFlow { latest }.collect { state ->
+            val next = when (state) {
+                is coil.compose.AsyncImagePainter.State.Success -> state.painter
+                is coil.compose.AsyncImagePainter.State.Loading, coil.compose.AsyncImagePainter.State.Empty -> return@collect
+                else -> null
+            }
+            if (next == current) return@collect
+            if (current != null && next != null) {
+                slide.snapTo(0f)
+                outgoing = current
+                current = next
+                slide.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+                outgoing = null
+            } else current = next
+        }
+    }
+    Box(Modifier.fillMaxSize().shadow(14.dp).clipToBounds().background(Color(0xff30333b))
+        .border(1.dp, Color.White.copy(.2f)), Alignment.Center) {
+        outgoing?.let {
+            Image(it, null, Modifier.fillMaxSize().graphicsLayer { translationX = -this.size.width * slide.value },
+                contentScale = ContentScale.Crop)
+        }
+        current?.let {
+            Image(it, null, Modifier.fillMaxSize().graphicsLayer { translationX = this.size.width * (1f - slide.value) },
+                contentScale = ContentScale.Crop)
+        } ?: Glyph("disc", (size * .53f).toInt(), Color.White)
     }
 }
 
@@ -574,10 +623,9 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
     val p = nav.p
     val cover = Modifier.semantics { contentDescription = "专辑封面" }
     if (p.plugins.coverStyle == "record") {
-        val progress by animateFloatAsState(if (p.playing) 1f else 0f, tween(480), label = "唱片收放")
-        val side = size.dp * (.75f + .25f * progress)
+        val progress by animateFloatAsState(if (p.playing || p.waiting) 1f else 0f, tween(480), label = "唱片收放")
         Box(cover.size(size.dp).clickable { nav.lyrics = true }, contentAlignment = Alignment.Center) {
-            Canvas(Modifier.offset(x = size.dp * .16f * (1f - progress)).size(size.dp * .68f)
+            Canvas(Modifier.size(size.dp * .68f).graphicsLayer { translationX = size.dp.toPx() * .16f * progress }
                 .shadow(9.dp, CircleShape)) {
                 val dark = Color(0xff101012)
                 val glint = Color(0xff525255)
@@ -586,12 +634,12 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
                     this.size.minDimension * (.22f + .0105f * i),
                     style = androidx.compose.ui.graphics.drawscope.Stroke(.7f))
             }
-            AnimatedContent(s.cover, transitionSpec = {
-                slideInHorizontally(tween(360)) { it } + fadeIn() togetherWith
-                    slideOutHorizontally(tween(360)) { -it } + fadeOut()
-            }, label = "唱片换封面") { url ->
-                Cover(url, size, 0, Color.White, Modifier.size(side).shadow(14.dp)
-                    .border(1.dp, Color.White.copy(.2f)), if (url == s.cover) artwork else null)
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                scaleX = 1f - .25f * progress
+                scaleY = scaleX
+                translationX = -this.size.width * .125f * progress
+            }) {
+                RecordSleeve(artwork, size)
             }
         }
         return

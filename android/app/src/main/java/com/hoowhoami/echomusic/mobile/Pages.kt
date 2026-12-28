@@ -265,20 +265,20 @@ fun Page(nav: Navigation, e: Entry) {
 }
 
 @Composable
-private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
-    val collapsible = title != "关于"
-    var expanded by androidx.compose.runtime.saveable.rememberSaveable(title) { mutableStateOf(true) }
-    Row(Modifier.fillMaxWidth().then(if (collapsible) Modifier.clickable { expanded = !expanded } else Modifier)
-        .padding(start = 8.dp, end = 12.dp, top = 18.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Label(title, 14, tint, bold = true, modifier = Modifier.weight(1f))
-        if (collapsible) Glyph(if (expanded) "chevron-down" else "chevron-right", 18, muted,
-            if (expanded) "收起$title" else "展开$title")
+private fun Navigation.SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val expanded = title in expandedSettings
+    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(18.dp)).background(tile)) {
+        Row(Modifier.fillMaxWidth().clickable {
+            if (!expandedSettings.remove(title)) expandedSettings.add(title)
+        }
+            .heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Label(title, 18, if (expanded) tint else ink, bold = true, modifier = Modifier.weight(1f))
+            Glyph(if (expanded) "chevron-down" else "chevron-right", 20, if (expanded) tint else muted,
+                if (expanded) "收起$title" else "展开$title")
+        }
+        if (expanded) Column(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, bottom = 6.dp), content = content)
     }
-    if (expanded) Column(
-        Modifier.fillMaxWidth().background(tile, RoundedCornerShape(18.dp)).padding(6.dp),
-        content = content,
-    )
 }
 
 @Composable
@@ -425,7 +425,7 @@ fun Settings(nav: Navigation) {
     val lib = nav.library
     val p = nav.p
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        SettingsGroup("播放体验") {
+        nav.SettingsGroup("播放体验") {
             ExperienceSwitch("volume", "允许与其他应用同时播放", "开启后不主动申请音频焦点，其他应用仍可能暂停播放。", lib.simultaneous) {
                 lib.simultaneous = it
                 lib.saveSettings()
@@ -452,15 +452,7 @@ fun Settings(nav: Navigation) {
                 nav.sheet = "sleep"
             }
         }
-        SettingsGroup("下载设置") {
-            DownloadSettings(nav)
-            val mirrors = p.plugins.github
-            Option("world", "GitHub 加速源", (if (mirrors.auto) "自动 · " else "") +
-                (mirrors.current?.base?.removePrefix("https://") ?: "GitHub 直连")) {
-                mirrors.show(defaultMirrors)
-            }
-        }
-        SettingsGroup("外观") {
+        nav.SettingsGroup("外观") {
             ExperienceSwitch("playlist", "隐藏默认收藏", "在首页、我的和添加到歌单列表中隐藏，不影响我喜欢。", lib.hideDefault) {
                 lib.hideDefault = it
                 lib.saveSettings()
@@ -498,7 +490,7 @@ fun Settings(nav: Navigation) {
                 p.plugins.period.toString(),
             ) { p.plugins.settings(seconds = it.toInt()) }
         }
-        SettingsGroup("缓存管理") {
+        nav.SettingsGroup("缓存管理") {
             val pages = LocalPages.current
             SettingChoice("list-details", "页面缓存上限", listOf(4, 8, 16, 32, 64).associate { it.toString() to "$it MB" },
                 pages.limitMb.toString(), "仅限当前账号，退出应用后释放。") { pages.resize(it.toInt()) }
@@ -507,7 +499,15 @@ fun Settings(nav: Navigation) {
                 p.message = "已清除页面缓存"
             }
         }
-        SettingsGroup("通用") {
+        nav.SettingsGroup("下载设置") {
+            DownloadSettings(nav)
+            val mirrors = p.plugins.github
+            Option("world", "GitHub 加速源", (if (mirrors.auto) "自动 · " else "") +
+                (mirrors.current?.base?.removePrefix("https://") ?: "GitHub 直连")) {
+                mirrors.show(defaultMirrors)
+            }
+        }
+        nav.SettingsGroup("其他") {
             Option(
                 "puzzle",
                 "插件管理",
@@ -525,7 +525,7 @@ fun Settings(nav: Navigation) {
                 runCatching { context.startActivity(intent) }.onFailure { p.message = "请在系统应用设置中开启通知" }
             }
         }
-        SettingsGroup("关于") {
+        nav.SettingsGroup("关于") {
             Label("EchoMusic · Android ${BuildConfig.VERSION_NAME}", 15, bold = true, modifier = Modifier.padding(8.dp))
             Label(
                 "基于 hoowhoami/EchoMusic 的非官方原生移植。在线服务来自酷狗，内容和权限以平台为准。",

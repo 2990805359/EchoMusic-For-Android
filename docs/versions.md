@@ -1,6 +1,14 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.39，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.40，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+
+## 0.1.40 标准版
+
+- 歌词页默认居中。打开「歌词设置」可切换居左、居中、居右，分别调整原文和译文字号。升级保留原文字号，封面页歌词仍可单独调整。
+- 点首页「推荐歌单」标题可切换到「Hi-Res 歌单」，「更多」打开当前所选的完整列表。
+- 「发现 → 歌单」默认展示推荐。点左侧「全部分类」选择标签，点弹窗右上角「重置」或「场景」上方的「推荐」返回默认列表。
+- 设置页放大分类标题，包括「关于」在内的所有分类默认收起。从子页面返回会保留已展开的分类。「下载设置」移至「缓存管理」下方，「通用」改名为「其他」。
+- 唱片封面在播放时露出唱片，暂停时收回。切歌缓冲时保持唱片位置，新封面加载完成后再横滑切换。
 
 ## 0.1.39 标准版
 

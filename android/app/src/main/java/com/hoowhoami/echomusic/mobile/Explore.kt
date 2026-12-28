@@ -97,7 +97,6 @@ fun Explore(nav: Navigation) {
                                 Horizontal {
                                     Pill("私人 FM", "radio") { nav.go("私人 FM", "fm") }
                                     Pill("精选歌单", "playlist") { nav.go("精选歌单", "playlists") }
-                                    Pill("Hi-Res", "headphones") { nav.go("Hi-Res 歌单", "playlists", "11292") }
                                 }
                                 Heading("单曲 · ${res.data.total ?: songs.size}", if (songs.isEmpty()) "" else "播放全部") {
                                     nav.play(songs, source = e, data = res.data)
@@ -134,28 +133,41 @@ private fun LazyListScope.cards(nav: Navigation, res: Remote<*>, entries: List<E
 @Composable
 private fun PlaylistCategories(nav: Navigation, id: String, current: String, select: (String, String) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    val custom = id != "0" && id != "11292"
+    fun reset() {
+        select("0", "推荐")
+        open = false
+    }
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Pill("推荐", active = id == "0") { select("0", "推荐") }
-        Pill("Hi-Res", active = id == "11292") { select("11292", "Hi-Res") }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            Pill(if (custom) current else "全部分类", "chevron-down", custom) { open = true }
-        }
+        Pill("全部分类", "chevron-down", id != "0") { open = true }
+        if (id != "0") Label(current, 13, tint, modifier = Modifier.weight(1f).clickable { open = true })
     }
     if (!open) return
     val res = remote("playlist_tags") { nav.library.api.call("playlist_tags") }
     LaunchedEffect(res) { res.ensureLoaded() }
     val groups = res.data.optJSONArray("data").objects()
-    AlertDialog(onDismissRequest = { open = false }, title = { Text("歌单分类") },
+    AlertDialog(onDismissRequest = { open = false }, title = {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("歌单分类", Modifier.weight(1f))
+            TextButton(onClick = ::reset) { Text("重置") }
+        }
+    },
         confirmButton = { TextButton({ open = false }) { Text("关闭") } },
         text = {
-            if (groups.isEmpty()) Status(res) { res.refresh() }
-            else LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item {
+                    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp))
+                        .background(if (id == "0") tint.copy(.16f) else tile)
+                        .clickable(onClick = ::reset), Alignment.Center) {
+                        Label("推荐", 15, if (id == "0") tint else ink, bold = true)
+                    }
+                }
+                if (groups.isEmpty()) item { Status(res) { res.refresh() } }
                 groups.forEach { group ->
                     val title = group.text("tag_name")
                     val tags = group.optJSONArray("son").objects().filter {
-                        it.text("tag_id").isNotBlank() && it.text("tag_name").isNotBlank()
+                        val tag = it.text("tag_id")
+                        tag.isNotBlank() && tag != "0" && tag != HI_RES_CATEGORY && it.text("tag_name").isNotBlank()
                     }.distinctBy { it.text("tag_id") }
                     if (tags.isEmpty()) return@forEach
                     item { Label(title, 15, bold = true, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)) }

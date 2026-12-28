@@ -253,6 +253,31 @@ fun Horizontal(content: @Composable RowScope.() -> Unit) {
     )
 }
 
+internal const val HI_RES_CATEGORY = "11292"
+private val homePlaylists = listOf(Entry("推荐歌单", "playlists", "0"), Entry("Hi-Res 歌单", "playlists", HI_RES_CATEGORY))
+
+@Composable
+private fun PlaylistHeading(selected: Entry, select: (Entry) -> Unit, more: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            Row(Modifier.clickable { open = true }.heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Label(selected.title, 18, bold = true)
+                Glyph("chevron-down", 18, muted, "切换歌单")
+            }
+            DropdownMenu(open, { open = false }) {
+                homePlaylists.forEach { entry ->
+                    DropdownMenuItem({ Label(entry.title, color = if (entry == selected) tint else ink) },
+                        { open = false; select(entry) })
+                }
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        Pill("更多", active = true, onClick = more)
+    }
+}
+
 @Composable
 fun Home(nav: Navigation) {
     val lib = nav.library
@@ -275,15 +300,17 @@ fun Home(nav: Navigation) {
     val tags = groups.getOrNull(group)?.optJSONArray("child").objects()
     val picks = remember(pages, tag) { pages.style(tag) }
     val songs = remember(picks.data) { picks.data.tracks() }
-    val album = remember(pages) { pages.albums }
-    val requests = listOf(initial, picks, album).distinct()
-    if (!initial.loading && !album.loading && nav.homeReady !== lib.shelf) {
+    var category by rememberSaveable { mutableStateOf("0") }
+    val selected = homePlaylists.first { it.id == category }
+    val playlists = rememberResults(nav, selected)
+    val requests = listOf(initial, picks, playlists).distinct()
+    if (!initial.loading && !playlists.loading && nav.homeReady !== lib.shelf) {
         val shelf = lib.shelf
         SideEffect { nav.homeReady = shelf }
     }
     fun refresh() = requests.forEach { it.refresh() }
 
-    val lists = remember(album.data) { album.data.rows().mapNotNull { it.entry("playlist") } }
+    val lists = playlists.data.entries
     Refreshable(*requests.toTypedArray()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
             item { SearchBar(nav) }
@@ -331,9 +358,9 @@ fun Home(nav: Navigation) {
                     }
                     Spacer(Modifier.height(12.dp))
                 }
-                Heading("推荐歌单", "更多") { nav.go("推荐歌单", "playlists") }
-                if (lists.isEmpty()) Status(album, retry = ::refresh)
-                else
+                PlaylistHeading(selected, { category = it.id }) { nav.open(selected) }
+                if (lists.isEmpty()) Status(playlists) { playlists.refresh() }
+                else key(category) {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(lists.take(12)) { entry ->
                             Column(Modifier.width(132.dp).clickable { nav.open(entry) }) {
@@ -347,6 +374,7 @@ fun Home(nav: Navigation) {
                             }
                         }
                     }
+                }
                 Spacer(Modifier.height(12.dp))
                 Heading("风格推荐", if (songs.isEmpty()) "" else "播放全部") { nav.play(songs) }
                 if (groups.isNotEmpty()) {

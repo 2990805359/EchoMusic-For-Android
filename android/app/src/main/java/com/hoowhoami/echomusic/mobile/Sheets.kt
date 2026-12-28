@@ -436,6 +436,7 @@ fun Sheet(nav: Navigation) {
                         }
                         "lyrics" -> {
                             Heading("歌词设置")
+                            LyricLayoutOptions(lib)
                             DesktopLyricOptions(p)
                             LyricOptions(nav)
                             Option("language", "显示翻译", if (lib.translation) "开" else "关") {
@@ -446,13 +447,6 @@ fun Sheet(nav: Navigation) {
                                 lib.roma = !lib.roma
                                 lib.saveSettings()
                             }
-                            Label("歌词大小  ${lib.lyricSize}", 15)
-                            Slider(
-                                lib.lyricSize.toFloat(),
-                                { lib.lyricSize = it.roundToInt() },
-                                valueRange = 16f..34f,
-                                onValueChangeFinished = lib::saveSettings,
-                            )
                             ExperienceSwitch("language", "封面歌词", "在播放页封面下方显示同步歌词", lib.coverLyrics) {
                                 lib.coverLyrics = it
                                 lib.saveSettings()

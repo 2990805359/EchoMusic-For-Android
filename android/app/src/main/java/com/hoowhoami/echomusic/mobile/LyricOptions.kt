@@ -2,8 +2,33 @@ package com.hoowhoami.echomusic.mobile
 
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.text.style.TextAlign
+import kotlin.math.roundToInt
 import kotlinx.coroutines.*
 import org.json.JSONObject
+
+internal enum class LyricAlignment(val title: String, val align: TextAlign) {
+    LEFT("居左", TextAlign.Left), CENTER("居中", TextAlign.Center), RIGHT("居右", TextAlign.Right)
+}
+
+@Composable
+internal fun LyricLayoutOptions(lib: Library) {
+    Label("歌词排版", 15)
+    Horizontal {
+        LyricAlignment.entries.forEach { option ->
+            Pill(option.title, active = lib.lyricAlignment == option) {
+                lib.lyricAlignment = option
+                lib.saveSettings()
+            }
+        }
+    }
+    Label("原文字体大小  ${lib.lyricSize}", 15)
+    Slider(lib.lyricSize.toFloat(), { lib.lyricSize = it.roundToInt() },
+        valueRange = 16f..34f, onValueChangeFinished = lib::saveSettings)
+    Label("译文字体大小  ${lib.translationSize}", 15)
+    Slider(lib.translationSize.toFloat(), { lib.translationSize = it.roundToInt() },
+        valueRange = 12f..30f, onValueChangeFinished = lib::saveSettings)
+}
 
 @Composable
 fun LyricOptions(nav: Navigation) {

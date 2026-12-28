@@ -230,7 +230,6 @@ internal class PageCache(
     }
 
     val initial get() = style("")
-    val albums get() = json(listOf("homeAlbums")) { api.call("top_playlist", obj("withsong" to 0)) }
 
     fun style(tag: String) = json(listOf("style", tag)) {
         if (tag.isEmpty()) api.call("everyday_style_recommend")
