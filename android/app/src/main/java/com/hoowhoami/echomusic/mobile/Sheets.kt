@@ -474,7 +474,7 @@ fun Sheet(nav: Navigation) {
                                     Pill("还原") { adjust(0) }
                                     Pill("提前 0.2 秒") { adjust(value + 200) }
                                 }
-                                Option("folder", "导入歌词", "LRC / YRC / 已解码 KRC") {
+                                Option("folder", "导入歌词", "LRC / YRC / 已解码 KRC / 带时间轴的 TTML") {
                                     close()
                                     nav.pickLyric()
                                 }

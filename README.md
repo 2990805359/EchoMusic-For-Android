@@ -35,7 +35,7 @@
 | 应用 ID | `com.hoowhoami.echomusic.mobile` |
 | 源码版本 | 0.1.43（44） |
 
-0.1.43 标准版 APK 使用调试签名，与 0.1.42 的签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
+**已安装早期 0.1.43 的用户请重新下载并覆盖安装。** 本次沿用 0.1.43（44），应用内检查更新不会提示同版本修复。标准版使用与原版一致的调试签名，自行构建的 APK 可能使用不同签名。
 
 ## 快速上手
 
@@ -65,7 +65,8 @@
 | 调整歌单权限 | 打开酷狗自建歌单，点刷新按钮旁的「⋯ → 歌单隐私权限」，选择公开或私密并确认同步。 |
 | 返回刚才的搜索结果 | 点搜索词可查看联想建议。收起键盘后建议仍保留，再按系统返回键可恢复结果。点左侧箭头退出后，从首页重新搜索时输入框会清空。 |
 | 定位正在播放的歌曲 | 在歌单或播放队列中点右下方的唱片按钮。停止滚动 2.5 秒后按钮会隐藏，滑动列表即可再次显示。 |
-| 切换播放页歌词样式 | 打开「设置 → 歌词 → 仿 Apple Music 歌词样式」。当前行会放大，有逐字时间的歌词会渐变高亮。默认关闭，不影响封面、桌面和状态栏歌词。 |
+| 切换播放页歌词样式 | 打开「设置 → 歌词 → 仿 Apple Music 歌词样式」。逐字歌词支持扫光、上浮、长音辉光和错落滚动，Android 12 及以上支持距离模糊。当前歌词和译文一起居中。减少动画时保留扫光。通过「导入本地歌词」选择带时间轴的 UTF-8 TTML，可显示文件提供的对唱、和声和振假名。默认关闭，不影响封面、桌面和状态栏歌词。 |
+| 歌词 HDR 增强 | 开启仿 Apple Music 样式后可见，默认关闭。需要 Android 16 及以上、硬件加速和能报告 HDR/SDR 亮度比的 HDR 屏幕。开启后随可用亮度增强已唱部分的长音辉光。减少动画、使用 Ultra HDR 封面或只有逐行时间时沿用普通亮度。 |
 | 调整歌词排版 | 进入播放页的「歌词设置」或「设置 → 歌词 → 歌词设置」，选择居左、居中或居右，分别调整原文字号和译文字号。封面页歌词有独立的字号设置。 |
 | 解锁桌面歌词 | 下拉通知栏，点播放卡片上的锁。也可以在「设置 → 歌词 → 歌词设置 → 桌面歌词」中解锁。 |
 | 找到本地音频文件 | 打开歌曲右侧的「⋯ → 定位歌曲所在位置」。应用会高亮该文件，「歌曲信息」中也可查看本机位置。 |
@@ -93,6 +94,12 @@
 点首页搜索栏旁的「酷狗奖励」图标即可打开内置的酷狗奖励助手。开启「进入应用自动领取概念 VIP」后，每个账号每天（北京时间）首次显示首页约一秒后会尝试领取奖励。若只获得畅听 VIP，助手会尝试升级。顶部提示显示核实后的概念 VIP 到期时间或失败原因，失败后可在助手中手动重试。
 
 「听完歌曲自动上报」可单独开关。自然播放完符合条件的在线歌曲后，助手会提交听歌记录，上报成功后显示「完成」。
+
+### 播放页歌词
+
+在「设置 → 歌词」开启「仿 Apple Music 歌词样式」后，原文和译文在上下边缘以相同的速度淡出。拖动进度条可预览目标位置的歌词，松手后跳转。点击歌词行也可跳到对应时间。
+
+已有歌词时，在播放页打开「歌词设置 → 导入歌词」，选择 UTF-8 编码的 LRC、YRC、已解码 KRC 或带时间轴的 TTML。没有歌词时可直接点「导入本地歌词」。
 
 ### 桌面与状态栏歌词
 
@@ -177,6 +184,7 @@ npm run build
 | 目录 | 用途 |
 | --- | --- |
 | [android/app](android/app) | Compose 界面、播放服务、系统集成与应用测试 |
+| [android/lyrics](android/lyrics) | 原生歌词渲染、TTML 解析与相关测试，随 app 模块编译 |
 | [android/core](android/core) | 数据模型、接口适配、传输逻辑和 JVM 测试 |
 | [android/api](android/api) 与 [server](server) | 接口打包脚本及 KuGouMusicApi 源码，已包含在仓库中 |
 | [android/examples](android/examples) | 插件示例 |
@@ -199,10 +207,13 @@ Android 版与桌面版的功能仍有差异。真实账号读写、会员内容
 - [T-T2333/github-accelerator](https://github.com/T-T2333/github-accelerator) 提供镜像数据与加速插件设计，镜像来源可追溯至 [XIU2/UserScript](https://github.com/XIU2/UserScript)。详见[原始署名说明](android/examples/github-accelerator/NOTICE)。
 - [Tabler Icons](https://github.com/tabler/tabler-icons) 提供界面图标。感谢 AndroidX、Media3、Coil、OkHttp、QuickJS 等开源项目及其贡献者。
 
+### 原生歌词组件
+
+感谢 [Zennmn/AM++](https://github.com/Zennmn/AM-plus-plus) 提供 Android 原生歌词组件与 HDR 实现，感谢 [Fantastic-Android](https://github.com/kid141252010/Fantastic-Android)、[AMLL Core](https://github.com/amll-dev/applemusic-like-lyrics) 和 MusicPlus 的歌词渲染工作，以及 [Google BudouX](https://github.com/google/budoux) 提供的离线断句支持。 具体来源、修改内容与许可证见[第三方声明](THIRD_PARTY_NOTICES.md#android-原生歌词组件)。
+
 ### 功能设计参考
 
 - **酷狗奖励助手** 参考 [DeH40/echomusic-kugou-reward](https://github.com/DeH40/echomusic-kugou-reward) 的功能流程，在 Android 端实现原生交互。
-- **仿 Apple Music 歌词样式** 参考 [EchoMusicPlugins](https://github.com/hoowhoami/EchoMusicPlugins/tree/main/apple-music-lyrics) 的页面歌词效果，使用 Android 原生 Compose 实现。
 - **封面取色歌词** 参考 [rinnki-L/cover-color-lyric](https://github.com/rinnki-L/cover-color-lyric) 的设计，用专辑封面色调渲染歌词页面。
 - **音乐刮削** 参考 [xhongc/music-tag-web](https://github.com/xhongc/music-tag-web) 的音乐元数据刮削与候选筛选思路。Android 版自行实现匹配与确认流程，结果保存在应用内。
 
@@ -212,4 +223,4 @@ Android 版与桌面版的功能仍有差异。真实账号读写、会员内容
 
 ## 许可证
 
-本项目沿用 **[GPL-3.0-only](LICENSE)**。分发修改版或二进制文件时，请同时遵守许可证、原项目版权及 [第三方声明](THIRD_PARTY_NOTICES.md)。
+本项目沿用 **[GPL-3.0-only](LICENSE)**。原生歌词相关代码保留 [AGPL-3.0](android/lyrics/AGPL-3.0.txt) 和 [Apache-2.0](android/lyrics/LICENSE) 声明。各组件来源和适用许可见[第三方声明](THIRD_PARTY_NOTICES.md)。

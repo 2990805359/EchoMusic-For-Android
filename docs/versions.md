@@ -1,6 +1,16 @@
 # EchoMusic · Android
 
-这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，版本为 0.1.42，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+这是基于 [hoowhoami/EchoMusic](https://github.com/hoowhoami/EchoMusic) 的非官方 Android 原生移植，沿用 GPL-3.0-only。桌面版基线为 b23bf3130e2af496af6dd4e477ec44ed3728d0a2，KuGouMusicApi 基线为 795b67b58a050c4411bc12dd746118f5031ebf4c。
+
+## 0.1.43 标准版（含修复）
+
+- 在「设置 → 播放体验」下方新增「歌词」分组，集中管理歌词设置和状态栏歌词。播放页原有入口保留。
+- 在「设置 → 歌词」开启「仿 Apple Music 歌词样式」，当前行和译文一起居中，换行时错落滚动。逐字歌词支持扫光、上浮和长音辉光，逐行歌词整行高亮。Android 12 及以上支持远离当前行的歌词逐渐模糊。
+- 修复底部译文被截成半行的问题。原文和译文在上下边缘按相同曲线淡出，最后一句也能滚到中央。拖动进度条可预览对应歌词，回拖到同一句时高亮同步回退。
+- 在播放页「歌词设置 → 导入歌词」选择带时间轴的 UTF-8 TTML 文件，新样式可显示文件中的对唱、和声和振假名。原有字体、对齐、翻译及音译设置继续生效。
+- 新样式和「歌词 HDR 增强」默认关闭，不改变封面、桌面及状态栏歌词的样式。开启新样式后，支持 HDR 亮度比报告的 Android 16 及以上设备可选择增强长音辉光。开启「减少动画」会保留逐字扫光，暂停 HDR 增强。
+
+已安装原版 0.1.43 的用户请手动覆盖安装。[发布说明、校验值与致谢](../RELEASE_NOTES/v0.1.43.md)
 
 ## 0.1.42 标准版
 

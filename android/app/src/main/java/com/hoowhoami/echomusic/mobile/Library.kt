@@ -146,6 +146,7 @@ class Library(
     var translation by mutableStateOf(prefs.getBoolean("translation", true))
     var roma by mutableStateOf(prefs.getBoolean("roma", false))
     internal val fonts by lazy { LyricFonts(context) }
+    var lyricHdr by mutableStateOf(prefs.getBoolean("lyricHdr", false))
     var appleMusicLyrics by mutableStateOf(prefs.getBoolean("appleMusicLyrics", false))
     var lyricSize by mutableIntStateOf(prefs.getInt("lyricSize", 25).coerceIn(16, 34))
     var translationSize by mutableIntStateOf(prefs.getInt("translationSize", 16).coerceIn(12, 30))
@@ -181,6 +182,7 @@ class Library(
             .putString("downloadFallback", downloadFallback)
             .putBoolean("translation", translation)
             .putBoolean("roma", roma)
+            .putBoolean("lyricHdr", lyricHdr)
             .putBoolean("appleMusicLyrics", appleMusicLyrics)
             .putInt("lyricSize", lyricSize)
             .putInt("translationSize", translationSize)
@@ -368,12 +370,7 @@ class Library(
                     s.hash.isNotEmpty() -> api.lyric(s)
                     else -> ""
                 }
-            val lines = Lyrics.parse(source)
-            val pattern = prefs.getString("lyricFilter", "").orEmpty()
-            if (pattern.isEmpty()) lines else {
-                val regex = com.google.re2j.Pattern.compile(pattern)
-                lines.filterNot { regex.matcher(it.text).find() }
-            }
+            parsePlaybackLyrics(source, prefs.getString("lyricFilter", "").orEmpty())
         }
 }
 

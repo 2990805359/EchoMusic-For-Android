@@ -32,6 +32,8 @@ android {
         }
     }
     sourceSets.main.java.srcDir '../core/src/main/kotlin'
+    sourceSets.main.java.srcDir '../lyrics/src/main/java'
+    sourceSets.test.java.srcDir '../lyrics/src/test/java'
     buildFeatures {
         compose true
         buildConfig true
@@ -52,6 +54,8 @@ android {
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 dependencies {
+    implementation 'androidx.recyclerview:recyclerview:1.4.0'
+    implementation 'com.google.budoux:budoux:0.10.5'
     def media3 = '1.8.0'
     implementation "androidx.media3:media3-exoplayer:$media3"
     implementation "androidx.media3:media3-datasource-okhttp:$media3"

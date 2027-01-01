@@ -155,6 +155,7 @@ fun PlayerScreen(nav: Navigation) {
             }
         }
     }
+    var lyricPreview by remember(s.id) { mutableStateOf<Long?>(null) }
     val fullscreen = p.plugins.coverStyle == "full" && !nav.lyrics
     val original = remember(s.cover) { originalCover(s.cover) }
     val hd = if (p.plugins.coverStyle == "full" && original.isNotEmpty()) {
@@ -178,6 +179,10 @@ fun PlayerScreen(nav: Navigation) {
     val loading = lyrics.loading
     val failed = lyrics.error.isNotEmpty()
     val rows = lyrics.data ?: previous ?: if (failed) emptyList() else null
+    // Keep preparation alive while the cover tab replaces the native view.
+    val readyLyrics = if (lib.appleMusicLyrics && !rows.isNullOrEmpty()) {
+        rememberAppleLyrics(nav, s, rows)
+    } else null
     LaunchedEffect(lyrics) { lyrics.ensureLoaded() }
     val next = p.player.nextMediaItemIndex
     LaunchedEffect(s.id, next, nav.lyricRevision, p.queue.getOrNull(next)?.id) {
@@ -304,7 +309,8 @@ fun PlayerScreen(nav: Navigation) {
                                     Modifier.weight(if (wide) 1.3f else 1f),
                                     enabled = !loading && (s.hash.isNotEmpty() || s.local.isNotEmpty()),
                                 ) {
-                                    LyricView(nav, s, rows, failed)
+                                    LyricView(nav, s, rows, failed, lyricPreview, backdrop.luminance(),
+                                        (loaded?.result?.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap, readyLyrics)
                                 }
                         }
                     }
@@ -360,7 +366,7 @@ fun PlayerScreen(nav: Navigation) {
                             )
                         }
                     }
-                    Progress(p)
+                    Progress(p, onPreview = { lyricPreview = it })
                     Row(
                         Modifier.fillMaxWidth().height(74.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -421,7 +427,7 @@ fun PlayerScreen(nav: Navigation) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Progress(p: PlaybackService, compact: Boolean = false) {
+fun Progress(p: PlaybackService, compact: Boolean = false, onPreview: (Long?) -> Unit = {}) {
     val color = if (compact) tint else Color.White
     var dragging by remember(p.current?.id) { mutableStateOf<Float?>(null) }
     val duration = p.duration.coerceAtLeast(1)
@@ -429,11 +435,12 @@ fun Progress(p: PlaybackService, compact: Boolean = false) {
     Column(Modifier.fillMaxWidth()) {
         Slider(
             value,
-            { dragging = it },
+            { dragging = it; onPreview((it * duration).toLong()) },
             enabled = p.duration > 0,
             onValueChangeFinished = {
                 dragging?.let { p.seek((it * duration).toLong()) }
                 dragging = null
+                onPreview(null)
             },
             thumb = {
                 if (compact) Spacer(Modifier.size(10.dp))
@@ -478,7 +485,8 @@ fun Progress(p: PlaybackService, compact: Boolean = false) {
 }
 
 @Composable
-fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
+fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean, previewMs: Long? = null, backdropLight: Float = 0f,
+              cover: android.graphics.Bitmap? = null, readyLyrics: State<io.github.zennmn.lyrickt.NativeLyricsView.PreparedSong?>? = null) {
     val lib = nav.library
     val p = nav.p
     val lines = rows
@@ -504,14 +512,13 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         }
         return
     }
-    val apple = lib.appleMusicLyrics
-    val alignment = lib.lyricAlignment.align
-    val pivot = when (lib.lyricAlignment) {
-        LyricAlignment.LEFT -> 0f
-        LyricAlignment.CENTER -> .5f
-        LyricAlignment.RIGHT -> 1f
-    }
     val offset = remember(s.id, nav.lyricRevision) { lib.prefs.getInt("offset:${s.id}", 0) }
+    if (lib.appleMusicLyrics) {
+        val prepared = readyLyrics ?: rememberAppleLyrics(nav, s, lines)
+        prepared.value?.let { AppleLyrics(nav, it, offset, previewMs, backdropLight, cover) }
+        return
+    }
+    val alignment = lib.lyricAlignment.align
     val active by
         remember(lines, offset) {
             derivedStateOf {
@@ -529,7 +536,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         val adjacent = target == previous + 1 && kotlin.math.abs(state.firstVisibleItemIndex - target) <= 2
         previous = target
         val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
-        if (adjacent && row != null && !(apple && nav.reduced)) {
+        if (adjacent && row != null) {
             // Item offsets already exclude the leading content padding.
             val remaining = lines.getOrNull(target + 1)?.let { it.at - p.position - offset }
             val duration = remaining?.let { (it * .65f / p.speed).toInt().coerceIn(100, 900) } ?: 900
@@ -537,7 +544,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         } else state.scrollToItem(target)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val pad = maxHeight * (if (apple) .32f else .39f)
+        val pad = maxHeight * .39f
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -554,7 +561,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
                     }
                 },
             state = state,
-            contentPadding = PaddingValues(top = pad, bottom = if (apple) maxHeight - pad else pad),
+            contentPadding = PaddingValues(top = pad, bottom = pad),
         ) {
             itemsIndexed(lines) { i, line ->
                 val selected = i == active
@@ -566,15 +573,9 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
                 Column(
                     Modifier.fillMaxWidth()
                         .clickable { p.seek(line.at - offset) }
-                        .padding(vertical = if (apple) 16.dp else 13.dp)
+                        .padding(vertical = 13.dp)
                         .graphicsLayer {
-                            val rest = if (apple) .36f else .43f
-                            alpha = rest + (1f - rest) * focus.value
-                            if (apple) {
-                                transformOrigin = TransformOrigin(pivot, .5f)
-                                scaleX = .9f + .1f * focus.value
-                                scaleY = scaleX
-                            }
+                            alpha = .43f + .57f * focus.value
                         }
                 ) {
                     var layout by remember(line) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
@@ -582,17 +583,16 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
                         line.text,
                         textAlign = alignment,
                         modifier = Modifier.fillMaxWidth().then(
-                            if (selected && (!apple || line.words.isNotEmpty()))
-                                Modifier.karaoke(p, line, lines.getOrNull(i + 1)?.at, offset, apple) { layout }
+                            if (selected)
+                                Modifier.karaoke(p, line, lines.getOrNull(i + 1)?.at, offset) { layout }
                             else Modifier
                         ),
                         onTextLayout = { layout = it },
                         fontFamily = lib.fonts.current.family,
-                        fontSize = (lib.lyricSize * if (apple) 1.12f else 1f).sp,
-                        lineHeight = (lib.lyricSize * if (apple) 1.5f else 1.4f).sp,
+                        fontSize = lib.lyricSize.sp,
+                        lineHeight = (lib.lyricSize * 1.4f).sp,
                         fontWeight = when {
                             lib.fonts.current.name == "细黑体" -> FontWeight.Normal
-                            apple -> FontWeight.Bold
                             else -> FontWeight.SemiBold
                         },
                         color = Color.White,

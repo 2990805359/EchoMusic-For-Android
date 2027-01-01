@@ -6,6 +6,16 @@
 - [KuGouMusicApi 许可](server/LICENSE) 和[接口资源、图标及 RE2/J 声明](android/app/src/main/assets/notices.txt)随源码提供。接口打包依赖见 [package-lock.json](android/api/package-lock.json)。
 - [EchoMusicPlugins 许可](android/app/src/main/assets/plugin-license.txt)及 GitHub 加速插件的[许可](android/examples/github-accelerator/LICENSE)与[署名](android/examples/github-accelerator/NOTICE)保留在对应目录。
 
+## Android 原生歌词组件
+
+本次适配还为歌词视口增加了底部渐隐，复用顶部的透明度曲线，并为末行保留滚动空间。
+
+[android/lyrics](android/lyrics) 包含 [AM++ 的 lyrics 模块](https://github.com/Zennmn/AM-plus-plus/tree/4225bb1a9245704c5c40d4a193ecfd7c7d809e3f/lyrics) 和部分测试。EchoMusic 于 2027-01-01 增加居中排版，移除未使用的序列化注解，并适配播放进度、字体与歌词数据。同日移植 AM++ 播放器的 LyricHdrWindow、PlayerComponents 中的 HDR 混合算法和相关测试，适配窗口生命周期与居中定位。
+
+- AM++ 与 [AMLL Core](https://github.com/amll-dev/applemusic-like-lyrics) 的相关代码保留 [AGPL-3.0](android/lyrics/AGPL-3.0.txt)。AMLL Core 源于 MusicPlus 所附 0.6.0 快照。
+- 原组件来自 [Fantastic-Android](https://github.com/kid141252010/Fantastic-Android)，保留 [Apache-2.0](android/lyrics/LICENSE)。
+- [BudouX](https://github.com/google/budoux) 0.10.5 用于离线断句，采用 Apache-2.0。
+
 以下为移植基线的桌面版第三方声明，出于署名和来源追溯目的保留。文中的桌面路径均相对于上游基线，所列组件不代表 Android APK 的依赖清单。
 
 ---

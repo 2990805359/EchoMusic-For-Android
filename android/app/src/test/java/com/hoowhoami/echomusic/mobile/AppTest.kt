@@ -3,6 +3,7 @@ package com.hoowhoami.echomusic.mobile
 import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalView
+import androidx.core.view.descendants
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
@@ -2369,6 +2370,42 @@ class AppTest {
     }
 
     @Test
+    fun hdrSwitchRespectsDeviceAndPersistsUserChoice() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val lib = service.library
+        val supported = androidx.compose.runtime.mutableStateOf(false)
+        var notices = 0
+        compose.setContent {
+            LyricHdrOption(lib, supported.value) {
+                Assert.assertEquals("歌词 HDR 增强需要 Android 16 或更高版本", it)
+                notices++
+            }
+        }
+        Assert.assertEquals("此设备不支持HDR", lyricHdrUnavailableReason(36))
+        compose.onNodeWithText("歌词 HDR 增强需要 Android 16 或更高版本").assertIsDisplayed()
+        val option = compose.onNodeWithText("歌词 HDR 增强")
+        option.performClick()
+        compose.runOnIdle {
+            Assert.assertEquals(1, notices)
+            Assert.assertFalse(lib.lyricHdr)
+            supported.value = true
+        }
+        option.assertIsOff().performClick()
+        option.assertIsOn()
+        compose.runOnIdle {
+            Assert.assertTrue(Library(service, Fixture()).lyricHdr)
+            supported.value = false
+        }
+        option.performClick()
+        compose.runOnIdle {
+            Assert.assertEquals(2, notices)
+            Assert.assertTrue(lib.lyricHdr)
+        }
+    }
+
+    @Test
     fun lyricsAlignAndResizeIndependently() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -2377,7 +2414,7 @@ class AppTest {
         val line = Line(0, "原文示例", words = listOf(Word(0, 1000, "原文示例")), translation = "译文示例", roma = "Example")
         val lib = service.library
         lib.roma = true
-        compose.setContent { LyricView(nav, Song("示例", "歌手"), listOf(line), false) }
+        compose.setContent { view = LocalView.current; LyricView(nav, Song("示例", "歌手"), listOf(line), false) }
         fun layout(text: String): androidx.compose.ui.text.TextLayoutInput {
             val result = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             compose.onNodeWithText(text, useUnmergedTree = true)
@@ -2402,9 +2439,15 @@ class AppTest {
             Assert.assertEquals(19f, layout(line.translation).style.fontSize.value)
         }
         compose.runOnIdle { lib.appleMusicLyrics = true }
-        Assert.assertTrue(layout(line.text).style.fontSize.value > 29f)
-        Assert.assertEquals(19f, layout(line.translation).style.fontSize.value)
-        Assert.assertEquals(lib.lyricAlignment.align, layout(line.roma).style.textAlign)
+        val native = awaitLyrics()
+        val style = native.currentTypography
+        Assert.assertEquals(29f * 1.12f, style.mainTextSizeSp)
+        Assert.assertEquals(19f, style.translationTextSizeSp)
+        Assert.assertEquals(lib.lyricAlignment == LyricAlignment.CENTER, style.centered)
+        val row = native.getChildAt(0)
+        Assert.assertEquals(native.height / 2f, row.top + row.height / 2f, 1f)
+        val description = row.contentDescription.toString()
+        Assert.assertTrue(description.contains(line.translation) && description.contains(line.roma))
         compose.runOnIdle { lib.appleMusicLyrics = false }
         Assert.assertEquals(29f, layout(line.text).style.fontSize.value)
     }
@@ -2418,16 +2461,84 @@ class AppTest {
         service.library.appleMusicLyrics = true
         val lines = List(180) { Line(it * 1000L, "歌词第${it}行") }
         val song = Song("测试歌曲", "歌手")
-        compose.setContent { LyricView(nav, song, lines, false) }
-        compose.runOnIdle { service.position = 143000L }
-        compose.mainClock.advanceTimeByFrame()
-        compose.onNodeWithText("歌词第143行").assertIsDisplayed()
-        compose.onNodeWithText("歌词第0行").assertDoesNotExist()
-        val focus = compose.onNodeWithText("歌词第143行").fetchSemanticsNode().boundsInRoot.top
-        compose.runOnIdle { service.position = 179000L }
-        compose.mainClock.advanceTimeByFrame()
-        val last = compose.onNodeWithText("歌词第179行").assertIsDisplayed()
-        Assert.assertEquals(focus, last.fetchSemanticsNode().boundsInRoot.top, 1f)
+        service.seek(143000L)
+        val showing = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            view = LocalView.current
+            val prepared = rememberAppleLyrics(nav, song, lines)
+            if (showing.value) LyricView(nav, song, lines, false, readyLyrics = prepared)
+        }
+        var native = awaitLyrics()
+        repeat(2) {
+            compose.runOnIdle { showing.value = false }
+            compose.runOnIdle { showing.value = true }
+            compose.runOnIdle {
+                val reopened = (view.rootView as android.view.ViewGroup).descendants
+                    .filterIsInstance<EchoLyricsView>().single()
+                Assert.assertNotSame(native, reopened)
+                val current = reopened.layoutManager!!.findViewByPosition(143)!!
+                Assert.assertEquals(reopened.height * .5f, current.y + current.height / 2f, 1f)
+                Assert.assertEquals(0f, current.translationY, .01f)
+                native = reopened
+            }
+        }
+        fun focusedTop(index: Int): Int {
+            val row = checkNotNull(native.layoutManager!!.findViewByPosition(index)) {
+                "sample=${service.position}, height=${native.height}, children=" +
+                    (0 until native.childCount).map { native.getChildAt(it).contentDescription }
+            }
+            Assert.assertTrue(row.contentDescription.toString().contains(lines[index].text))
+            Assert.assertTrue(row.top in 0 until native.height)
+            return row.top + row.height / 2
+        }
+        val focus = focusedTop(143)
+        Assert.assertEquals(native.height * .5f, focus.toFloat(), 1f)
+        Assert.assertNull(native.layoutManager!!.findViewByPosition(0))
+        compose.runOnIdle { service.seek(179000L) }
+        advanceLyrics()
+        Assert.assertEquals("sample=${service.position} focus=${native.focusedLine} height=${native.height} " +
+            "padding=${native.paddingTop},${native.paddingBottom} layout=${native.isLayoutRequested}",
+            focus.toFloat(), focusedTop(179).toFloat(), 1f)
+        compose.runOnIdle { service.seek(10000L) }
+        advanceLyrics()
+        Assert.assertEquals(focus.toFloat(), focusedTop(10).toFloat(), 1f)
+        compose.runOnIdle {
+            native.lyricOffsetMs = -250
+            native.sample(service.position, false, 39750)
+        }
+        advanceLyrics()
+        Assert.assertEquals(40, native.focusedLine)
+        Assert.assertEquals(10000L, service.position)
+        compose.runOnIdle {
+            native.sample(service.position, false, null)
+        }
+        advanceLyrics()
+        Assert.assertEquals(10, native.focusedLine)
+        compose.runOnIdle {
+            native.layoutManager!!.findViewByPosition(11)!!.performClick()
+        }
+        Assert.assertEquals(10750L, service.position)
+    }
+
+    private fun advanceLyrics() {
+        // RecyclerView requests a new Compose layout after the Android frame callback.
+        repeat(6) {
+            compose.mainClock.advanceTimeBy(200)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                .idleFor(200, java.util.concurrent.TimeUnit.MILLISECONDS)
+            compose.waitForIdle()
+        }
+    }
+
+    private fun awaitLyrics(): EchoLyricsView {
+        fun native() = (view.rootView as android.view.ViewGroup).descendants.filterIsInstance<EchoLyricsView>().firstOrNull()
+        compose.waitUntil(15000) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+                .idleFor(20, java.util.concurrent.TimeUnit.MILLISECONDS)
+            native() != null
+        }
+        advanceLyrics()
+        return native()!!
     }
 
     @Test

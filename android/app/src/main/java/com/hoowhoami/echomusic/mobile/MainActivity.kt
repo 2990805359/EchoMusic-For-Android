@@ -645,7 +645,7 @@ private fun EchoContent(nav: Navigation) {
                                                 }
                                             }
                                     require(
-                                        data.length < 512 * 1024 && Lyrics.parse(data).isNotEmpty()
+                                        data.length < 512 * 1024 && parsePlaybackLyrics(data).isNotEmpty()
                                     )
                                     lib.lyricsFile(s).writeText(data)
                                     lib.prefs.edit().remove("lyricsMode:" + s.id).remove("restoreRef:" + s.id).apply()

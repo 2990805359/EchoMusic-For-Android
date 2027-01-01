@@ -31,7 +31,7 @@ internal fun Line.sungOffset(position: Long, next: Long?): Float {
 
 @Composable
 internal fun Modifier.karaoke(p: PlaybackService, line: Line, next: Long?, offset: Int,
-                              gradient: Boolean = false, layout: () -> TextLayoutResult?): Modifier {
+                              layout: () -> TextLayoutResult?): Modifier {
     var cursor by remember(line, offset) { mutableFloatStateOf(0f) }
     LaunchedEffect(line, next, offset, p.playing, if (p.playing) null else p.position) {
         do {
@@ -55,16 +55,9 @@ internal fun Modifier.karaoke(p: PlaybackService, line: Line, next: Long?, offse
         val n = result.getLineForOffset(i)
         val top = result.getLineTop(n)
         val bottom = result.getLineBottom(n)
-        val shade = Color.White.copy(alpha = if (gradient) .42f else .55f)
-        if (gradient) {
-            // Keep the soft edge on the current visual line, including wrapped words.
-            val radius = (bottom - top).coerceAtLeast(1f) * .45f
-            val mask = Brush.horizontalGradient(listOf(Color.White, shade), x - radius, x + radius)
-            drawRect(mask, Offset(0f, top), Size(size.width, bottom - top), blendMode = BlendMode.DstIn)
-        } else {
-            drawRect(shade, Offset(x, top),
-                Size(size.width - x, bottom - top), blendMode = BlendMode.DstIn)
-        }
+        val shade = Color.White.copy(alpha = .55f)
+        drawRect(shade, Offset(x, top),
+            Size(size.width - x, bottom - top), blendMode = BlendMode.DstIn)
         drawRect(shade, Offset(0f, bottom), Size(size.width, (size.height - bottom).coerceAtLeast(0f)), blendMode = BlendMode.DstIn)
     }
 }

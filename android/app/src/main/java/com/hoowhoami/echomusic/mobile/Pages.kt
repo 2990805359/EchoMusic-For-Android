@@ -354,6 +354,24 @@ internal fun ExperienceSwitch(icon: String, title: String, hint: String, checked
 }
 
 @Composable
+internal fun LyricHdrOption(lib: Library, supported: Boolean, unavailable: (String) -> Unit) {
+    val title = "歌词 HDR 增强"
+    if (supported) {
+        ExperienceSwitch("music", title, "增强逐字歌词的长音辉光。减少动画时暂停增强。", lib.lyricHdr) {
+            lib.lyricHdr = it
+            lib.saveSettings()
+        }
+    } else {
+        val reason = lyricHdrUnavailableReason(android.os.Build.VERSION.SDK_INT)
+        Box(Modifier.alpha(.5f)) {
+            ExperienceRow("music", title, reason, { unavailable(reason) }) {
+                Switch(checked = false, onCheckedChange = null, enabled = false)
+            }
+        }
+    }
+}
+
+@Composable
 private fun ExperienceSlider(title: String, hint: String, value: Int, range: IntRange, unit: String,
                              step: Int = 1, change: (Int) -> Unit) {
     Column(Modifier.padding(start = 43.dp, end = 12.dp, top = 6.dp)) {
@@ -440,9 +458,15 @@ fun Settings(nav: Navigation) {
             Option("language", "状态栏歌词", if (p.statusLyrics.style.enabled) "已开启" else "未开启") {
                 nav.go("状态栏歌词", "statusLyrics")
             }
-            ExperienceSwitch("music", "仿 Apple Music 歌词样式", "播放页突出当前行，逐字渐变高亮，换行时平滑缩放。", lib.appleMusicLyrics) {
+            ExperienceSwitch("music", "仿 Apple Music 歌词样式", "逐字扫光、上浮和长音辉光，换行时错落滚动。", lib.appleMusicLyrics) {
                 lib.appleMusicLyrics = it
                 lib.saveSettings()
+            }
+            if (lib.appleMusicLyrics) {
+                val view = androidx.compose.ui.platform.LocalView.current
+                LyricHdrOption(lib, view.isHardwareAccelerated && supportsLyricHdr(view.display)) {
+                    p.message = it
+                }
             }
         }
         nav.SettingsGroup("外观") {
