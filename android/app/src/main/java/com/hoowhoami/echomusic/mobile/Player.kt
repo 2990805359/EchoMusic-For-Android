@@ -271,7 +271,7 @@ fun PlayerScreen(nav: Navigation) {
                                     minOf(
                                             (h - reserve) * .94f,
                                                 this@artworkArea.maxWidth.value *
-                                                (if (wide) .37f else .82f),
+                                                (if (wide) .37f else if (p.plugins.coverStyle == "record") .89f else .82f),
                                             400f,
                                         )
                                         .toInt()
@@ -581,7 +581,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
 }
 
 @Composable
-private fun RecordSleeve(artwork: coil.compose.AsyncImagePainter?, size: Int) {
+private fun RecordSleeve(artwork: coil.compose.AsyncImagePainter?, size: Int, playing: Boolean) {
     // Hold decoded painters, not the live Coil request that changes on each skip.
     val latest by rememberUpdatedState(artwork?.state)
     var current by remember { mutableStateOf<Painter?>(null) }
@@ -600,22 +600,52 @@ private fun RecordSleeve(artwork: coil.compose.AsyncImagePainter?, size: Int) {
                 slide.snapTo(0f)
                 outgoing = current
                 current = next
-                slide.animateTo(1f, tween(340, easing = FastOutSlowInEasing))
+                slide.animateTo(1f, tween(465, easing = CubicBezierEasing(.42f, .04f, .36f, 1f)))
                 outgoing = null
             } else current = next
         }
     }
-    Box(Modifier.fillMaxSize().shadow(14.dp).clipToBounds().background(Color(0xff30333b))
-        .border(1.dp, Color.White.copy(.2f)), Alignment.Center) {
-        outgoing?.let {
-            Image(it, null, Modifier.fillMaxSize().graphicsLayer { translationX = -this.size.width * slide.value },
-                contentScale = ContentScale.Crop)
+    val sleeve by animateFloatAsState(if (playing) 1f else .755f,
+        tween(310, if (playing) 125 else 0, easing = CubicBezierEasing(.28f, .1f, .35f, 1f)), label = "唱片封套")
+    val reveal by animateFloatAsState(if (playing) 0f else 1f,
+        tween(265, if (playing) 0 else 190, easing = FastOutSlowInEasing), label = "唱片收放")
+    @Composable fun sleeveLayer(painter: Painter?, outgoingLayer: Boolean) {
+        Box(Modifier.fillMaxSize().graphicsLayer {
+            val step = if (outgoingLayer) -slide.value else 1f - slide.value
+            translationX = this.size.width * 1.22f * step
+            scaleX = sleeve
+            scaleY = sleeve
+        }, Alignment.Center) {
+            Box(Modifier.fillMaxSize(.965f).graphicsLayer {
+                translationX = this.size.width * .185f * reveal
+            }.shadow(6.dp, CircleShape).drawWithCache {
+                val black = Color(0xff101012)
+                val glint = Color(0xff979697)
+                val sheen = Brush.sweepGradient(0f to glint, .025f to Color(0xff464649),
+                    .075f to black, .22f to Color(0xff242426), .43f to black,
+                    .5f to glint, .58f to black, .88f to black, .975f to Color(0xff464649), 1f to glint)
+                val radius = this.size.minDimension / 2
+                val stroke = androidx.compose.ui.graphics.drawscope.Stroke((radius / 370f).coerceAtLeast(.65f))
+                onDrawBehind {
+                    drawCircle(sheen)
+                    for (i in 0..84) {
+                        val tone = if (i % 3 == 0) Color.White.copy(.12f) else Color.Black.copy(.3f)
+                        drawCircle(tone, radius * (.99f - i * .0045f), style = stroke)
+                    }
+                    drawCircle(Color.Black.copy(.6f), radius * .966f, style = stroke)
+                    drawCircle(Color.White.copy(.35f), radius - 1, style = stroke)
+                }
+            })
+            val shape = RoundedCornerShape(3.dp)
+            Box(Modifier.fillMaxSize().shadow(12.dp, shape).clip(shape).background(Color(0xff30333b))
+                .border(.6.dp, Color.White.copy(.18f), shape), Alignment.Center) {
+                if (painter != null) Image(painter, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                else Glyph("disc", (size * .53f).toInt(), Color.White)
+            }
         }
-        current?.let {
-            Image(it, null, Modifier.fillMaxSize().graphicsLayer { translationX = this.size.width * (1f - slide.value) },
-                contentScale = ContentScale.Crop)
-        } ?: Glyph("disc", (size * .53f).toInt(), Color.White)
     }
+    outgoing?.let { sleeveLayer(it, true) }
+    sleeveLayer(current, false)
 }
 
 @Composable
@@ -623,24 +653,8 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
     val p = nav.p
     val cover = Modifier.semantics { contentDescription = "专辑封面" }
     if (p.plugins.coverStyle == "record") {
-        val progress by animateFloatAsState(if (p.playing || p.waiting) 1f else 0f, tween(480), label = "唱片收放")
         Box(cover.size(size.dp).clickable { nav.lyrics = true }, contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(size.dp * .68f).graphicsLayer { translationX = size.dp.toPx() * .16f * progress }
-                .shadow(9.dp, CircleShape)) {
-                val dark = Color(0xff101012)
-                val glint = Color(0xff525255)
-                drawCircle(Brush.sweepGradient(listOf(dark, glint, dark, glint, dark)))
-                for (i in 1..26) drawCircle(Color.White.copy(.11f),
-                    this.size.minDimension * (.22f + .0105f * i),
-                    style = androidx.compose.ui.graphics.drawscope.Stroke(.7f))
-            }
-            Box(Modifier.fillMaxSize().graphicsLayer {
-                scaleX = 1f - .25f * progress
-                scaleY = scaleX
-                translationX = -this.size.width * .125f * progress
-            }) {
-                RecordSleeve(artwork, size)
-            }
+            RecordSleeve(artwork, size, p.requested || p.playing || p.waiting)
         }
         return
     }

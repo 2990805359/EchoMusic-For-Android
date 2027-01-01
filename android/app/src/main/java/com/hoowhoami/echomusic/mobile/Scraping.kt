@@ -82,7 +82,8 @@ internal fun Library.deleteMatch(song: Song): Song {
     )
     matchedLyrics(song).delete()
     chosenLyrics(song).delete()
-    prefs.edit().remove("preferMatched:" + song.id).remove("lyricsMode:" + song.id)
+    prefs.edit().remove("matchRef:" + song.id).remove("chosenRef:" + song.id)
+        .remove("restoreRef:" + song.id).remove("preferMatched:" + song.id).remove("lyricsMode:" + song.id)
         .remove("pending:" + song.id).remove("matched:" + song.id).remove("original:" + song.id)
         .putBoolean("unmatched:" + song.id, true).apply()
     matchChanged(song)
@@ -124,6 +125,7 @@ private fun MatchDialog(nav: Navigation, song: Song, coverOnly: Boolean, initial
     var selected by remember { mutableStateOf<Song?>(null) }
     var versions by remember { mutableStateOf(emptyList<JSONObject>()) }
     var lyrics by remember { mutableStateOf("") }
+    var lyricVersion by remember { mutableStateOf<JSONObject?>(null) }
     var lookupFailed by remember { mutableStateOf(false) }
     fun run(block: suspend () -> Unit) {
         if (busy) return
@@ -142,6 +144,7 @@ private fun MatchDialog(nav: Navigation, song: Song, coverOnly: Boolean, initial
         lyrics = ""
         val data = lib.api.fetchLyric(version)
         if (Lyrics.parse(data).isEmpty()) throw MusicError("此版本没有可用时间轴")
+        lyricVersion = version
         lyrics = data
     }
     LaunchedEffect(Unit) { if (initial.isEmpty()) search() }
@@ -207,6 +210,7 @@ private fun MatchDialog(nav: Navigation, song: Song, coverOnly: Boolean, initial
                     val result = if (coverOnly) song.copy(cover = hit.cover) else song.replaceTags(hit)
                     if (lyrics.isNotBlank()) {
                         withContext(Dispatchers.IO) { lib.matchedLyrics(song).writeText(lyrics) }
+                        lyricVersion?.let { lib.saveLyricRef(song, it, hit) }
                         lib.prefs.edit().putBoolean("preferMatched:" + song.id, true)
                             .putString("lyricsMode:" + song.id, "auto").apply()
                     }

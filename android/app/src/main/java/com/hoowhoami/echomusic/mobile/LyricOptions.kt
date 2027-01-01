@@ -68,9 +68,10 @@ fun LyricOptions(nav: Navigation) {
         var choices by remember { mutableStateOf(emptyList<JSONObject>()) }
         var loading by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("") }
+        var target by remember(song.id) { mutableStateOf(song) }
         val key = "lyricsMode:" + song.id
         fun select(mode: String) {
-            lib.prefs.edit().putString(key, mode).apply()
+            lib.prefs.edit().putString(key, mode).remove("restoreRef:" + song.id).apply()
             nav.lyricRevision++
             nav.p.desktop.invalidateLyrics()
             nav.p.statusLyrics.hide()
@@ -82,7 +83,8 @@ fun LyricOptions(nav: Navigation) {
                 if (!loading) scope.launch {
                     loading = true
                     try {
-                        choices = lib.api.lyricChoices(lib.metadata.match(song) ?: song)
+                        target = lib.metadata.match(song) ?: song
+                        choices = lib.api.lyricChoices(target)
                         status = if (choices.isEmpty()) "暂无其他版本" else ""
                     } catch (e: Exception) { status = e.readable() }
                     finally { loading = false }
@@ -104,6 +106,7 @@ fun LyricOptions(nav: Navigation) {
                             withContext(Dispatchers.IO) {
                                 if (Lyrics.parse(data).isEmpty()) throw MusicError("此版本没有可用时间轴")
                                 lib.chosenLyrics(song).writeText(data)
+                                lib.saveLyricRef(song, candidate, target, chosen = true)
                             }
                             if (nav.p.current == song) select("selected")
                         } catch (e: Exception) { status = e.readable() }

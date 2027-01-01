@@ -103,11 +103,14 @@ suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults, fillCollection: Bo
         val playlist = e.kind == "mine" || e.kind == "playlist"
         val total = if (e.kind == "cloud") response.child("data").text("list_count", "count", "total").toIntOrNull()
             ?: previous.total ?: -1
-        else if (playlist) maxOf(response.trackTotal() ?: -1, previous.total ?: -1) else response.child("data").optInt(if (e.kind == "replies") "comments_num" else "total",
+        else if (playlist) {
+            val hint = previous.total ?: e.trackCount?.takeIf { e.kind == "mine" && next >= 50 }
+            response.trackTotal(next, hint) ?: -1
+        } else response.child("data").optInt(if (e.kind == "replies") "comments_num" else "total",
             response.optInt("comments_num", response.child("data").optInt("total", response.optInt("total", -1))))
         val batch = when (category) {
             "song" -> PagedResults(songs = (previous.songs + rows.mapNotNull {
-                Song.parse(it, e.kind == "cloud")
+                Song.parse(it, e.kind == "cloud", playlist)
             }).distinctBy { it.id })
             "comment" -> {
                 // Pinned comments may repeat on every page and do not advance the regular list.

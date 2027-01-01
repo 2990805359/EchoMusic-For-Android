@@ -55,7 +55,21 @@ private suspend fun latest() = withContext(Dispatchers.IO) {
     }
 }
 
-private suspend fun download(ctx: Context, release: AppRelease, mirror: Mirror?, progress: (Float) -> Unit) =
+internal fun downloadRate(bytes: Long, elapsedMs: Long): String {
+    val rate = bytes.coerceAtLeast(0) * 1000.0 / elapsedMs.coerceAtLeast(1)
+    val units = listOf("B/S", "KB/S", "MB/S", "GB/S")
+    var scaled = rate
+    var index = 0
+    while (scaled >= 1024 && index < units.lastIndex) {
+        scaled /= 1024
+        index++
+    }
+    return if (index == 0) "${scaled.toLong()} B/S"
+        else "%.1f %s".format(java.util.Locale.ROOT, scaled, units[index])
+}
+
+private suspend fun download(ctx: Context, release: AppRelease, mirror: Mirror?,
+    received: java.util.concurrent.atomic.AtomicLong, progress: (Float) -> Unit) =
     withContext(Dispatchers.IO) {
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
         val file = File(dir, "EchoMusic.apk")
@@ -75,6 +89,7 @@ private suspend fun download(ctx: Context, release: AppRelease, mirror: Mirror?,
                         val count = input.read(buffer)
                         if (count < 0) break
                         total += count
+                        received.set(total)
                         check(total <= release.size)
                         out.write(buffer, 0, count)
                         digest.update(buffer, 0, count)
@@ -111,6 +126,21 @@ internal fun UpdatePrompt(nav: Navigation) {
     var error by remember { mutableStateOf("") }
     var file by remember { mutableStateOf<File?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
+    var received by remember { mutableStateOf(java.util.concurrent.atomic.AtomicLong()) }
+    var speed by remember { mutableStateOf("0 B/S") }
+    LaunchedEffect(busy) {
+        if (busy == null) return@LaunchedEffect
+        var last = 0L
+        var time = android.os.SystemClock.elapsedRealtime()
+        while (isActive) {
+            delay(600)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val total = received.get()
+            speed = downloadRate(total - last, now - time)
+            last = total
+            time = now
+        }
+    }
     var opening by remember { mutableIntStateOf(0) }
     var handled by remember { mutableIntStateOf(0) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { opening++ }
@@ -166,7 +196,10 @@ internal fun UpdatePrompt(nav: Navigation) {
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()))
                 Text((mirror?.base?.removePrefix("https://") ?: "GitHub 直连") + " · %.1f MB".format(item.size / 1048576f),
                     style = MaterialTheme.typography.labelMedium, color = muted)
-                if (busy != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                if (busy != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    Text(speed, Modifier.padding(top = 5.dp), color = muted, style = MaterialTheme.typography.labelMedium)
+                }
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             }
         },
@@ -185,9 +218,12 @@ internal fun UpdatePrompt(nav: Navigation) {
                 TextButton(onClick = ::close) { Text(if (busy == null) "稍后" else "取消下载") }
                 Button(enabled = busy == null, contentPadding = PaddingValues(horizontal = 14.dp), onClick = {
                     error = ""
+                    speed = "0 B/S"
+                    progress = 0f
+                    received = java.util.concurrent.atomic.AtomicLong()
                     busy = scope.launch(start = CoroutineStart.LAZY) {
                         try {
-                            val apk = file ?: download(ctx, item, mirror) { progress = it }
+                            val apk = file ?: download(ctx, item, mirror, received) { progress = it }
                             file = apk
                             install(apk)
                         } catch (e: Exception) {

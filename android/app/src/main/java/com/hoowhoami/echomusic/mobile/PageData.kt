@@ -34,6 +34,19 @@ class Remote<T>(
     var appending by mutableStateOf(false)
         private set
 
+    fun replaceData(value: T) {
+        job?.cancel()
+        job = null
+        data = value
+        hasResult = true
+        started = true
+        loading = false
+        refreshing = false
+        appending = false
+        error = ""
+        notifyFailure = false
+    }
+
     fun ensureLoaded() {
         if (!started || (!hasResult && !loading)) refresh()
     }
@@ -148,7 +161,7 @@ internal class PageCache(
                 null
             }
         } else null
-        val count = detail ?: entry.trackCount?.takeIf { first.offset >= 50 } ?: first.total
+        val count = detail ?: entry.trackCount?.takeIf { entry.kind == "playlist" && first.offset >= 50 } ?: first.total
         if (count != null && count >= first.offset) first.copy(total = count, more = first.offset < count)
         else first
     }
@@ -217,6 +230,7 @@ internal class PageCache(
                     ensureActive()
                     if (existing == null) songs.data = listOf(song.copy(file = "")) + songs.data
                     else songs.data = songs.data - existing
+                    if (existing != null) applyRemoval(entry, listOf(existing)) else playlistAdded(entry)
                     feedback(if (existing == null) "已添加到酷狗我喜欢" else "已从酷狗我喜欢移除")
                     shelf.refresh()
                 } catch (e: Exception) {
@@ -236,7 +250,31 @@ internal class PageCache(
         else api.call("everyday_style_recommend", obj("tagids" to tag))
     }
 
+    // The visible request can outlive eviction from the bounded page cache.
+    var activePlaylist: Pair<Entry, Remote<PagedResults>>? = null
     private val removing = mutableSetOf<Entry>()
+    private val deletedFiles = mutableMapOf<String, MutableSet<String>>()
+
+    fun visibleTracks(entry: Entry, rows: List<Song>): List<Song> {
+        val removed = deletedFiles[entry.id]?.takeIf { entry.kind == "mine" } ?: return rows
+        return rows.filterNot { it.file in removed }
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun applyRemoval(entry: Entry, songs: List<Song>) {
+        deletedFiles.getOrPut(entry.id) { mutableSetOf() }.addAll(songs.map { it.file }.filter { it.isNotBlank() })
+        val key = listKey(entry)
+        val cached = entries[key]?.request as? Remote<PagedResults>
+        val active = activePlaylist?.takeIf { listKey(it.first) == key }?.second
+        for (request in setOfNotNull(cached, active)) {
+            val old = request.data
+            val kept = visibleTracks(entry, old.songs)
+            val delta = old.songs.size - kept.size
+            if (delta > 0) request.replaceData(old.copy(songs = kept,
+                offset = (old.offset - delta).coerceAtLeast(0),
+                total = old.total?.let { (it - delta).coerceAtLeast(0) }))
+        }
+    }
 
     fun removeTracks(nav: Navigation, entry: Entry, songs: List<Song>) {
         val lib = nav.library
@@ -252,7 +290,7 @@ internal class PageCache(
                     if (lib.shelf !== shelf) return@launch
                     api.removeTracks(entry, songs)
                     if (lib.shelf !== shelf) return@launch
-                    playlistChanged(entry)
+                    applyRemoval(entry, songs)
                     shelf.refresh()
                 }
                 if (nav.page == entry) nav.selection.clear()
@@ -264,8 +302,15 @@ internal class PageCache(
         }
     }
 
-    fun playlistChanged(entry: Entry) {
-        entries[listKey(entry)]?.request?.refresh(restart = true)
+    fun playlistAdded(entry: Entry) {
+        deletedFiles.remove(entry.id)
+        playlistChanged(entry)
+    }
+
+    private fun playlistChanged(entry: Entry) {
+        val key = listKey(entry)
+        setOfNotNull(entries[key]?.request, activePlaylist?.takeIf { listKey(it.first) == key }?.second)
+            .forEach { it.refresh(restart = true) }
     }
 }
 
@@ -291,6 +336,7 @@ internal fun Refreshable(
 @Composable
 internal fun Refreshable(
     vararg requests: Remote<*>,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     LaunchedEffect(*requests) { requests.forEach { it.ensureLoaded() } }
@@ -302,7 +348,7 @@ internal fun Refreshable(
             failed.forEach { it.notifyFailure = false }
         }
     }
-    Refreshable(requests.any { it.refreshing }, { requests.forEach { it.refresh() } }, Modifier.fillMaxSize()) {
+    Refreshable(requests.any { it.refreshing }, { requests.forEach { it.refresh() } }, Modifier.fillMaxSize(), enabled) {
         content()
     }
 }

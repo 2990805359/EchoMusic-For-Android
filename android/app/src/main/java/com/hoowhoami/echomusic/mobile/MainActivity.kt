@@ -391,6 +391,9 @@ class Navigation(val p: PlaybackService) {
     var rewardOpen by mutableStateOf(false)
     var lyrics by mutableStateOf(false)
     var sheet by mutableStateOf("")
+    var editingPlaylist by mutableStateOf(false)
+    var sortOpen by mutableStateOf(false)
+    var clearDownloads by mutableStateOf(false)
     var selectingAll by mutableStateOf(false)
     var selectPlaylist by mutableStateOf<(() -> Unit)?>(null)
     fun selectAll(songs: List<Song>) {
@@ -448,6 +451,9 @@ class Navigation(val p: PlaybackService) {
     }
 
     fun back() {
+        sortOpen = false
+        clearDownloads = false
+        editingPlaylist = false
         when {
             sheet.isNotEmpty() -> sheet = ""
             full -> full = false
@@ -629,7 +635,7 @@ private fun EchoContent(nav: Navigation) {
                                         data.length < 512 * 1024 && Lyrics.parse(data).isNotEmpty()
                                     )
                                     lib.lyricsFile(s).writeText(data)
-                                    lib.prefs.edit().remove("lyricsMode:" + s.id).apply()
+                                    lib.prefs.edit().remove("lyricsMode:" + s.id).remove("restoreRef:" + s.id).apply()
                                 }
                                 nav.lyricRevision++
                                 nav.p.desktop.invalidateLyrics()
@@ -728,16 +734,7 @@ private fun EchoContent(nav: Navigation) {
                                         ScrapeButton(nav, emptyList(), page)
                                     }
                                     if (page.kind == "playlistLocal") {
-                                        var open by remember { mutableStateOf(false) }
-                                        Box {
-                                            Action("dots-vertical", "歌单设置") { open = true }
-                                            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-                                                DropdownMenuItem({ Text("删除歌单", color = MaterialTheme.colorScheme.error) }, {
-                                                    open = false
-                                                    nav.dialog = "delete"
-                                                })
-                                            }
-                                        }
+                                        LocalPlaylistMenu(nav, page)
                                     } else if (
                                         page.kind !in
                                             setOf(
@@ -765,7 +762,10 @@ private fun EchoContent(nav: Navigation) {
                                     1 -> Explore(nav)
                                     else -> Mine(nav)
                                 }
-                            else Page(nav, page)
+                            else {
+                                Page(nav, page)
+                                if (nav.editingPlaylist) PlaylistEditor(nav, page)
+                            }
                         }
                     }
                 }

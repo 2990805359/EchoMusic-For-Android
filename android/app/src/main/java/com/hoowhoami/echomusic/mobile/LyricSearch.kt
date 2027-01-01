@@ -21,6 +21,7 @@ internal fun LyricSearch(nav: Navigation, song: Song, compact: Boolean = false) 
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
     var preview by remember { mutableStateOf("") }
+    var previewChoice by remember { mutableStateOf<JSONObject?>(null) }
     var previewName by remember { mutableStateOf("") }
     var choices by remember { mutableStateOf(emptyList<JSONObject>()) }
     fun run(action: suspend () -> Unit) {
@@ -43,6 +44,7 @@ internal fun LyricSearch(nav: Navigation, song: Song, compact: Boolean = false) 
                 run {
                     val data = preview
                     withContext(Dispatchers.IO) { lib.chosenLyrics(song).writeText(data) }
+                    previewChoice?.let { lib.saveLyricRef(song, it, song, term, chosen = true) }
                     lib.prefs.edit().putString("lyricsMode:" + song.id, "selected").apply()
                     nav.lyricRevision++
                     nav.p.desktop.invalidateLyrics()
@@ -74,6 +76,7 @@ internal fun LyricSearch(nav: Navigation, song: Song, compact: Boolean = false) 
                                 }
                                 preview = data
                                 previewName = name
+                                previewChoice = candidate
                             }
                         }
                     }

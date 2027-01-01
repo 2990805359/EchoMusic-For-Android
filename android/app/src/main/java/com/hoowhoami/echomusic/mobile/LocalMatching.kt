@@ -27,7 +27,8 @@ internal fun scanReport(total: Int, added: Int, matches: List<LocalMatch>): Stri
 }
 
 internal fun Library.clearMatchState(song: Song) {
-    prefs.edit().remove("pending:" + song.id).remove("matched:" + song.id)
+    prefs.edit().remove("matchRef:" + song.id).remove("chosenRef:" + song.id)
+        .remove("restoreRef:" + song.id).remove("pending:" + song.id).remove("matched:" + song.id)
         .remove("original:" + song.id).remove("unmatched:" + song.id).apply()
     matchChanged(song)
 }
@@ -53,6 +54,10 @@ internal suspend fun Library.matchLocal(context: Context, source: Song, force: B
     withContext(Dispatchers.IO) {
         val song = resolved(source)
         val cache = matchedLyrics(song)
+        if (!force && prefs.contains("restoreRef:" + song.id)) {
+            val restored = try { restoreLyrics(song) } catch (_: Exception) { ensureActive(); null }
+            return@withContext LocalMatch(song, restored != null || cache.exists())
+        }
         if (!force && prefs.contains("pending:" + song.id))
             return@withContext LocalMatch(song, cache.exists() || chosenLyrics(song).exists() || lyricsFile(song).exists(), true)
         val available = !force && (cache.exists() || chosenLyrics(song).exists() ||
@@ -82,6 +87,7 @@ internal suspend fun Library.matchLocal(context: Context, source: Song, force: B
             val data = api.fetchLyric(versions.singleOrNull() ?: return@runCatching false)
             if (Lyrics.parse(data).isEmpty()) return@runCatching false
             cache.writeText(data)
+            saveLyricRef(song, versions.single(), target ?: song)
             if (force) prefs.edit().putBoolean("preferMatched:" + song.id, true).apply()
             true
         }.getOrDefault(false)
@@ -126,6 +132,10 @@ internal suspend fun Navigation.matchFiles(context: Context, songs: List<Song>, 
         (old.cloud || old == current[old.id] || (force && current[old.id] == null)) && old != result.song
     }.associate { (old, result) -> old.id to result.song }
     updateLocal(changes)
+    if (songs.any { it.local.isNotBlank() }) {
+        val ids = songs.mapTo(hashSetOf()) { it.id }
+        library.relinkPlaylists(library.local.filter { it.id in ids })
+    }
     if (p.current?.id !in changes && songs.any { it.id == p.current?.id }) {
         lyricRevision++
         p.desktop.invalidateLyrics()

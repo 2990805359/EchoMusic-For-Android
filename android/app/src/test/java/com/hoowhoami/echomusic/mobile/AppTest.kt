@@ -31,9 +31,16 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
     var liked = false
     val calls = mutableListOf<String>()
     var pending: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+    var holdPlaylist: kotlinx.coroutines.CompletableDeferred<Unit>? = null
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
         calls.add(module)
+        if (module == "search_lyric" && args.text("hash") == "choice")
+            return obj("candidates" to JSONArray().put(obj("id" to "123")).put(obj("id" to "555", "accesskey" to "fresh")))
+        if (module == "lyric" && args.text("id") == "555") {
+            Assert.assertEquals("fresh", args.text("accesskey"))
+            return obj("decodeContent" to "[00:01.00]测试版本")
+        }
         if (module == "user_verify") return obj("status" to 1, "data" to obj("auth" to "fixture"))
         if (module == "song_auth") return obj("status" to 1, "data" to obj("auth" to "fixture", "open_time" to "1"))
         if (module == "song_url_auth" && args.text("hash") == "startup")
@@ -99,6 +106,7 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
         }
         if ((module == "search" && args.optString("keywords") == "分页") ||
             module == "rank_audio" || (module == "playlist_track_all" && args.optString("id") == "public1")) {
+            if (module == "playlist_track_all" && args.optInt("pagesize") > 50) holdPlaylist?.await()
             val page = args.getInt("page")
             if (page == 6 && fail) throw MusicError("续载失败")
             val rows = JSONArray()
@@ -201,6 +209,157 @@ class AppTest {
     @After
     fun releaseSession() {
         cleanup()
+    }
+
+    @Test
+    fun playlistOrderSearchAndEditor() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val lib = service.library
+        lib.changePlaylist("测试顺序", (1..4).map { Song("测试$it", "歌手", local = "content://music/$it") })
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent { CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) } }
+        compose.onNodeWithText("我的").performClick()
+        compose.onNodeWithText("导入").assertExists()
+        compose.onNodeWithText("测试顺序").performClick()
+        compose.onNodeWithContentDescription("在歌单里搜索").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("测试2")
+        compose.onNodeWithText("测试1").assertDoesNotExist()
+        compose.onNode(hasText("测试2") and !hasSetTextAction()).performTouchInput { longClick() }
+        compose.onNodeWithText("全选").performClick()
+        compose.onNodeWithText("已选 1").assertExists()
+        compose.onNodeWithContentDescription("取消多选").performClick()
+        compose.onNode(hasText("测试2") and hasClickAction() and !hasSetTextAction()).assertExists()
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("测试1").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("长按拖动测试1").performTouchInput {
+            down(center)
+            advanceEventTime(750)
+            move()
+            repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(0f, height * .165f), 24) }
+            up()
+        }
+        compose.runOnIdle { Assert.assertEquals("测试2", lib.localPlaylist("测试顺序").first().title) }
+        compose.onNodeWithContentDescription("取消多选").performClick()
+        compose.onNodeWithContentDescription("歌单设置").performClick()
+        compose.onNodeWithText("歌曲排序").performClick()
+        compose.onNodeWithText("按歌手名排序").performClick()
+        compose.onNodeWithText("测试2").performTouchInput { longClick() }
+        compose.onNodeWithContentDescription("长按拖动测试2").assertDoesNotExist()
+        compose.onNodeWithContentDescription("取消多选").performClick()
+        compose.onNodeWithContentDescription("歌单设置").performClick()
+        compose.onNodeWithText("编辑歌单").performClick()
+        compose.onNodeWithText("更换封面").assertExists()
+        compose.onNodeWithText("标签").assertDoesNotExist()
+        compose.onAllNodes(hasSetTextAction())[0].performTextReplacement("新名称")
+        compose.onAllNodes(hasSetTextAction())[1].performTextInput("新简介")
+        compose.onNodeWithText("保存").performClick()
+        compose.onNodeWithText("新简介").assertExists()
+        compose.runOnIdle {
+            Assert.assertEquals("新简介", lib.playlistIntro("新名称"))
+            Assert.assertEquals(4, lib.localPlaylist("新名称").size)
+            Assert.assertFalse("测试顺序" in lib.playlists)
+        }
+    }
+
+    @Test
+    fun playlistReferencesRestoreOnlyLocalAudio() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val lib = controller.get().library
+        val source = Song("版本甲", "原歌手", local = "content://music/7", ms = 180000)
+        val chosen = Song("版本甲", "正确歌手", hash = "choice", album = "专辑", cover = "https://imge.kugou.com/a.jpg")
+        lib.rememberMatch(source, source.replaceTags(chosen))
+        lib.saveLyricRef(source, obj("id" to "555", "accesskey" to "never-export"), chosen)
+        lib.matchedLyrics(source).writeText("private-content")
+        val text = lib.exportConfig("示例", listOf(source))
+        Assert.assertFalse(text.contains("private-content") || text.contains("content:") || text.contains("never-export"))
+        val rows = parseConfig(text).rows
+        val missing = rows.single()
+        Assert.assertTrue(missing.missing)
+        Assert.assertEquals(chosen.cover, missing.cover)
+        Assert.assertEquals("555", JSONObject(missing.missingRef).child("lyric").text("id"))
+        lib.changePlaylist("示例", rows)
+        lib.relinkPlaylists(listOf(chosen, source.copy(artist = "其他人"), source.copy(ms = 280000)))
+        Assert.assertTrue(lib.localPlaylist("示例").single().missing)
+        val audio = source.copy(local = "content://library/90")
+        lib.relinkPlaylists(listOf(audio))
+        val restored = lib.localPlaylist("示例").single()
+        Assert.assertEquals(audio.local, restored.local)
+        Assert.assertFalse(restored.missing)
+        Assert.assertEquals(chosen.cover, restored.cover)
+        Assert.assertEquals("555", JSONObject(lib.prefs.getString("restoreRef:" + audio.id, null)!!).text("id"))
+        val lyrics = kotlinx.coroutines.runBlocking { lib.loadLyrics(audio) }
+        Assert.assertEquals("测试版本", lyrics.single().text)
+        Assert.assertFalse(lib.prefs.contains("restoreRef:" + audio.id))
+        lib.markFilesMissing(setOf(audio.id))
+        Assert.assertTrue(lib.localPlaylist("示例").single().missing)
+        Assert.assertTrue(runCatching { parseConfig("{}") }.isFailure)
+    }
+
+    @Test
+    fun legacyPlaylistReusesTheChosenLyricsOffline() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val lib = controller.get().library
+        val song = Song("原曲", "歌手", local = "content://music/88")
+        lib.prefs.edit().putString("lyricsMode:" + song.id, "selected").apply()
+        lib.chosenLyrics(song).writeText("[00:01.00]手动选择")
+        lib.matchedLyrics(song).writeText("[00:01.00]自动匹配")
+        val config = parseConfig(lib.exportConfig("旧版", listOf(song)))
+        lib.changePlaylist(config.name, config.rows)
+        lib.relinkPlaylists(listOf(song))
+        val lyrics = kotlinx.coroutines.runBlocking { lib.loadLyrics(song) }
+        Assert.assertEquals("手动选择", lyrics.single().text)
+        Assert.assertEquals("selected", lib.prefs.getString("lyricsMode:" + song.id, ""))
+        Assert.assertFalse(lib.prefs.contains("restoreRef:" + song.id))
+        Assert.assertFalse("search_lyric" in (lib.api as Fixture).calls)
+    }
+
+    @Test
+    fun playlistRestoreNeverDropsAmbiguousRows() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val lib = controller.get().library
+        val a = Song("标题", "歌手", album = "专辑甲", local = "content://music/1", ms = 100000)
+        val b = a.copy(album = "专辑乙", local = "content://music/2")
+        val config = parseConfig(lib.exportConfig("还原", listOf(a, b)))
+        lib.changePlaylist(config.name, config.rows)
+        lib.relinkPlaylists(listOf(a.copy(album = "其他专辑")))
+        Assert.assertEquals(2, lib.localPlaylist(config.name).count { it.missing })
+        lib.relinkPlaylists(listOf(a.copy(album = "")))
+        Assert.assertEquals(2, lib.localPlaylist(config.name).size)
+        Assert.assertTrue(lib.localPlaylist(config.name).last().missing)
+        lib.relinkPlaylists(listOf(b))
+        Assert.assertEquals(listOf(a.id, b.id), lib.localPlaylist(config.name).map { it.id })
+    }
+
+    @Test
+    fun playlistSortingAndDownloads() {
+        val a = Song("B", "赵", hash = "a", file = "22", addedAt = 22)
+        val b = Song("A", "安", hash = "b", file = "11", addedAt = 11)
+        val c = Song("C", "王", hash = "c", file = "33", addedAt = 33)
+        val all = listOf(b, c, a)
+        val custom = listOf(b.orderKey, a.orderKey)
+        Assert.assertEquals(listOf(c, b, a), all.ordered(PlaylistSort.MANUAL, custom, false))
+        Assert.assertEquals(listOf(c, a, b), all.ordered(PlaylistSort.NEW, custom, false))
+        Assert.assertEquals(listOf(b, a, c), all.ordered(PlaylistSort.OLD, custom, false))
+        Assert.assertEquals(listOf(b, a, c), all.ordered(PlaylistSort.TITLE, custom, false))
+        Assert.assertEquals(2, listOf(a, b.copy(file = a.file)).ordered(PlaylistSort.MANUAL, custom, false).size)
+        Assert.assertEquals(7, sortOptions(true, false).size)
+        Assert.assertEquals(4, sortOptions(false, false).size)
+        val file = a.copy(downloadedLevel = "128", local = "content://media/1")
+        Assert.assertEquals(listOf(file), playlistDownloads(listOf(file, file.copy(downloadedLevel = ""),
+            file.copy(hash = "other", local = "content://media/2")), all))
+        Assert.assertFalse(Entry("网络", "mine", "12").removalPrompt("测试").contains("原文件"))
+        Assert.assertTrue(Entry("本机", "playlistLocal", "本机").removalPrompt("测试").contains("原文件"))
+        Assert.assertEquals("0 B/S", downloadRate(0, 500))
+        Assert.assertEquals("256 B/S", downloadRate(128, 500))
+        Assert.assertEquals("1.5 KB/S", downloadRate(768, 500))
+        Assert.assertEquals("2.0 MB/S", downloadRate(1048576, 500))
+        Assert.assertTrue(edgeSpeed(1f, 0, 600, 80f) < edgeSpeed(60f, 0, 600, 80f))
+        Assert.assertEquals(420f, edgeSpeed(700f, 0, 600, 80f), 0f)
     }
 
     @Test
@@ -936,6 +1095,57 @@ class AppTest {
     }
 
     @Test
+    fun playlistSearchDoesNotWaitForLastPage() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val api = service.library.api as Fixture
+        val hold = kotlinx.coroutines.CompletableDeferred<Unit>()
+        api.holdPlaylist = hold
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        val nav = Navigation(service)
+        val entry = Entry("长歌单", "playlist", "public1", trackCount = 60)
+        nav.open(entry)
+        compose.setContent {
+            CompositionLocalProvider(LocalIcons provides icons, LocalPages provides service.pages()) {
+                Catalogue(nav, entry)
+            }
+        }
+        compose.waitUntil(5000) { compose.onAllNodesWithText("曲目2").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithContentDescription("在歌单里搜索").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("曲目60")
+        compose.onNode(hasText("曲目60") and !hasSetTextAction()).assertDoesNotExist()
+        hold.complete(Unit)
+        compose.waitUntil(5000) {
+            compose.onAllNodes(hasText("曲目60") and !hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun playlistDeleteUpdatesEvictedVisiblePage() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val nav = Navigation(service)
+        val entry = Entry("自建", "mine", "777")
+        val song = Song("测试", "歌手", hash = "abc", file = "42")
+        val pages = service.pages()
+        val data = pages.results(entry)
+        data.replaceData(PagedResults(songs = listOf(song), total = 1, offset = 1))
+        pages.activePlaylist = entry to data
+        pages.clear()
+        nav.open(entry)
+        nav.toggleSelection(song)
+        compose.setContent { }
+        compose.runOnIdle { pages.removeTracks(nav, entry, listOf(song)) }
+        compose.waitUntil(5000) { data.data.songs.isEmpty() }
+        Assert.assertEquals(0, data.data.total)
+        Assert.assertTrue(nav.selection.isEmpty())
+        Assert.assertTrue(pages.visibleTracks(entry, listOf(song)).isEmpty())
+        Assert.assertEquals(1, pages.visibleTracks(entry, listOf(song.copy(file = "43"))).size)
+    }
+
+    @Test
     fun wholePlaylistFromFirstPage() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
@@ -1172,7 +1382,7 @@ class AppTest {
     }
 
     @Test
-    fun recordStaysExposedThroughBufferingAndRetractsOnPause() {
+    fun recordRetractsDuringPlaybackAndBufferingAndShowsOnPause() {
         val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
         cleanup = { controller.destroy() }
         val service = controller.get()
@@ -1191,14 +1401,15 @@ class AppTest {
             return compose.runOnIdle {
                 val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
                 view.draw(android.graphics.Canvas(image))
-                image.getPixel((bounds.left + bounds.width * .88f).toInt(), bounds.center.y.toInt())
+                image.getPixel((bounds.left + bounds.width * .94f).toInt(), bounds.center.y.toInt())
             }
         }
         val paused = edge()
-        Assert.assertEquals(0xff30333b.toInt(), paused)
+        Assert.assertNotEquals(0xff30333b.toInt(), paused)
         compose.runOnIdle { service.playing = true }
         val playing = edge()
         Assert.assertNotEquals(paused, playing)
+        Assert.assertEquals(0xff30333b.toInt(), playing)
         compose.runOnIdle { service.playing = false; service.waiting = true }
         Assert.assertEquals(playing, edge())
         compose.runOnIdle { service.waiting = false }
@@ -1213,6 +1424,7 @@ class AppTest {
         service.plugins.chooseCover("record")
         val nav = Navigation(service)
         val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        service.playing = true
         val colors = listOf(android.graphics.Color.RED, android.graphics.Color.GREEN,
             android.graphics.Color.BLUE, android.graphics.Color.YELLOW)
         val covers = colors.map { color ->
@@ -1239,12 +1451,17 @@ class AppTest {
             for (index in 1..3) {
                 selected.intValue = index
                 compose.mainClock.advanceTimeBy(100)
-                Assert.assertTrue(pixel(.25f) in colors)
+                // A gap moves with the sleeves. At least one layer must still be on screen.
+                Assert.assertTrue(pixel(.25f) in colors || pixel(.75f) in colors)
             }
         } finally {
             compose.mainClock.autoAdvance = true
         }
         compose.waitUntil(5000) { pixel(.1f) == colors.last() && pixel(.9f) == colors.last() }
+        compose.runOnIdle { service.playing = false }
+        Assert.assertEquals(colors.last(), pixel(.15f))
+        Assert.assertEquals(colors.last(), pixel(.85f))
+        Assert.assertNotEquals(colors.last(), pixel(.93f))
     }
 
     @Test
@@ -1459,7 +1676,7 @@ class AppTest {
         compose.onNodeWithText("城市夜色").performClick()
         compose.onNodeWithText("替换封面").assertDoesNotExist()
         compose.onNodeWithContentDescription("歌单设置").performClick()
-        for (item in listOf("重命名", "替换封面", "分享歌单", "删除歌单"))
+        for (item in listOf("编辑歌单", "歌曲排序", "清空下载文件", "分享歌单", "删除歌单"))
             compose.onNodeWithText(item).assertIsDisplayed()
         compose.onNodeWithText("歌单隐私权限").performClick()
         compose.onNodeWithText("私密歌单", substring = true).performClick()

@@ -51,9 +51,14 @@ data class Song(
     val highBytes: Long = 0,
     val cloudKey: String = "",
     val alias: String = "",
+    val addedAt: Long = 0,
+    val missingRef: String = "",
 ) {
     val id
-        get() = local.ifEmpty { (if (cloud) "cloud:" else "kg:") + hash.lowercase() + ":" + mix }
+        get() = local.ifEmpty {
+            if (hash.isEmpty() && file.isNotBlank()) "unavailable:$file"
+            else (if (cloud) "cloud:" else "kg:") + hash.lowercase() + ":" + mix
+        }
 
     fun json() =
         obj(
@@ -78,6 +83,8 @@ data class Song(
             "highBytes" to highBytes,
             "cloudKey" to cloudKey,
             "alias" to alias,
+            "addedAt" to addedAt,
+            "missingRef" to missingRef,
         )
 
     companion object {
@@ -104,10 +111,12 @@ data class Song(
                 j.optLong("highBytes"),
                 j.text("cloudKey"),
                 j.text("alias"),
+                j.optLong("addedAt"),
+                j.optString("missingRef"),
             )
 
         // Search, chart, FM, artist, album and saved playlist responses use different schemas.
-        fun parse(raw: JSONObject, cloud: Boolean = false): Song? {
+        fun parse(raw: JSONObject, cloud: Boolean = false, playlist: Boolean = false): Song? {
             val r = raw.optJSONObject("song_info") ?: raw
             val a = r.child("audio_info")
             val album =
@@ -141,7 +150,7 @@ data class Song(
                     "audio_hash",
                     "Hash",
                 )
-            if (hash.isEmpty()) return null
+            if (hash.isEmpty() && !(playlist && raw.text("fileid", "file_id").isNotBlank())) return null
             val full =
                 field("FileName", "filename", "file_name", "name")
                     .replace(Regex("(?i)\\.(mp3|flac|m4a|wav|ogg)$"), "")
@@ -216,6 +225,9 @@ data class Song(
                 },
                 cover,
                 dur,
+                addedAt = if (playlist) raw.text("addtime", "add_time", "collect_time", "collecttime", "create_time")
+                    .ifBlank { field("addtime", "add_time", "collect_time", "collecttime") }
+                    .toLongOrNull() ?: 0 else 0,
                 mv = field("MVHash", "mvhash", "video_hash", "mv_hash"),
                 cloud = cloud,
                 cloudKey = if (cloud) raw.text("kv_id", "kvid", "cloud_file_id")
@@ -645,10 +657,16 @@ fun playlistId(input: String): String? {
     return id?.takeIf(valid::matches)
 }
 
-internal fun JSONObject.trackTotal(): Int? =
-    listOf(child("data"), this).flatMap { root ->
-        listOf("total", "count", "song_count", "songcount", "file_count", "total_count", "total_num").map { root.optInt(it, -1) }
-    }.maxOrNull()?.takeIf { it > 0 }
+internal fun JSONObject.trackTotal(consumed: Int, hint: Int?): Int? {
+    // The shelf can still include deleted tracks. A page's "count" alone is not a new list total.
+    val roots = listOf(child("data"), this)
+    val total = roots.maxOf { root ->
+        listOf("total", "song_count", "songcount", "file_count", "total_count", "total_num")
+            .maxOf { root.optInt(it, -1) }
+    }
+    if (total > 0 && total >= consumed) return total
+    return maxOf(hint ?: 0, roots.maxOf { it.optInt("count", -1) }).takeIf { it > 0 }
+}
 
 suspend fun KuGou.playlist(
     id: String,
@@ -672,10 +690,10 @@ suspend fun KuGou.playlist(
         if (response.optInt("status", 1) !in listOf(1, 200)) throw MusicError("歌单读取失败，请检查登录状态或歌单权限")
         val before = songs.size
         val rows = response.rows()
-        for (row in rows) Song.parse(row)?.let { songs[it.id] = it }
+        for (row in rows) Song.parse(row, playlist = true)?.let { songs[it.id] = it }
         progress(songs.size)
-        total = maxOf(response.trackTotal() ?: 0, total ?: 0).takeIf { it > 0 }
         consumed += rows.size
+        total = response.trackTotal(consumed, total)
         if (songs.size == before) {
             if (rows.isNotEmpty() || consumed < (total ?: 0)) throw MusicError("歌单未完整加载，请重试")
             break

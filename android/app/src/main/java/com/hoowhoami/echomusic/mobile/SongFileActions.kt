@@ -28,7 +28,7 @@ internal fun audioFilename(previous: String, input: String): String {
     return if (suffix.isBlank() || stem.endsWith(".$suffix", true)) stem else "$stem.$suffix"
 }
 
-private fun Context.modifyFile(uri: Uri, rename: String?): Uri {
+internal fun Context.modifyFile(uri: Uri, rename: String?): Uri {
     val resolver = contentResolver
     val document = DocumentsContract.isDocumentUri(this, uri)
     if (rename == null) {
@@ -51,6 +51,7 @@ private fun Context.modifyFile(uri: Uri, rename: String?): Uri {
 private fun Navigation.removeLocal(song: Song, deleted: Boolean) {
     library.local = library.local.filterNot { it.id == song.id }
     library.save("local", library.local)
+    if (deleted) library.markFilesMissing(setOf(song.id))
     if (deleted) p.queue.indices.reversed().filter { p.queue[it].id == song.id }.forEach(p::remove)
     p.message = if (deleted) "已删除本机文件" else "已移除，原文件已保留"
     sheet = ""

@@ -183,15 +183,21 @@ suspend fun KuGou.updatePrivacy(owner: String, list: AccountList, privateList: B
     return lists
 }
 
-suspend fun KuGou.updateCover(list: AccountList, filename: String) {
+suspend fun KuGou.editPlaylist(list: AccountList, name: String, intro: String, filename: String?) {
     require(list.group == ShelfGroup.OWN && list.accountId > 0 && !list.pinned)
-    require(filename.matches(Regex("[A-Za-z0-9_-]+[.](jpg|jpeg|png)", RegexOption.IGNORE_CASE)))
+    require(name.trim().length in 1..40 && intro.length <= 1000)
+    val args = obj("listid" to list.accountId, "total_ver" to list.version, "type" to 0,
+        "sort" to (list.order.takeUnless { it == Int.MAX_VALUE } ?: 0),
+        "intro" to intro, "tags" to list.tags)
+    if (name.trim() != list.entry.title) args.put("name", name.trim())
+    if (filename != null) {
+        require(filename.matches(Regex("[A-Za-z0-9_-]+[.](jpg|jpeg|png)", RegexOption.IGNORE_CASE)))
+        args.put("pic", "custom/$filename")
+    }
     val latest = call("user_playlist", obj("page" to 1, "pagesize" to 1)).child("data")
     if (latest.optLong("total_ver", -1L) != list.version) throw MusicError("歌单信息已变化，请刷新后重试")
-    val result = call("playlist_update", obj("listid" to list.accountId, "total_ver" to list.version,
-        "type" to 0, "sort" to (list.order.takeUnless { it == Int.MAX_VALUE } ?: 0),
-        "intro" to list.intro, "tags" to list.tags, "pic" to "custom/$filename"))
-    if (result.optInt("status") != 1) throw MusicError("封面更新未确认，请刷新歌单核对")
+    if (call("playlist_update", args).optInt("status") != 1)
+        throw MusicError("歌单更新未确认，请刷新后核对")
 }
 
 suspend fun KuGou.manageList(list: AccountList, newName: String?) {

@@ -11,6 +11,40 @@ class AccountListsTest {
             override suspend fun call(module: String, args: JSONObject) = block(module, args)
         }
 
+    @Test fun combinedPlaylistEditKeepsOtherFields() {
+        var writes = 0
+        var version = 3L
+        val api = fixture { module, args ->
+            if (module == "user_playlist") obj("data" to obj("total_ver" to version))
+            else {
+                assertEquals("playlist_update", module)
+                assertEquals("新名字", args.text("name"))
+                assertEquals("文字", args.text("intro"))
+                assertEquals("保留", args.text("tags"))
+                assertEquals("custom/test.jpg", args.text("pic"))
+                assertEquals(2, args.optInt("sort"))
+                assertFalse(args.has("is_pri"))
+                writes++
+                obj("status" to 1)
+            }
+        }
+        val list = AccountList(Entry("旧名", "mine", "1"), ShelfGroup.OWN, false, 2, 1, version, "保留")
+        runBlocking { api.editPlaylist(list, "新名字", "文字", "test.jpg") }
+        version++
+        assertThrows(MusicError::class.java) { runBlocking { api.editPlaylist(list, "新名字", "文字", "test.jpg") } }
+        assertEquals(1, writes)
+    }
+
+    @Test fun missingPlaylistTracksRetainFileIdsAndNames() {
+        val row = obj("fileid" to 23, "addtime" to 1234, "filename" to "歌手 - 曲目")
+        assertNull(Song.parse(row))
+        val track = Song.parse(row, playlist = true)!!
+        assertEquals("曲目", track.title)
+        assertEquals("23", track.file)
+        assertEquals(1234L, track.addedAt)
+        assertEquals(track, decodeSongs(listOf(track).encode()).single())
+    }
+
     @Test fun privacyAndSharingUseGlobalIdAndVerifyServerState() {
         val row = obj("name" to "自建", "listid" to 22, "list_create_gid" to "collection_3_11_22_1",
             "is_pri" to 0, "total_ver" to 5)
@@ -186,6 +220,30 @@ class AccountListsTest {
         assertEquals(listOf(300, 305), progress)
         assertEquals("艺人", tracks.last().artist)
         assertEquals("曲目305", tracks.last().title)
+    }
+
+    @Test
+    fun playlistAfterDeletionUsesFreshTotalAndIgnoresPageCount() = runBlocking {
+        val shorter = fixture { _, _ ->
+            val rows = JSONArray()
+            for (i in 1..50) rows.put(obj("songname" to "曲目$i", "hash" to "hash$i"))
+            obj("data" to obj("info" to rows, "total" to 50))
+        }
+        val first = shorter.nextBatch(Entry("自建", "mine", "55", trackCount = 51), PagedResults())
+        assertEquals(50, first.total)
+        assertFalse(first.more)
+        val api = fixture { _, args ->
+            val page = args.getInt("page")
+            check(page <= 2)
+            val rows = JSONArray()
+            val size = args.getInt("pagesize")
+            for (i in ((page - 1) * size + 1)..minOf(301, page * size))
+                rows.put(obj("songname" to "曲目$i", "hash" to "hash$i"))
+            val data = obj("info" to rows, "count" to rows.length())
+            if (page == 2) data.put("total", 301)
+            obj("data" to data)
+        }
+        assertEquals(301, api.playlist("55", true, expected = 302) {}.size)
     }
 
     @Test

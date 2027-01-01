@@ -136,6 +136,7 @@ class Library(
         val track = song.copy(local = uri.toString(), cloud = false, file = "", vip = false)
         local = (listOf(track) + local).distinctBy { it.id }
         save("local", local)
+        relinkPlaylists(listOf(track))
     }
     var playbackFallback by mutableStateOf(if (prefs.getString("playbackFallback", "auto") == "off") "off" else "auto")
     var viper by mutableStateOf(prefs.getBoolean("viper", false))
@@ -205,7 +206,44 @@ class Library(
         prefs.edit().putString("searches", JSONArray(searches).toString()).apply()
     }
 
+    fun playlistCover(name: String) = prefs.getString("listCover:$name", null)
+        ?: localPlaylist(name).firstOrNull()?.cover.orEmpty()
+
+    fun playlistIntro(name: String) = prefs.getString("listIntro:$name", "").orEmpty()
+
+    private fun discardCover(uri: String?) {
+        val name = uri?.substringAfterLast('/') ?: return
+        val file = File(context.filesDir, name)
+        if (name.startsWith("playlist-") && Uri.fromFile(file).toString() == uri) file.delete()
+    }
+
+    fun editLocalPlaylist(old: String, name: String, intro: String, cover: String?) {
+        require(old in playlists && name.isNotBlank() && (old == name || name !in playlists))
+        val previous = prefs.getString("listCover:$old", null)
+        val edit = prefs.edit()
+        if (old != name) {
+            val songs = localPlaylist(old)
+            localLists.remove(old)
+            localLists[name] = songs
+            playlists = playlists.map { if (it == old) name else it }
+            edit.putString("playlists", JSONArray(playlists).toString())
+                .remove("list:$old").putString("list:$name", songs.encode())
+                .remove("listIntro:$old").remove("listCover:$old")
+            for (prefix in listOf("resume:playlistLocal:", "sort:playlistLocal:")) {
+                edit.putString(prefix + name, prefs.getString(prefix + old, null)).remove(prefix + old)
+            }
+        }
+        edit.putString("listIntro:$name", intro).putString("listCover:$name", cover ?: previous).apply()
+        if (cover != null && cover != previous) discardCover(previous)
+        revision++
+    }
+
     fun changePlaylist(name: String, songs: List<Song>?) {
+        if (songs == null) {
+            discardCover(prefs.getString("listCover:$name", null))
+            prefs.edit().remove("listIntro:$name").remove("listCover:$name")
+                .remove("sort:playlistLocal:$name").remove("resume:playlistLocal:$name").apply()
+        }
         if (songs == null) localLists.remove(name) else localLists[name] = songs
         playlists = if (songs == null) playlists - name else (playlists + name).distinct()
         prefs
@@ -217,7 +255,7 @@ class Library(
     }
 
     fun add(name: String, s: Song) =
-        changePlaylist(name, (localPlaylist(name) + s).distinctBy { it.id })
+        changePlaylist(name, (listOf(s) + localPlaylist(name)).distinctBy { it.id })
 
     internal fun readAudioTags(uri: Uri): Song {
         val name =
@@ -289,6 +327,7 @@ class Library(
             }
         local = (local.filter { it.downloadedLevel.isNotBlank() } + songs + local).distinctBy { it.id }
         save("local", local)
+        relinkPlaylists(songs)
         return songs
     }
 
@@ -310,7 +349,15 @@ class Library(
                         val embedded = if (!preferMatched && s.local.isNotBlank() && prefs.getString("lyricsMode:" + s.id, "") != "auto")
                             runCatching { context.contentResolver.openInputStream(Uri.parse(s.local))?.use(::embeddedLyrics) }.getOrNull()
                         else null
-                        embedded ?: matched.takeIf { it.exists() }?.readText() ?: run {
+                        val restoring = prefs.contains("restoreRef:" + s.id)
+                        val restored = if (restoring) try {
+                            restoreLyrics(s)
+                        } catch (_: Exception) {
+                            ensureActive()
+                            null
+                        } else null
+                        if (restoring && restored == null && prefs.contains("restoreRef:" + s.id)) ""
+                        else restored ?: embedded ?: matched.takeIf { it.exists() }?.readText() ?: run {
                             if (prefs.getBoolean("unmatched:" + s.id, false) || prefs.contains("pending:" + s.id)) ""
                             else if (s.hash.isNotEmpty()) api.lyricChoices(s).singleOrNull()?.let { api.fetchLyric(it) }.orEmpty()
                             else ""

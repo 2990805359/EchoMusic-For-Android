@@ -20,6 +20,9 @@ internal fun ConfirmAction(title: String, message: String, dismiss: () -> Unit, 
         confirmButton = { TextButton(onClick = { dismiss(); confirm() }) { Text("确认") } })
 }
 
+internal fun Entry.removalPrompt(target: String) =
+    "从「$title」删除$target？" + if (kind == "playlistLocal") "原文件会保留。" else ""
+
 private fun Navigation.editableList(): Entry? = page?.takeIf { e ->
     e.kind == "playlistLocal" || (e.kind == "mine" && library.shelf.lists.any {
         it.group == ShelfGroup.OWN && it.entry.kind == e.kind && it.entry.id == e.id
@@ -35,7 +38,7 @@ internal fun SelectionBar(nav: Navigation) {
     if (action.isNotEmpty()) {
         val choice = action
         val message = when (choice) {
-            "删除" -> "从「${entry?.title}」删除选中的 ${songs.size} 首歌曲？原文件会保留。"
+            "删除" -> entry?.removalPrompt("选中的 ${songs.size} 首歌曲").orEmpty()
             "批量下载" -> "下载选中歌曲中的 ${songs.count { it.local.isEmpty() && it.hash.isNotBlank() }} 首在线歌曲？"
             else -> "将选中的 ${songs.size} 首歌曲添加到歌单？"
         }
@@ -264,7 +267,7 @@ fun Sheet(nav: Navigation) {
                                     var confirm by remember(entry, s) { mutableStateOf(false) }
                                     Option("playlist-x", "从歌单删除歌曲") { confirm = true }
                                     if (confirm) ConfirmAction("从歌单删除歌曲",
-                                        "从「${entry.title}」删除《${s.title}》？原文件会保留。", { confirm = false }) {
+                                        entry.removalPrompt("《${s.title}》"), { confirm = false }) {
                                         pages.removeTracks(nav, entry, listOf(s))
                                         close()
                                     }
@@ -323,7 +326,7 @@ fun Sheet(nav: Navigation) {
                                                     try {
                                                         lib.api.addTracks(entry, selected)
                                                         nav.selection.clear()
-                                                        pages.playlistChanged(entry)
+                                                        pages.playlistAdded(entry)
                                                         shelf.refresh()
                                                         p.message = "已添加到 ${entry.title}"
                                                         close()
@@ -343,7 +346,7 @@ fun Sheet(nav: Navigation) {
                                 }
                                 lib.playlists.forEach { name ->
                                     Option("playlist", name) {
-                                        lib.changePlaylist(name, (lib.localPlaylist(name) + selected).distinctBy { it.id })
+                                        lib.changePlaylist(name, (selected + lib.localPlaylist(name)).distinctBy { it.id })
                                         nav.selection.clear()
                                         close()
                                         p.message = "已添加到 $name"

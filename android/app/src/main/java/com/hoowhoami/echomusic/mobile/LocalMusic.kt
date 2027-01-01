@@ -95,6 +95,7 @@ internal suspend fun Library.refreshDownloads(context: Context): Int {
             }
         }.toSet()
     }
+    markFilesMissing(missing.mapTo(hashSetOf()) { it.id })
     local = local.filterNot { it in missing }
     save("local", local)
     return missing.size

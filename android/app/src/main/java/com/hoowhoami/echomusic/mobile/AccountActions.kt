@@ -1,7 +1,5 @@
 package com.hoowhoami.echomusic.mobile
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import android.graphics.Bitmap
 import android.net.Uri
 import coil.imageLoader
@@ -30,16 +28,8 @@ fun AccountActions(nav: Navigation, e: Entry, toolbar: Boolean = false, onLongDi
     var action by remember(shelf, list) { mutableStateOf(
         if (onLongDismiss == null) "" else if (list?.group == ShelfGroup.OWN) "删除歌单" else "取消收藏"
     ) }
-    var name by remember(shelf, list) { mutableStateOf(e.title) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    var image by remember(shelf, list) { mutableStateOf<Uri?>(null) }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null && uri.scheme == "content") {
-            image = uri
-            action = "替换封面"
-        }
-    }
     var privacy by remember(list) { mutableStateOf(list?.privateList) }
     if (toolbar && list != null) {
         val context = LocalContext.current
@@ -49,9 +39,12 @@ fun AccountActions(nav: Navigation, e: Entry, toolbar: Boolean = false, onLongDi
         Box {
             Action("dots-vertical", "歌单设置") { open = true }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                if (list.group != ShelfGroup.ALBUM) {
+                    DropdownMenuItem({ Text("歌曲排序") }, { open = false; nav.sortOpen = true })
+                    DropdownMenuItem({ Text("清空下载文件") }, { open = false; nav.clearDownloads = true })
+                }
                 if (editable && own) {
-                    DropdownMenuItem({ Text("重命名") }, { open = false; action = "重命名" })
-                    DropdownMenuItem({ Text("替换封面") }, { open = false; picker.launch("image/*") })
+                    DropdownMenuItem({ Text("编辑歌单") }, { open = false; nav.editingPlaylist = true })
                     DropdownMenuItem({ Text("歌单隐私权限") }, {
                         open = false
                         privacy = list.privateList
@@ -79,15 +72,12 @@ fun AccountActions(nav: Navigation, e: Entry, toolbar: Boolean = false, onLongDi
     }
     if (action.isBlank()) return
     val changingPrivacy = action == "歌单隐私权限"
-    val rename = action == "重命名"
-    fun dismiss() { if (!busy) { action = ""; error = ""; name = e.title; onLongDismiss?.invoke() } }
+    fun dismiss() { if (!busy) { action = ""; error = ""; onLongDismiss?.invoke() } }
     AlertDialog(onDismissRequest = ::dismiss,
         title = { Text(action) },
         text = {
             androidx.compose.foundation.layout.Column {
-                if (rename) OutlinedTextField(name, { name = it.take(40) }, enabled = !busy,
-                    singleLine = true, label = { Text("酷狗歌单名称") })
-                else if (changingPrivacy) {
+                if (changingPrivacy) {
                     Text("「${e.title}」的权限将同步到酷狗账号。")
                     for (privateMode in listOf(true, false)) {
                         TextButton(onClick = { privacy = privateMode }, enabled = !busy) {
@@ -95,10 +85,6 @@ fun AccountActions(nav: Navigation, e: Entry, toolbar: Boolean = false, onLongDi
                             Text(if (privateMode) "私密歌单" else "公开歌单", color = ink)
                         }
                     }
-                }
-                else if (action == "替换封面") {
-                    Cover(image.toString(), 140)
-                    Text("将图片居中裁成正方形并上传到酷狗，替换「${e.title}」的歌单封面。")
                 }
                 else Text(when (action) {
                     "删除歌单" -> "将从酷狗账号删除「${e.title}」，其他设备也会同步删除，可能无法恢复。"
@@ -110,17 +96,12 @@ fun AccountActions(nav: Navigation, e: Entry, toolbar: Boolean = false, onLongDi
         },
         dismissButton = { TextButton(onClick = ::dismiss, enabled = !busy) { Text("取消") } },
         confirmButton = {
-            Button(enabled = !busy && (!changingPrivacy || privacy != null && privacy != list?.privateList) && (!rename || name.isNotBlank() && name.trim() != e.title), onClick = {
+            Button(enabled = !busy && (!changingPrivacy || privacy != null && privacy != list?.privateList), onClick = {
                 busy = true
                 scope.launch {
                     try {
                         if (lib.shelf !== shelf) return@launch
                         if (list == null) lib.api.savePublicList(e, shelf.owner)
-                        else if (action == "替换封面") {
-                            val filename = uploadPlaylistCover(nav.p, requireNotNull(image))
-                            if (lib.shelf !== shelf) return@launch
-                            lib.api.updateCover(list, filename)
-                        }
                         else if (changingPrivacy) {
                             val confirmed = lib.api.updatePrivacy(shelf.owner, list, requireNotNull(privacy))
                             if (lib.shelf === shelf) {
@@ -130,7 +111,7 @@ fun AccountActions(nav: Navigation, e: Entry, toolbar: Boolean = false, onLongDi
                             }
                             return@launch
                         }
-                        else lib.api.manageList(list, if (rename) name else null)
+                        else lib.api.manageList(list, null)
                         if (lib.shelf === shelf) {
                             nav.p.message = "已完成$action"
                             if (list != null && action in listOf("删除歌单", "取消收藏")) {
@@ -138,7 +119,7 @@ fun AccountActions(nav: Navigation, e: Entry, toolbar: Boolean = false, onLongDi
                                 onLongDismiss?.invoke()
                                 nav.selection.clear()
                             }
-                            if (nav.page == e && list != null && action != "替换封面") nav.back()
+                            if (nav.page == e && list != null) nav.back()
                             action = ""
                             shelf.refresh()
                         }
@@ -151,7 +132,7 @@ fun AccountActions(nav: Navigation, e: Entry, toolbar: Boolean = false, onLongDi
         })
 }
 
-private suspend fun uploadPlaylistCover(context: android.content.Context, image: Uri): String =
+internal suspend fun playlistCoverBytes(context: android.content.Context, image: Uri): ByteArray =
     withContext(Dispatchers.IO) {
         val result = context.imageLoader.execute(ImageRequest.Builder(context).data(image)
             .size(1024).scale(coil.size.Scale.FIT).allowHardware(false).build())
@@ -162,5 +143,5 @@ private suspend fun uploadPlaylistCover(context: android.content.Context, image:
             if (!square.compress(Bitmap.CompressFormat.JPEG, 91, it)) throw MusicError("无法处理封面")
             it.toByteArray()
         }
-        coverUpload(bytes)
+        bytes
     }

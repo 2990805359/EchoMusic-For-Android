@@ -166,6 +166,15 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
             .putString("queueOrigins", org.json.JSONArray(origins).toString()).apply()
     }
 
+    internal fun renameLocalOrigin(previous: String, next: String) {
+        val old = "resume:playlistLocal:$previous"
+        val new = "resume:playlistLocal:$next"
+        if (old == new || old != queueOrigin && old !in origins) return
+        if (queueOrigin == old) queueOrigin = new
+        origins = origins.map { if (it == old) new else it }
+        saveQueue()
+    }
+
     fun setOrigin(i: Int, source: String?) {
         if (i !in origins.indices || origins[i] == source) return
         origins = origins.toMutableList().apply { set(i, source) }

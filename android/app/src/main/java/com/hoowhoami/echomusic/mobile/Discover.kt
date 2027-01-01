@@ -61,20 +61,40 @@ fun Status(r: Remote<*>, empty: String = "暂时没有内容", retry: () -> Unit
 }
 
 @Composable
-fun Track(nav: Navigation, original: Song, card: Boolean = false, onClick: () -> Unit) {
+fun Track(nav: Navigation, original: Song, card: Boolean = false,
+    drag: PlaylistDrag? = null, rows: List<Song> = emptyList(), onClick: () -> Unit) {
     val s = nav.library.displaySong(original)
     val active = nav.p.current?.id == s.id
+    val selecting = nav.selection.isNotEmpty()
+    val moving = drag != null && drag.moving == s.id
+    @Composable fun check() {
+        Box(Modifier.width(34.dp), Alignment.CenterStart) {
+            Checkbox(checked = nav.selection.any { it.id == s.id }, onCheckedChange = null,
+                modifier = Modifier.scale(.86f))
+        }
+    }
     Row(
-        Modifier.fillMaxWidth()
+        Modifier.fillMaxWidth().zIndex(if (moving) 1f else 0f)
+            .then(if (moving) Modifier.graphicsLayer {
+                translationY = drag.offset(s.id)
+                shadowElevation = 8.dp.toPx()
+                shape = RoundedCornerShape(12.dp)
+            }.background(MaterialTheme.colorScheme.surface, RoundedCornerShape(12.dp)) else Modifier)
+            .alpha(if (s.missing && !selecting) .34f else 1f)
             .clip(RoundedCornerShape(12.dp))
             .background(if (nav.flashing == s.id) tint.copy(alpha = .24f) else if (card) tile else Color.Transparent)
             .combinedClickable(
-                onLongClick = { nav.toggleSelection(s) },
-                onClick = { if (nav.selection.isNotEmpty()) nav.toggleSelection(s) else onClick() },
+                onLongClick = if (drag == null) ({ nav.toggleSelection(s) }) else null,
+                onClick = {
+                    if (selecting) nav.toggleSelection(s)
+                    else if (s.missing) nav.p.message = if (s.missingRef.isNotEmpty()) "本地没有此歌曲音源" else "此歌曲暂无可用音源"
+                    else onClick()
+                },
             )
             .padding(start = if (card) 10.dp else 2.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selecting && drag != null) check()
         Cover(s.cover, 46, 8)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -99,7 +119,8 @@ fun Track(nav: Navigation, original: Song, card: Boolean = false, onClick: () ->
                             .padding(horizontal = 3.dp),
                     )
                 }
-                if (s.local.isNotEmpty()) badge("本地", tint)
+                if (s.missing) badge("无音源", muted)
+                else if (s.local.isNotEmpty()) badge("本地", tint)
                 else if (s.cloud) { Spacer(Modifier.width(7.dp)); Glyph("cloud", 17, tint) }
                 else if (s.vip) badge("VIP", Color(0xffdc7433))
                 if (s.quality.isNotEmpty()) badge(s.quality, Color(0xff2597ad))
@@ -108,9 +129,11 @@ fun Track(nav: Navigation, original: Song, card: Boolean = false, onClick: () ->
             Label(s.artist + if (!card && s.album.isNotEmpty()) " · ${s.album}" else "", 12, muted)
         }
         if (!card && LocalPages.current.liked(s)) Glyph("heart-filled", 15, Color(0xffee5253))
-        if (nav.selection.isNotEmpty())
-            Checkbox(checked = nav.selection.any { it.id == s.id }, onCheckedChange = { nav.toggleSelection(s) })
-        else {
+        if (selecting) {
+            if (drag != null) DragHandle(drag, s, rows) else check()
+        } else if (s.missing) {
+            Action("dots", "${s.title} 的更多操作", muted, 21) { nav.toggleSelection(s) }
+        } else {
             if (s.local.isNotBlank() || s.cloud) PendingMatch(nav, s)
             Action("dots", "${s.title} 的更多操作", muted, 21) { nav.more(s) }
         }
@@ -119,7 +142,7 @@ fun Track(nav: Navigation, original: Song, card: Boolean = false, onClick: () ->
 
 fun LazyListScope.tracks(
     nav: Navigation, songs: List<Song>, cards: Boolean = false, limit: Int = songs.size,
-    playList: ((Int, Long) -> Unit)? = null,
+    drag: PlaylistDrag? = null, playList: ((Int, Long) -> Unit)? = null,
 ) {
     val source = nav.page?.resumeKey(nav.library.shelf.owner)
     if (source != null && songs.isNotEmpty())
@@ -139,8 +162,8 @@ fun LazyListScope.tracks(
                 }
             }
         }
-    items(minOf(limit, songs.size)) { i ->
-        Track(nav, songs[i], cards) {
+    items(minOf(limit, songs.size), key = if (drag == null) null else { i -> songs[i].id }) { i ->
+        Track(nav, songs[i], cards, drag, songs) {
             if (!nav.library.insertSingle && playList != null) playList(i, 0L)
             else nav.playTrack(songs, i)
         }
@@ -645,6 +668,7 @@ internal fun PagedList(
     result: Remote<PagedResults>,
     state: LazyListState = rememberLazyListState(),
     columns: Int = 1,
+    allowRefresh: Boolean = true,
     content: LazyListScope.() -> Unit,
 ) {
     val data = result.data
@@ -665,7 +689,7 @@ internal fun PagedList(
             next()
         }
     }
-    Refreshable(result) {
+    Refreshable(result, enabled = allowRefresh) {
         LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 16.dp)) {
             content()
             if (data.more) item(key = "pageFooter") {
@@ -732,127 +756,173 @@ fun Catalogue(nav: Navigation, e: Entry) {
 }
 
 @Composable
-private fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResults>) {
-    val songs = status.data.songs
+internal fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResults>? = null) {
+    val lib = nav.library
+    val pages = LocalPages.current
+    val local = status == null
+    val account = lib.shelf.lists.find { it.entry.kind == e.kind && it.entry.id == e.id }
+    val own = account?.group == ShelfGroup.OWN
+    val order = remember(e, lib.shelf, own) { PlaylistOrder(lib, e, own) }
     val scope = rememberCoroutineScope()
-    var completing by remember { mutableStateOf(false) }
-    // Scrolling requests only the next batch. Explicit whole-playlist actions need every track.
-    fun withFullList(selecting: Boolean = false, action: (List<Song>) -> Unit) {
-        if (completing) return
-        fun incomplete() = status.data.more || (status.data.total ?: 0) > status.data.offset
-        if (!incomplete() && !status.loading && status.data.songs.isNotEmpty()) {
-            action(status.data.songs)
-            return
-        }
-        scope.launch {
-            completing = true
-            nav.selectingAll = selecting
-            try {
-                snapshotFlow { status.loading }.first { !it }
-                if (incomplete()) {
-                    status.append {
-                        withContext(Dispatchers.Default) {
-                            val all = nav.library.api.playlist(e.id, e.kind == "mine", status.data.total) { loaded = it }
-                            PagedResults(songs = all, total = status.data.total ?: all.size, offset = maxOf(status.data.total ?: 0, all.size), bytes = all.encode().toByteArray().size.toLong())
-                        }
-                    }
-                    snapshotFlow { status.loading }.first { !it }
-                }
-                if (incomplete() || status.error.isNotEmpty()) nav.p.message = "未能读取完整歌单，请重试"
-                else withContext(Dispatchers.Main.immediate) { action(status.data.songs) }
-            } finally {
-                nav.selectingAll = false
-                completing = false
-            }
-        }
-    }
-    DisposableEffect(status) {
-        nav.selectPlaylist = { withFullList(true, nav::selectAll) }
-        onDispose { nav.selectPlaylist = null }
-    }
-    val count = status.data.total ?: songs.size.takeUnless { status.data.more }
-    // A refresh may replace the complete playlist with a new first page.
-    var search by remember { mutableStateOf(false) }
-    var query by remember { mutableStateOf("") }
-    LaunchedEffect(status.data.more) {
-        if (status.data.more) {
-            search = false
-            query = ""
-        }
-    }
-    val visible =
-        remember(songs, query) {
-            val q = query.trim()
-            if (q.isEmpty()) songs
-            else
-                songs.filter {
-                    it.title.contains(q, true) ||
-                        it.artist.contains(q, true) ||
-                        it.album.contains(q, true)
-                }
-        }
     val state = rememberLazyListState()
-    Box(Modifier.fillMaxSize()) {
-        PagedList(nav, e, status, state) {
-            item {
-                Row(
-                    Modifier.padding(vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Cover(nav.library.shelf.lists.find { it.entry.kind == e.kind && it.entry.id == e.id }?.entry?.cover ?: e.cover, 86, 12)
-                    Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
-                        Label(e.title, 18, bold = true, lines = 2)
-                        if (e.sub.isNotBlank()) Label(e.sub, 13, muted)
-                    }
-                    if (songs.isNotEmpty())
-                        Action(if (search) "x" else "search", if (search) "关闭筛选" else "在歌单里搜索") {
-                            if (search) {
-                                search = false
-                                query = ""
-                            } else withFullList { search = true }
-                        }
-                }
-                AccountActions(nav, e)
-                if (search)
-                    OutlinedTextField(
-                        query,
-                        { query = it },
-                        Modifier.fillMaxWidth(),
-                        placeholder = { Text("搜索歌曲、歌手或专辑") },
-                        singleLine = true,
-                    )
-                if (completing) LinearProgressIndicator(Modifier.fillMaxWidth())
-                if (songs.isEmpty()) Status(status, "歌单暂无歌曲") { status.refresh() }
-                else if (visible.isEmpty())
-                    Label("没有匹配的歌曲", 14, muted, modifier = Modifier.padding(vertical = 16.dp))
-                else Heading(count?.let { "单曲 · $it" } ?: "单曲", "播放全部") {
-                    if (search) nav.play(visible) else withFullList { nav.play(it) }
+    val raw = status?.data?.songs ?: remember(e, lib.revision) { lib.localPlaylist(e.id) }
+    val songs by remember(raw, order) { derivedStateOf { order.apply(pages.visibleTracks(e, raw)) } }
+    var search by rememberSaveable { mutableStateOf(false) }
+    var query by rememberSaveable { mutableStateOf("") }
+    fun updateQuery(value: String) {
+        if (query != value) nav.selection.clear()
+        query = value
+    }
+    fun closeSearch() { updateQuery(""); search = false }
+    androidx.activity.compose.BackHandler(search && nav.selection.isEmpty() && !nav.full) { closeSearch() }
+    val partial = status != null && (status.data.more || (status.data.total ?: 0) > status.data.offset)
+    val selecting = nav.selection.isNotEmpty()
+    val manual = order.mode == PlaylistSort.MANUAL && selecting && !search
+    val drag = remember(order, state) { PlaylistDrag(state, order) }
+    val density = LocalDensity.current.density
+    LaunchedEffect(drag, drag.moving) { if (drag.moving != null) drag.scroll(density) }
+    DisposableEffect(raw, manual) { onDispose { drag.finish(false) } }
+    fun filteredRows(rows: List<Song>): List<Song> {
+        val q = query.trim()
+        return if (q.isEmpty()) rows else rows.filter {
+            it.title.contains(q, true) || it.artist.contains(q, true) || it.album.contains(q, true)
+        }
+    }
+    val filtered = remember(songs, query) { filteredRows(songs) }
+
+    val visible = drag.preview ?: filtered
+
+    // Search, sort and batch actions share one expansion of the paged response.
+    suspend fun complete(): List<Song>? {
+        if (status == null) return order.apply(lib.localPlaylist(e.id))
+        fun incomplete() = status.data.more || (status.data.total ?: 0) > status.data.offset
+        snapshotFlow { status.loading }.first { !it }
+        if (incomplete()) {
+            status.append {
+                val expected = data.total
+                withContext(Dispatchers.Default) {
+                    val all = lib.api.playlist(e.id, e.kind == "mine", expected) { loaded = it }
+                    PagedResults(songs = all, total = all.size, offset = all.size,
+                        bytes = all.encode().toByteArray().size.toLong())
                 }
             }
-            tracks(nav, visible) { i, ms ->
-                val chosen = visible[i]
-                withFullList { all ->
-                    val position = all.indexOfFirst { it.id == chosen.id }
-                    if (position >= 0) nav.play(all, position, ms)
-                    else nav.p.message = "该歌曲已不在歌单中"
+            snapshotFlow { status.loading }.first { !it }
+        }
+        if (incomplete() || status.error.isNotEmpty() && status.data.songs.isEmpty()) {
+            nav.p.message = "未能读取完整歌单，请重试"
+            return null
+        }
+        return order.apply(pages.visibleTracks(e, status.data.songs))
+    }
+
+    // If the server begins with the oldest page, include the newest page before finalising the order.
+    val oldestFirst = own && raw.size > 1 && (raw.first().addedAt < raw.last().addedAt ||
+        raw.first().addedAt == 0L && (raw.first().file.toLongOrNull() ?: 0) < (raw.last().file.toLongOrNull() ?: 0))
+    val expand = search || order.needsAll || manual || oldestFirst
+    LaunchedEffect(status, partial, expand, status?.refreshing) {
+        if (partial && expand && !status.refreshing) complete()
+    }
+    DisposableEffect(status, order) {
+        if (status != null) pages.activePlaylist = e to status
+        nav.selectPlaylist = {
+            scope.launch {
+                nav.selectingAll = true
+                try {
+                    val originalQuery = query
+                    val all = complete() ?: return@launch
+                    if (query == originalQuery) nav.selectAll(filteredRows(all))
+                } finally { nav.selectingAll = false }
+            }
+        }
+        onDispose {
+            if (pages.activePlaylist?.second === status) pages.activePlaylist = null
+            nav.selectPlaylist = null
+        }
+    }
+    SortSheet(nav, order, state)
+    var downloads by remember { mutableStateOf(emptyList<Song>()) }
+    LaunchedEffect(nav.clearDownloads) {
+        if (nav.clearDownloads) {
+            try {
+                val all = complete() ?: return@LaunchedEffect
+                downloads = playlistDownloads(lib.local, all)
+                if (downloads.isEmpty()) nav.p.message = "此歌单没有已下载的文件"
+            } finally { nav.clearDownloads = false }
+        }
+    }
+    if (downloads.isNotEmpty()) {
+        val files = downloads
+        ConfirmAction("清空下载文件", "永久删除本应用下载的 ${files.size} 个文件？歌单中的歌曲会保留，其他歌单共用的下载也会失效。",
+            { downloads = emptyList() }) { nav.libraryScope.launch { nav.deleteDownloads(files) } }
+    }
+    fun play(rows: List<Song>, selected: Song? = null, ms: Long = 0L) {
+        val playable = rows.filterNot { it.missing }
+        val index = if (selected == null) 0 else playable.indexOfFirst { it.id == selected.id }
+        when {
+            playable.isEmpty() -> nav.p.message = if (local) "本地没有此歌曲音源" else "暂无可播放的歌曲"
+            index < 0 -> nav.p.message = "该歌曲已不在歌单中"
+            else -> nav.play(playable, index, ms)
+        }
+    }
+    val count = if (partial) status.data.total else songs.size
+    val cover = if (local) lib.playlistCover(e.id) else account?.entry?.cover ?: e.cover
+    val intro = if (local) lib.playlistIntro(e.id) else account?.intro.orEmpty()
+    val content: LazyListScope.() -> Unit = {
+        item {
+            Row(Modifier.padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Cover(cover, 86, 12)
+                Column(Modifier.padding(horizontal = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Label(account?.entry?.title ?: e.title, 18, bold = true, lines = 2)
+                    val sub = if (local || own) count?.let { "$it 首" }.orEmpty() else e.sub
+                    if (sub.isNotBlank()) Label(sub, 13, muted)
+                    val editable = local || own && !account.pinned && account.accountId > 0
+                    if (editable || intro.isNotBlank() || own) Row(Modifier.clickable(enabled = editable) {
+                        nav.editingPlaylist = true
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        Label(intro.ifBlank { "来说说创建歌单的理由吧～" }, 12, muted,
+                            modifier = Modifier.weight(1f, fill = false), lines = 2)
+                        if (editable) Glyph("chevron-right", 15, muted)
+                    }
+                }
+                if (songs.isNotEmpty() && !search)
+                    Action("search", "在歌单里搜索") { search = true }
+            }
+            if (!local) AccountActions(nav, e)
+            if (search) PlaylistSearch(query, ::updateQuery, ::closeSearch)
+            if (partial && status.loading && expand) LinearProgressIndicator(Modifier.fillMaxWidth())
+            when {
+                songs.isEmpty() && status != null -> Status(status, "歌单暂无歌曲") { status.refresh() }
+                songs.isEmpty() -> Label("从歌曲菜单选择「添加到歌单」。", 14, muted)
+                visible.isEmpty() && status?.loading != true -> Label(if (partial) "仍有歌曲未加载" else "没有匹配的歌曲",
+                    14, muted, modifier = Modifier.padding(vertical = 16.dp))
+                visible.isNotEmpty() -> Heading(if (query.isNotBlank()) "搜索结果 · ${visible.size}"
+                    else count?.let { "单曲 · $it" } ?: "单曲", "播放全部") {
+                    scope.launch {
+                        val all = complete() ?: return@launch
+                        play(filteredRows(all))
+                    }
                 }
             }
         }
-        if (nav.isSource(e) && (status.data.more || songs.playingIndex(nav.p.current) >= 0)) LocateButton(state) {
-            fun locate(rows: List<Song>) {
+        tracks(nav, visible, drag = drag.takeIf { manual && !partial }) { i, ms ->
+            val selected = visible[i]
+            scope.launch { complete()?.let { play(it, selected, ms) } }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+        if (status != null) PagedList(nav, e, status, state, allowRefresh = !selecting, content = content)
+        else LazyColumn(Modifier.fillMaxSize(), state = state, content = content)
+        if (!selecting && nav.isSource(e) && (partial || songs.playingIndex(nav.p.current) >= 0)) LocateButton(state) {
+            scope.launch {
+                val rows = if (visible.playingIndex(nav.p.current) >= 0) visible else complete() ?: return@launch
                 val index = rows.playingIndex(nav.p.current)
                 if (index < 0) nav.p.message = "当前歌曲不在此歌单中"
-                else scope.launch {
-                    // One header and the optional resume slot precede playlist tracks.
+                else {
+                    if (rows !== visible) closeSearch()
                     withFrameNanos { }
                     state.animateScrollToItem(index + 2, -state.layoutInfo.viewportSize.height / 3)
                     nav.flash(rows[index])
                 }
-            }
-            if (visible.playingIndex(nav.p.current) >= 0) locate(visible)
-            else withFullList { all ->
-                if (all.playingIndex(nav.p.current) >= 0) query = ""
-                locate(all)
             }
         }
     }

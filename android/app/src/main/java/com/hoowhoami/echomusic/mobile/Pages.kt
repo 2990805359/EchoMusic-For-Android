@@ -133,10 +133,15 @@ fun Mine(nav: Navigation) {
                     filter == "全部" && (!shelf.loading || shelf.lists.isNotEmpty())
             ) {
                 item {
-                    Heading("本机歌单", "新建") {
-                        nav.actionSong = null
-                        nav.addSongs = emptyList()
-                        nav.dialog = "new"
+                    Row(Modifier.fillMaxWidth().heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Label("本机歌单", 18, bold = true, modifier = Modifier.weight(1f))
+                        ImportPlaylistButton(nav)
+                        Spacer(Modifier.width(8.dp))
+                        Pill("新建", active = true) {
+                            nav.actionSong = null
+                            nav.addSongs = emptyList()
+                            nav.dialog = "new"
+                        }
                     }
                 }
                 items(lib.playlists) { name ->
@@ -152,7 +157,7 @@ fun Mine(nav: Navigation) {
                             "playlistLocal",
                             name,
                             "${songs.size} 首",
-                            songs.firstOrNull()?.cover.orEmpty(),
+                            lib.playlistCover(name),
                         ), { confirm = true },
                     )
                 }
@@ -204,21 +209,10 @@ fun Page(nav: Navigation, e: Entry) {
         "mv" -> Video(nav, e.id)
         "comments",
         "replies" -> Comments(nav, e)
-        "history",
-        "local",
-        "playlistLocal" -> {
-            val songs =
-                when (e.kind) {
-                    "history" -> lib.history
-                    "local" -> lib.local
-                    else -> remember(e, lib.revision) { lib.localPlaylist(e.id) }
-                }
-            if (e.kind == "playlistLocal") DisposableEffect(e, songs) {
-                nav.selectPlaylist = { nav.selectAll(songs) }
-                onDispose { nav.selectPlaylist = null }
-            }
+        "playlistLocal" -> PlaylistTracks(nav, e)
+        "history", "local" -> {
+            val songs = if (e.kind == "history") lib.history else lib.local
             val state = rememberLazyListState()
-            val scope = rememberCoroutineScope()
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
                     LazyColumn(Modifier.fillMaxSize(), state = state) {
@@ -233,7 +227,6 @@ fun Page(nav: Navigation, e: Entry) {
                                 Label(
                                     when (e.kind) {
                                         "local" -> "点击右上角 ⋮ 扫描歌曲或从设备导入音乐。"
-                                        "playlistLocal" -> "从歌曲菜单选择「添加到歌单」。"
                                         else -> "还没有听过的歌曲"
                                     },
                                     14,
@@ -247,14 +240,6 @@ fun Page(nav: Navigation, e: Entry) {
                             tracks(nav, songs)
                             if (e.kind == "history")
                                 item { Option("trash", "清空播放历史") { nav.dialog = "history" } }
-                        }
-                    }
-                    if (e.kind == "playlistLocal" && nav.isSource(e) && songs.playingIndex(nav.p.current) >= 0) LocateButton(state) {
-                        val index = songs.playingIndex(nav.p.current)
-                        if (index < 0) nav.p.message = "当前歌曲不在此歌单中"
-                        else scope.launch {
-                            state.animateScrollToItem(index + 2, -state.layoutInfo.viewportSize.height / 3)
-                            nav.flash(songs[index])
                         }
                     }
                 }
