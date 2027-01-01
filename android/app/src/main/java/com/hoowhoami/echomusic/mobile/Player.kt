@@ -504,7 +504,13 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         }
         return
     }
+    val apple = lib.appleMusicLyrics
     val alignment = lib.lyricAlignment.align
+    val pivot = when (lib.lyricAlignment) {
+        LyricAlignment.LEFT -> 0f
+        LyricAlignment.CENTER -> .5f
+        LyricAlignment.RIGHT -> 1f
+    }
     val offset = remember(s.id, nav.lyricRevision) { lib.prefs.getInt("offset:${s.id}", 0) }
     val active by
         remember(lines, offset) {
@@ -523,7 +529,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         val adjacent = target == previous + 1 && kotlin.math.abs(state.firstVisibleItemIndex - target) <= 2
         previous = target
         val row = state.layoutInfo.visibleItemsInfo.firstOrNull { it.index == target }
-        if (adjacent && row != null) {
+        if (adjacent && row != null && !(apple && nav.reduced)) {
             // Item offsets already exclude the leading content padding.
             val remaining = lines.getOrNull(target + 1)?.let { it.at - p.position - offset }
             val duration = remaining?.let { (it * .65f / p.speed).toInt().coerceIn(100, 900) } ?: 900
@@ -531,7 +537,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         } else state.scrollToItem(target)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val pad = maxHeight * .39f
+        val pad = maxHeight * (if (apple) .32f else .39f)
         LazyColumn(
             Modifier.fillMaxSize().padding(horizontal = 16.dp)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -548,30 +554,47 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
                     }
                 },
             state = state,
-            contentPadding = PaddingValues(vertical = pad),
+            contentPadding = PaddingValues(top = pad, bottom = if (apple) maxHeight - pad else pad),
         ) {
             itemsIndexed(lines) { i, line ->
                 val selected = i == active
-                val emphasis = animateFloatAsState(if (selected) 1f else .43f, tween(if (nav.reduced) 0 else 420), label = "歌词渐变")
+                val focus = animateFloatAsState(
+                    if (selected) 1f else 0f,
+                    tween(if (nav.reduced) 0 else 420),
+                    label = "歌词渐变",
+                )
                 Column(
                     Modifier.fillMaxWidth()
                         .clickable { p.seek(line.at - offset) }
-                        .padding(vertical = 13.dp)
-                        .graphicsLayer { alpha = emphasis.value }
+                        .padding(vertical = if (apple) 16.dp else 13.dp)
+                        .graphicsLayer {
+                            val rest = if (apple) .36f else .43f
+                            alpha = rest + (1f - rest) * focus.value
+                            if (apple) {
+                                transformOrigin = TransformOrigin(pivot, .5f)
+                                scaleX = .9f + .1f * focus.value
+                                scaleY = scaleX
+                            }
+                        }
                 ) {
                     var layout by remember(line) { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
                     Text(
                         line.text,
                         textAlign = alignment,
                         modifier = Modifier.fillMaxWidth().then(
-                            if (selected) Modifier.karaoke(p, line, lines.getOrNull(i + 1)?.at, offset) { layout }
+                            if (selected && (!apple || line.words.isNotEmpty()))
+                                Modifier.karaoke(p, line, lines.getOrNull(i + 1)?.at, offset, apple) { layout }
                             else Modifier
                         ),
                         onTextLayout = { layout = it },
                         fontFamily = lib.fonts.current.family,
-                        fontSize = lib.lyricSize.sp,
-                        lineHeight = (lib.lyricSize * 1.4f).sp,
-                        fontWeight = if (lib.fonts.current.name == "细黑体") FontWeight.Normal else FontWeight.SemiBold,
+                        fontSize = (lib.lyricSize * if (apple) 1.12f else 1f).sp,
+                        lineHeight = (lib.lyricSize * if (apple) 1.5f else 1.4f).sp,
+                        fontWeight = when {
+                            lib.fonts.current.name == "细黑体" -> FontWeight.Normal
+                            apple -> FontWeight.Bold
+                            else -> FontWeight.SemiBold
+                        },
                         color = Color.White,
                     )
                     if (lib.translation && line.translation.isNotBlank())

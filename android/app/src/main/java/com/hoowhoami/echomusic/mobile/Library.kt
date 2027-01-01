@@ -146,6 +146,7 @@ class Library(
     var translation by mutableStateOf(prefs.getBoolean("translation", true))
     var roma by mutableStateOf(prefs.getBoolean("roma", false))
     internal val fonts by lazy { LyricFonts(context) }
+    var appleMusicLyrics by mutableStateOf(prefs.getBoolean("appleMusicLyrics", false))
     var lyricSize by mutableIntStateOf(prefs.getInt("lyricSize", 25).coerceIn(16, 34))
     var translationSize by mutableIntStateOf(prefs.getInt("translationSize", 16).coerceIn(12, 30))
     internal var lyricAlignment by mutableStateOf(
@@ -180,6 +181,7 @@ class Library(
             .putString("downloadFallback", downloadFallback)
             .putBoolean("translation", translation)
             .putBoolean("roma", roma)
+            .putBoolean("appleMusicLyrics", appleMusicLyrics)
             .putInt("lyricSize", lyricSize)
             .putInt("translationSize", translationSize)
             .putString("lyricAlignment", lyricAlignment.name)

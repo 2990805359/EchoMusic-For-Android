@@ -10,7 +10,7 @@
 **[下载最新版](https://github.com/orangetree618/EchoMusic-For-Android/releases/latest)** · [更新日志](docs/versions.md) · [历史版本](https://github.com/orangetree618/EchoMusic-For-Android/releases) · [从源码构建](#从源码构建)
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](android/app/build.gradle)
-[![已发布版本](https://img.shields.io/badge/release-0.1.42-4C8DFF)](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.42)
+[![已发布版本](https://img.shields.io/badge/release-0.1.43-4C8DFF)](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.43)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.3.10-7F52FF?logo=kotlin&logoColor=white)](android/build.gradle)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE)
 [![Status](https://img.shields.io/badge/status-%E6%B5%8B%E8%AF%95%E7%89%88-orange)](https://github.com/orangetree618/EchoMusic-For-Android/releases)
@@ -26,16 +26,16 @@
 
 ## 下载与安装
 
-[下载 v0.1.42 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.42/EchoMusic-Android-0.1.42-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.42) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.42)
+[下载 v0.1.43 标准版 APK](https://github.com/orangetree618/EchoMusic-For-Android/releases/download/v0.1.43/EchoMusic-Android-0.1.43-standard.apk) · [查看发布说明与 SHA-256](https://github.com/orangetree618/EchoMusic-For-Android/releases/tag/v0.1.43) · [查看对应源码](https://github.com/orangetree618/EchoMusic-For-Android/tree/v0.1.43)
 
 | 项目 | 说明 |
 | --- | --- |
 | 系统要求 | Android 8.0（API 26）及以上 |
 | 处理器架构 | arm64-v8a、armeabi-v7a、x86、x86_64，一个 APK 覆盖以上架构 |
 | 应用 ID | `com.hoowhoami.echomusic.mobile` |
-| 源码版本 | 0.1.42（43） |
+| 源码版本 | 0.1.43（44） |
 
-0.1.42 标准版 APK 使用调试签名，与 0.1.41 的签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
+0.1.43 标准版 APK 使用调试签名，与 0.1.42 的签名一致，可覆盖安装。自行构建的 APK 可能使用不同签名，建议使用下方的并行安装方式测试。
 
 ## 快速上手
 
@@ -65,10 +65,11 @@
 | 调整歌单权限 | 打开酷狗自建歌单，点刷新按钮旁的「⋯ → 歌单隐私权限」，选择公开或私密并确认同步。 |
 | 返回刚才的搜索结果 | 点搜索词可查看联想建议。收起键盘后建议仍保留，再按系统返回键可恢复结果。点左侧箭头退出后，从首页重新搜索时输入框会清空。 |
 | 定位正在播放的歌曲 | 在歌单或播放队列中点右下方的唱片按钮。停止滚动 2.5 秒后按钮会隐藏，滑动列表即可再次显示。 |
-| 调整歌词排版 | 进入播放页的「歌词设置」或「设置 → 播放体验 → 歌词设置」，选择居左、居中或居右，分别调整原文字号和译文字号。封面页歌词有独立的字号设置。 |
-| 解锁桌面歌词 | 下拉通知栏，点播放卡片上的锁。也可以在「设置 → 播放体验 → 歌词设置 → 桌面歌词」中解锁。 |
+| 切换播放页歌词样式 | 打开「设置 → 歌词 → 仿 Apple Music 歌词样式」。当前行会放大，有逐字时间的歌词会渐变高亮。默认关闭，不影响封面、桌面和状态栏歌词。 |
+| 调整歌词排版 | 进入播放页的「歌词设置」或「设置 → 歌词 → 歌词设置」，选择居左、居中或居右，分别调整原文字号和译文字号。封面页歌词有独立的字号设置。 |
+| 解锁桌面歌词 | 下拉通知栏，点播放卡片上的锁。也可以在「设置 → 歌词 → 歌词设置 → 桌面歌词」中解锁。 |
 | 找到本地音频文件 | 打开歌曲右侧的「⋯ → 定位歌曲所在位置」。应用会高亮该文件，「歌曲信息」中也可查看本机位置。 |
-| 更换歌词字体 | 在「设置 → 播放体验 → 歌词设置 → 歌词字体」中预览或导入 TTF、OTF、TTC 文件。 |
+| 更换歌词字体 | 在「设置 → 歌词 → 歌词设置 → 歌词字体」中预览或导入 TTF、OTF、TTC 文件。 |
 
 ### 给本地和云盘歌曲补全封面与歌词
 
@@ -81,7 +82,7 @@
 ## 更多功能
 
 - **播放与音质**　启动应用后，通知栏会显示上次播放的歌曲，队列为空时提示选歌。支持锁屏、通知栏和耳机控制，可调整音质、歌曲过渡、音量均衡、播放速度及下载备用音质。
-- **歌词与音效**　歌词页、桌面和状态栏支持卡拉 OK 式连续高亮。优先使用逐字时间，只有逐行时间时估算进度。另支持翻译、音译、均衡器和音效管理。
+- **歌词与音效**　歌词页、桌面和状态栏支持卡拉 OK 式连续高亮。优先使用逐字时间，只有逐行时间时，仿 Apple Music 样式会整行高亮，其他样式会估算进度。另支持翻译、音译、均衡器和音效管理。
 - **在线曲库**　支持推荐、歌单、歌手、专辑、有声内容、MV、评论和分类搜索。可通过验证码或扫码登录酷狗账号。
 - **投放与扩展**　支持在局域网内发现兼容的 DLNA 设备，也可通过插件管理导入扩展。
 
@@ -97,7 +98,7 @@
 
 首次开启时，请按提示授予悬浮窗权限。桌面歌词开启后立即显示，暂停时也会保留。锁定后，触摸会穿透歌词区域，锁定或解锁时会返回桌面并显示提示。
 
-在「设置 → 播放体验 → 状态栏歌词」中可调整位置、宽度、字号和双色高亮，也可重置所有参数。长句会跟随演唱进度横向移动。默认暂停约 3 秒后隐藏，开启「暂停时显示歌词 / 歌名」即可常显。
+在「设置 → 歌词 → 状态栏歌词」中可调整位置、宽度、字号和双色高亮，也可重置所有参数。长句会跟随演唱进度横向移动。默认暂停约 3 秒后隐藏，开启「暂停时显示歌词 / 歌名」即可常显。
 
 ### 本机歌单备份与恢复
 
@@ -201,6 +202,7 @@ Android 版与桌面版的功能仍有差异。真实账号读写、会员内容
 ### 功能设计参考
 
 - **酷狗奖励助手** 参考 [DeH40/echomusic-kugou-reward](https://github.com/DeH40/echomusic-kugou-reward) 的功能流程，在 Android 端实现原生交互。
+- **仿 Apple Music 歌词样式** 参考 [EchoMusicPlugins](https://github.com/hoowhoami/EchoMusicPlugins/tree/main/apple-music-lyrics) 的页面歌词效果，使用 Android 原生 Compose 实现。
 - **封面取色歌词** 参考 [rinnki-L/cover-color-lyric](https://github.com/rinnki-L/cover-color-lyric) 的设计，用专辑封面色调渲染歌词页面。
 - **音乐刮削** 参考 [xhongc/music-tag-web](https://github.com/xhongc/music-tag-web) 的音乐元数据刮削与候选筛选思路。Android 版自行实现匹配与确认流程，结果保存在应用内。
 

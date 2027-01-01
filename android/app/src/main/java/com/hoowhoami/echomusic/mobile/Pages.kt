@@ -423,10 +423,6 @@ fun Settings(nav: Navigation) {
             Option("repeat", "播放模式", modes[p.mode]) { nav.sheet = "mode" }
             Option("adjustments", "歌曲音效", "均衡器与音效") { nav.sheet = "effects" }
             Option("device-tv", "DLNA 投放") { nav.sheet = "cast" }
-            Option("language", "歌词设置") { nav.sheet = "lyrics" }
-            Option("language", "状态栏歌词", if (p.statusLyrics.style.enabled) "已开启" else "未开启") {
-                nav.go("状态栏歌词", "statusLyrics")
-            }
             Option(
                 "moon",
                 "定时停止",
@@ -437,6 +433,16 @@ fun Settings(nav: Navigation) {
                 },
             ) {
                 nav.sheet = "sleep"
+            }
+        }
+        nav.SettingsGroup("歌词") {
+            Option("language", "歌词设置") { nav.sheet = "lyrics" }
+            Option("language", "状态栏歌词", if (p.statusLyrics.style.enabled) "已开启" else "未开启") {
+                nav.go("状态栏歌词", "statusLyrics")
+            }
+            ExperienceSwitch("music", "仿 Apple Music 歌词样式", "播放页突出当前行，逐字渐变高亮，换行时平滑缩放。", lib.appleMusicLyrics) {
+                lib.appleMusicLyrics = it
+                lib.saveSettings()
             }
         }
         nav.SettingsGroup("外观") {

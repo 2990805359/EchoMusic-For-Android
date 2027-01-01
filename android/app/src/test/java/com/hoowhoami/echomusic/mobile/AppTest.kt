@@ -752,7 +752,14 @@ class AppTest {
             CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) }
         }
         compose.onNodeWithContentDescription("设置").performClick()
-        compose.onNodeWithText("播放体验").performScrollTo().performClick()
+        compose.onNodeWithText("歌词").performScrollTo().performClick()
+        compose.onNodeWithText("歌词设置").assertExists()
+        Assert.assertFalse(service.library.appleMusicLyrics)
+        val style = compose.onNodeWithText("仿 Apple Music 歌词样式")
+        style.performScrollTo().performClick()
+        compose.runOnIdle { Assert.assertTrue(service.library.prefs.getBoolean("appleMusicLyrics", false)) }
+        style.performClick()
+        compose.runOnIdle { Assert.assertFalse(service.library.prefs.getBoolean("appleMusicLyrics", true)) }
         compose.onNodeWithText("状态栏歌词").performScrollTo().performClick()
         compose.onNodeWithText("开启状态栏歌词").assertIsDisplayed()
         compose.onNodeWithText("风把星光吹进夜里").assertExists()
@@ -1074,7 +1081,7 @@ class AppTest {
             CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(p) }
         }
         compose.onNodeWithContentDescription("设置").performClick()
-        for (name in listOf("播放体验", "外观", "缓存管理", "下载设置", "其他", "关于"))
+        for (name in listOf("播放体验", "歌词", "外观", "缓存管理", "下载设置", "其他", "关于"))
             compose.onNodeWithContentDescription("展开$name").assertIsDisplayed()
         compose.onNodeWithText("检查更新").assertDoesNotExist()
         capture("settings-collapsed")
@@ -2367,7 +2374,7 @@ class AppTest {
         cleanup = { controller.destroy() }
         val service = controller.get()
         val nav = Navigation(service)
-        val line = Line(0, "原文示例", translation = "译文示例", roma = "Example")
+        val line = Line(0, "原文示例", words = listOf(Word(0, 1000, "原文示例")), translation = "译文示例", roma = "Example")
         val lib = service.library
         lib.roma = true
         compose.setContent { LyricView(nav, Song("示例", "歌手"), listOf(line), false) }
@@ -2394,6 +2401,12 @@ class AppTest {
             Assert.assertEquals(29f, layout(line.text).style.fontSize.value)
             Assert.assertEquals(19f, layout(line.translation).style.fontSize.value)
         }
+        compose.runOnIdle { lib.appleMusicLyrics = true }
+        Assert.assertTrue(layout(line.text).style.fontSize.value > 29f)
+        Assert.assertEquals(19f, layout(line.translation).style.fontSize.value)
+        Assert.assertEquals(lib.lyricAlignment.align, layout(line.roma).style.textAlign)
+        compose.runOnIdle { lib.appleMusicLyrics = false }
+        Assert.assertEquals(29f, layout(line.text).style.fontSize.value)
     }
 
     @Test
@@ -2402,6 +2415,7 @@ class AppTest {
         cleanup = { controller.destroy() }
         val service = controller.get()
         val nav = Navigation(service)
+        service.library.appleMusicLyrics = true
         val lines = List(180) { Line(it * 1000L, "歌词第${it}行") }
         val song = Song("测试歌曲", "歌手")
         compose.setContent { LyricView(nav, song, lines, false) }
@@ -2409,6 +2423,11 @@ class AppTest {
         compose.mainClock.advanceTimeByFrame()
         compose.onNodeWithText("歌词第143行").assertIsDisplayed()
         compose.onNodeWithText("歌词第0行").assertDoesNotExist()
+        val focus = compose.onNodeWithText("歌词第143行").fetchSemanticsNode().boundsInRoot.top
+        compose.runOnIdle { service.position = 179000L }
+        compose.mainClock.advanceTimeByFrame()
+        val last = compose.onNodeWithText("歌词第179行").assertIsDisplayed()
+        Assert.assertEquals(focus, last.fetchSemanticsNode().boundsInRoot.top, 1f)
     }
 
     @Test

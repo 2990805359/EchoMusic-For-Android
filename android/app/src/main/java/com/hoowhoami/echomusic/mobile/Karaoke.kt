@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.TextLayoutResult
+import kotlinx.coroutines.flow.first
 
 // Fractional UTF-16 offset. Preserve rests between timed words.
 internal fun Line.sungOffset(position: Long, next: Long?): Float {
@@ -30,13 +31,18 @@ internal fun Line.sungOffset(position: Long, next: Long?): Float {
 
 @Composable
 internal fun Modifier.karaoke(p: PlaybackService, line: Line, next: Long?, offset: Int,
-                              layout: () -> TextLayoutResult?): Modifier {
+                              gradient: Boolean = false, layout: () -> TextLayoutResult?): Modifier {
     var cursor by remember(line, offset) { mutableFloatStateOf(0f) }
     LaunchedEffect(line, next, offset, p.playing, if (p.playing) null else p.position) {
         do {
+            val observed = p.position
             cursor = line.sungOffset(p.player.currentPosition + offset, next)
-            if (!p.playing || cursor >= line.text.length) break
-            withFrameNanos { }
+            if (!p.playing) break
+            if (cursor >= line.text.length) {
+                // A seek can replay the same line during the rest after its final word.
+                // Wait for a position update instead of polling every frame during rests.
+                snapshotFlow { p.position }.first { it != observed }
+            } else withFrameNanos { }
         } while (true)
     }
     return graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
@@ -49,9 +55,16 @@ internal fun Modifier.karaoke(p: PlaybackService, line: Line, next: Long?, offse
         val n = result.getLineForOffset(i)
         val top = result.getLineTop(n)
         val bottom = result.getLineBottom(n)
-        val shade = Color.White.copy(alpha = .55f)
-        drawRect(shade, Offset(x, top),
-            Size(size.width - x, bottom - top), blendMode = BlendMode.DstIn)
+        val shade = Color.White.copy(alpha = if (gradient) .42f else .55f)
+        if (gradient) {
+            // Keep the soft edge on the current visual line, including wrapped words.
+            val radius = (bottom - top).coerceAtLeast(1f) * .45f
+            val mask = Brush.horizontalGradient(listOf(Color.White, shade), x - radius, x + radius)
+            drawRect(mask, Offset(0f, top), Size(size.width, bottom - top), blendMode = BlendMode.DstIn)
+        } else {
+            drawRect(shade, Offset(x, top),
+                Size(size.width - x, bottom - top), blendMode = BlendMode.DstIn)
+        }
         drawRect(shade, Offset(0f, bottom), Size(size.width, (size.height - bottom).coerceAtLeast(0f)), blendMode = BlendMode.DstIn)
     }
 }
