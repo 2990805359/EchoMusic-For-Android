@@ -147,6 +147,8 @@ internal fun edgeSpeed(y: Float, top: Int, bottom: Int, band: Float): Float {
 }
 
 class PlaylistDrag internal constructor(private val list: LazyListState, private val order: PlaylistOrder) {
+    internal var ready = true
+    internal var onBlocked: () -> Unit = {}
     internal var moving by mutableStateOf<String?>(null)
     internal var preview by mutableStateOf<List<Song>?>(null)
     private var center by mutableFloatStateOf(0f)
@@ -154,6 +156,7 @@ class PlaylistDrag internal constructor(private val list: LazyListState, private
     internal fun offset(id: String): Float = row(id)?.let { center - it.offset - it.size / 2f } ?: 0f
 
     internal fun start(song: Song, rows: List<Song>) {
+        if (!ready) return onBlocked()
         val item = row(song.id) ?: return
         center = item.offset + item.size / 2f
         moving = song.id

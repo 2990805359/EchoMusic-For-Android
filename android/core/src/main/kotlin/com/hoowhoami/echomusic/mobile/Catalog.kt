@@ -351,13 +351,18 @@ data class Entry(
     val cover: String = "",
     val trackCount: Int? = null,
     val commentCode: String = "",
+    val artistSort: String = "new",
 )
 
-// Use the desktop client's shared link format and only include public catalog IDs.
+// Share only public catalog identifiers.
 fun Entry.shareLink(): String? {
     if (kind !in setOf("album", "artist", "playlist") || !Regex("[A-Za-z0-9_-]{1,128}").matches(id))
         return null
-    return "https://hoowhoami.github.io/EchoMusic/share/?type=$kind&id=$id"
+    return when (kind) {
+        "artist" -> "https://www.kugou.com/singer/info/$id.html"
+        "playlist" -> "https://activity.kugou.com/share/v-a00a45b0/index.html?global_specialid=$id&cType=1"
+        else -> "https://www.kugou.com/album/info/$id.html"
+    }
 }
 
 fun Entry.resumeKey(owner: String = ""): String? =

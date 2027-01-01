@@ -35,6 +35,14 @@ private class Fixture : KuGou({ "" }, "", { JSONObject() }) {
 
     override suspend fun call(module: String, args: JSONObject): JSONObject {
         calls.add(module)
+        if (module == "artist_detail") return obj("data" to obj("author_name" to "歌手甲", "fansnums" to 12345,
+            "intro" to "歌手简介", "song_count" to 91, "album_count" to 5, "mv_count" to 7))
+        if (module == "artist_audios_new") return obj("data" to obj("lists" to JSONArray().put(
+            obj("songname" to if (args.text("sort") == "hot") "热门作品" else "近期作品", "hash" to "abc"))))
+        if (module == "user_follow") return obj("data" to obj("info" to JSONArray().put(obj("singerid" to 123))))
+        if (module == "artist_unfollow" || module == "artist_follow") return obj("status" to 1)
+        if (module == "krm_audio") return obj("data" to JSONArray().put(obj("base" to obj(
+            "songname" to "分享单曲", "author_name" to "歌手甲", "album_audio_id" to 66))))
         if (module == "search_lyric" && args.text("hash") == "choice")
             return obj("candidates" to JSONArray().put(obj("id" to "123")).put(obj("id" to "555", "accesskey" to "fresh")))
         if (module == "lyric" && args.text("id") == "555") {
@@ -209,6 +217,62 @@ class AppTest {
     @After
     fun releaseSession() {
         cleanup()
+    }
+
+    @Test
+    fun artistShareOpensNewestAndSorts() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        service.library.username = "测试"
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent { CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) } }
+        compose.onNodeWithText("搜索音乐、歌手、专辑").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("https://www.kugou.com/singer/info/123.html")
+        compose.onNodeWithContentDescription("搜索").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("近期作品").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("歌手简介").assertExists()
+        compose.onNodeWithText("已关注", substring = true).performClick()
+        compose.runOnIdle { Assert.assertTrue("artist_unfollow" in (service.library.api as Fixture).calls) }
+        compose.onNodeWithText("最新").performClick()
+        compose.onNodeWithText("最热").performClick()
+        compose.onNodeWithText("热门作品").assertExists()
+    }
+
+    @Test
+    fun songShareOpensPausedByDefault() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val service = controller.get()
+        val icons = JSONObject(service.assets.open("icons.json").bufferedReader().readText())
+        compose.setContent { CompositionLocalProvider(LocalIcons provides icons) { EchoMusic(service) } }
+        compose.onNodeWithText("搜索音乐、歌手、专辑").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("https://www.kugou.com/song/#hash=0123456789abcdef0123456789abcdef&album_audio_id=66")
+        compose.onNodeWithContentDescription("搜索").performClick()
+        compose.waitUntil(5000) { service.current?.title == "分享单曲" }
+        compose.runOnIdle { Assert.assertFalse(service.player.playWhenReady) }
+        compose.onNodeWithContentDescription("专辑封面").assertExists()
+    }
+
+    @Test
+    fun diagnosticsRotateClearAndStop() {
+        val controller = Robolectric.buildService(TestPlaybackService::class.java).create()
+        cleanup = { controller.destroy() }
+        val lib = controller.get().library
+        kotlinx.coroutines.runBlocking {
+            Diagnostics.clear()
+            Diagnostics.resize(1024)
+            Diagnostics.enable(lib, true)
+            repeat(70) { Diagnostics.record("测试事件 $it") }
+            Diagnostics.enable(lib, false)
+            Diagnostics.record("关闭后")
+            val text = Diagnostics.copyText()
+            Assert.assertTrue(text.toByteArray().size <= 1024)
+            Assert.assertTrue("测试事件 69" in text)
+            Assert.assertFalse("关闭后" in text)
+            Diagnostics.clear()
+            Assert.assertTrue(Diagnostics.preview().isEmpty())
+        }
     }
 
     @Test

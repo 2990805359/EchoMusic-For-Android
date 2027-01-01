@@ -94,6 +94,7 @@ class MusicDownloads(
     internal val active = mutableStateMapOf<String, DownloadTask>()
 
     internal fun cancel(task: DownloadTask) {
+        Diagnostics.record("取消下载")
         if (active[task.song.id] !== task || task.finishing) return
         task.cancel()
         if (!task.started) active.remove(task.song.id)
@@ -106,6 +107,7 @@ class MusicDownloads(
     fun start(songs: List<Song>) = enqueue(songs, service.library.downloadQuality)
 
     private fun enqueue(songs: List<Song>, quality: String) {
+        Diagnostics.record("下载 count=${songs.size} quality=$quality")
         val lib = service.library
         val tree = lib.downloadTree?.let(Uri::parse)
         val fallback = lib.downloadFallback

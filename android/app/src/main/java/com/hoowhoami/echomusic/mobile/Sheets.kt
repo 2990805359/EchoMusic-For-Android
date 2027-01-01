@@ -275,10 +275,7 @@ fun Sheet(nav: Navigation) {
                                 if (s.local.isNotEmpty()) LocateFile(s)
                                 if (s.local.isNotEmpty() || s.cloud) MatchActions(nav, s)
                                 else Option("share", "分享歌曲") {
-                                    val url =
-                                        if (s.hash.isBlank() || s.cloud) ""
-                                        else
-                                            "\nhttps://hoowhoami.github.io/EchoMusic/share/?type=song&id=${s.hash}"
+                                    val url = s.publicLink()?.let { "\n$it" }.orEmpty()
                                     val send =
                                         Intent(Intent.ACTION_SEND)
                                             .setType("text/plain")

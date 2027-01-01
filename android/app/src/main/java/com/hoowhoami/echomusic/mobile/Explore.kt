@@ -71,7 +71,11 @@ fun Explore(nav: Navigation) {
                     Choices(albumRegions.keys, region) { region = it }
                     val res = remote("top_album") { api.call("top_album") }
                     val albums = remember(res.data, region) { res.data.newAlbums(region) }
-                    key(region) { Refreshable(res) { LazyColumn { cards(nav, res, albums) } } }
+                    key(region) {
+                        val list = rememberLazyListState()
+                        Reselect(nav, list) { res.refresh() }
+                        Refreshable(res) { LazyColumn(state = list) { cards(nav, res, albums) } }
+                    }
                 }
                 "歌手" -> {
                     Horizontal {
@@ -84,7 +88,11 @@ fun Explore(nav: Navigation) {
                     val active = initial.takeIf { it in letters } ?: "全部"
                     Choices(letters, active) { initial = it }
                     val artists = remember(res.data, active) { groups.artists(active) }
-                    key(gender, type, active) { Refreshable(res) { LazyColumn { cards(nav, res, artists) } } }
+                    key(gender, type, active) {
+                        val list = rememberLazyListState()
+                        Reselect(nav, list) { res.refresh() }
+                        Refreshable(res) { LazyColumn(state = list) { cards(nav, res, artists) } }
+                    }
                 }
                 else -> {
                     Choices(listOf("全部", "华语", "欧美", "韩国", "日本"), song) { nav.selection.clear(); song = it }

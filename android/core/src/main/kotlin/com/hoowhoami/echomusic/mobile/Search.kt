@@ -64,7 +64,7 @@ suspend fun KuGou.nextBatch(e: Entry, previous: PagedResults, fillCollection: Bo
         "playlists" -> call("top_playlist", args.put("category_id", id.ifBlank { "0" }))
         "rank" -> call("rank_audio", args.put("rankid", id))
         "album" -> call("album_songs", args.put("id", id))
-        "artist" -> call("artist_audios_new", args.put("id", id).put("sort", "hot"))
+        "artist" -> call("artist_audios_new", args.put("id", id).put("sort", e.artistSort))
         "cloud" -> call("user_cloud", args)
         "releases" -> call("top_song", args.put("tab", id))
         "comments" -> call("comment_music", args.put("mixsongid", id))

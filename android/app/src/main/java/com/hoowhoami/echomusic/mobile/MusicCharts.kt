@@ -43,7 +43,10 @@ fun MusicCharts(nav: Navigation) {
     }
     Refreshable(result) {
         Column {
-            if (charts.isEmpty()) Status(result, "暂时没有榜单") { result.refresh() }
+            if (charts.isEmpty()) {
+                if (nav.page == null) Reselect(nav, rememberLazyListState()) { result.refresh() }
+                Status(result, "暂时没有榜单") { result.refresh() }
+            }
             else {
                 LazyRow(state = tabs, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     itemsIndexed(groups) { index, name ->
@@ -54,7 +57,9 @@ fun MusicCharts(nav: Navigation) {
                 }
                 HorizontalPager(pager, Modifier.weight(1f), verticalAlignment = Alignment.Top) { index ->
                     val current = groups[index]
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
+                    val state = rememberLazyListState()
+                    if (nav.page == null && pager.currentPage == index) Reselect(nav, state) { result.refresh() }
+                    LazyColumn(state = state, verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 14.dp)) {
                         items(charts.filter { current == "全部" || it.first == current }, key = { it.second.id }) { (group, entry, titles) ->
                             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(tile)
                                 .clickable { nav.open(entry) }.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

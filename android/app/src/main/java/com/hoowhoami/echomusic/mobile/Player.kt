@@ -89,11 +89,12 @@ fun MiniPlayer(nav: Navigation) {
     Column(
         Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
             .shadow(
-                9.dp,
+                14.dp,
                 RoundedCornerShape(18.dp),
-                ambientColor = Color.Black.copy(.18f),
-                spotColor = Color.Black.copy(.15f),
+                ambientColor = Color.Black.copy(.28f),
+                spotColor = Color.Black.copy(.3f),
             )
+            .border(1.dp, ink.copy(.13f), RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surface)
     ) {
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
@@ -178,6 +179,13 @@ fun PlayerScreen(nav: Navigation) {
     val failed = lyrics.error.isNotEmpty()
     val rows = lyrics.data ?: previous ?: if (failed) emptyList() else null
     LaunchedEffect(lyrics) { lyrics.ensureLoaded() }
+    val next = p.player.nextMediaItemIndex
+    LaunchedEffect(s.id, next, nav.lyricRevision, p.queue.getOrNull(next)?.id) {
+        kotlinx.coroutines.delay(650)
+        p.queue.getOrNull(next)?.takeIf { it.id != s.id && !it.missing }?.let {
+            pages.lyrics(it, nav.lyricRevision, lib).ensureLoaded()
+        }
+    }
     LaunchedEffect(lyrics.data, failed) {
         lyrics.data?.let { previous = it }
         if (failed && !previous.isNullOrEmpty()) p.message = "刷新失败，已保留原歌词"
@@ -474,7 +482,8 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
     val lib = nav.library
     val p = nav.p
     val lines = rows
-    if (lines.isNullOrEmpty()) {
+    if (lines == null) return
+    if (lines.isEmpty()) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -482,7 +491,6 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         ) {
             Label(
                 when {
-                    lines == null -> "正在加载歌词"
                     failed -> "歌词加载失败"
                     else -> "暂无歌词"
                 },
@@ -544,7 +552,7 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
         ) {
             itemsIndexed(lines) { i, line ->
                 val selected = i == active
-                val emphasis = animateFloatAsState(if (selected) 1f else .43f, tween(420), label = "歌词渐变")
+                val emphasis = animateFloatAsState(if (selected) 1f else .43f, tween(if (nav.reduced) 0 else 420), label = "歌词渐变")
                 Column(
                     Modifier.fillMaxWidth()
                         .clickable { p.seek(line.at - offset) }
@@ -581,13 +589,15 @@ fun LyricView(nav: Navigation, s: Song, rows: List<Line>?, failed: Boolean) {
 }
 
 @Composable
-private fun RecordSleeve(artwork: coil.compose.AsyncImagePainter?, size: Int, playing: Boolean) {
+private fun RecordSleeve(artwork: coil.compose.AsyncImagePainter?, size: Int, playing: Boolean, reduced: Boolean) {
     // Hold decoded painters, not the live Coil request that changes on each skip.
     val latest by rememberUpdatedState(artwork?.state)
     var current by remember { mutableStateOf<Painter?>(null) }
     var outgoing by remember { mutableStateOf<Painter?>(null) }
     val slide = remember { Animatable(1f) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reduced) {
+        outgoing = null
+        slide.snapTo(1f)
         // Finish one slide before sampling the latest request again. Intermediate skips coalesce.
         snapshotFlow { latest }.collect { state ->
             val next = when (state) {
@@ -596,7 +606,7 @@ private fun RecordSleeve(artwork: coil.compose.AsyncImagePainter?, size: Int, pl
                 else -> null
             }
             if (next == current) return@collect
-            if (current != null && next != null) {
+            if (!reduced && current != null && next != null) {
                 slide.snapTo(0f)
                 outgoing = current
                 current = next
@@ -606,9 +616,9 @@ private fun RecordSleeve(artwork: coil.compose.AsyncImagePainter?, size: Int, pl
         }
     }
     val sleeve by animateFloatAsState(if (playing) 1f else .755f,
-        tween(310, if (playing) 125 else 0, easing = CubicBezierEasing(.28f, .1f, .35f, 1f)), label = "唱片封套")
+        tween(if (reduced) 0 else 310, if (playing && !reduced) 125 else 0, easing = CubicBezierEasing(.28f, .1f, .35f, 1f)), label = "唱片封套")
     val reveal by animateFloatAsState(if (playing) 0f else 1f,
-        tween(265, if (playing) 0 else 190, easing = FastOutSlowInEasing), label = "唱片收放")
+        tween(if (reduced) 0 else 265, if (playing || reduced) 0 else 190, easing = FastOutSlowInEasing), label = "唱片收放")
     @Composable fun sleeveLayer(painter: Painter?, outgoingLayer: Boolean) {
         Box(Modifier.fillMaxSize().graphicsLayer {
             val step = if (outgoingLayer) -slide.value else 1f - slide.value
@@ -654,7 +664,7 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
     val cover = Modifier.semantics { contentDescription = "专辑封面" }
     if (p.plugins.coverStyle == "record") {
         Box(cover.size(size.dp).clickable { nav.lyrics = true }, contentAlignment = Alignment.Center) {
-            RecordSleeve(artwork, size, p.requested || p.playing || p.waiting)
+            RecordSleeve(artwork, size, p.requested || p.playing || p.waiting, nav.reduced)
         }
         return
     }
@@ -671,8 +681,8 @@ fun AlbumArtwork(nav: Navigation, s: Song, size: Int, artwork: coil.compose.Asyn
     }
     var angle by remember(s.id) { mutableFloatStateOf(0f) }
     val period = p.plugins.period
-    LaunchedEffect(s.id, p.playing, period) {
-        if (p.playing) {
+    LaunchedEffect(s.id, p.playing, period, nav.reduced) {
+        if (p.playing && !nav.reduced) {
             var last = withFrameMillis { it }
             while (isActive) withFrameMillis { now ->
                 angle = (angle + (now - last) * .36f / period) % 360f

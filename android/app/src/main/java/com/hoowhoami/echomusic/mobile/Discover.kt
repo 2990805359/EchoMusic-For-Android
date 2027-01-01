@@ -62,7 +62,7 @@ fun Status(r: Remote<*>, empty: String = "暂时没有内容", retry: () -> Unit
 
 @Composable
 fun Track(nav: Navigation, original: Song, card: Boolean = false,
-    drag: PlaylistDrag? = null, rows: List<Song> = emptyList(), onClick: () -> Unit) {
+    drag: PlaylistDrag? = null, rows: List<Song> = emptyList(), placement: Modifier = Modifier, onClick: () -> Unit) {
     val s = nav.library.displaySong(original)
     val active = nav.p.current?.id == s.id
     val selecting = nav.selection.isNotEmpty()
@@ -74,7 +74,7 @@ fun Track(nav: Navigation, original: Song, card: Boolean = false,
         }
     }
     Row(
-        Modifier.fillMaxWidth().zIndex(if (moving) 1f else 0f)
+        placement.fillMaxWidth().zIndex(if (moving) 1f else 0f)
             .then(if (moving) Modifier.graphicsLayer {
                 translationY = drag.offset(s.id)
                 shadowElevation = 8.dp.toPx()
@@ -163,7 +163,10 @@ fun LazyListScope.tracks(
             }
         }
     items(minOf(limit, songs.size), key = if (drag == null) null else { i -> songs[i].id }) { i ->
-        Track(nav, songs[i], cards, drag, songs) {
+        val placement = if (drag == null || drag.moving == songs[i].id || nav.reduced) Modifier
+            else Modifier.animateItem(fadeInSpec = null, placementSpec = androidx.compose.animation.core.spring(
+                dampingRatio = 1f, stiffness = 420f), fadeOutSpec = null)
+        Track(nav, songs[i], cards, drag, songs, placement) {
             if (!nav.library.insertSingle && playList != null) playList(i, 0L)
             else nav.playTrack(songs, i)
         }
@@ -322,20 +325,23 @@ fun Home(nav: Navigation) {
         remember(initial.data) { initial.data.child("data").optJSONArray("tag_info").objects() }
     val tags = groups.getOrNull(group)?.optJSONArray("child").objects()
     val picks = remember(pages, tag) { pages.style(tag) }
+    LaunchedEffect(tag) { Diagnostics.record("风格推荐 group=$group tag=$tag") }
     val songs = remember(picks.data) { picks.data.tracks() }
     var category by rememberSaveable { mutableStateOf("0") }
     val selected = homePlaylists.first { it.id == category }
     val playlists = rememberResults(nav, selected)
     val requests = listOf(initial, picks, playlists).distinct()
-    if (!initial.loading && !playlists.loading && nav.homeReady !== lib.shelf) {
-        val shelf = lib.shelf
-        SideEffect { nav.homeReady = shelf }
+    LaunchedEffect(lib.shelf) {
+        withFrameNanos { }
+        nav.homeReady = lib.shelf
     }
     fun refresh() = requests.forEach { it.refresh() }
 
+    val state = rememberLazyListState()
+    Reselect(nav, state) { refresh() }
     val lists = playlists.data.entries
     Refreshable(*requests.toTypedArray()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 20.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(bottom = 20.dp)) {
             item { SearchBar(nav) }
             item {
                 Spacer(Modifier.height(12.dp))
@@ -431,7 +437,7 @@ fun Home(nav: Navigation) {
                                     item.text("name"),
                                     active = if (tag == "") item.optInt("default") == 1 else id == tag,
                                 ) {
-                                    tag = if (id == tag) "" else id
+                                    tag = id
                                 }
                             }
                         }
@@ -439,19 +445,13 @@ fun Home(nav: Navigation) {
                     Spacer(Modifier.height(8.dp))
                 }
             }
-            if (songs.isEmpty()) item { Status(picks, "暂时没有推荐歌曲", ::refresh) }
-            tracks(nav, songs, cards = true, limit = 6)
-            if (songs.size > 6)
-                item {
-                    Option("playlist", "查看更多") {
-                        val category = groups.getOrNull(group)?.text("name")
-                        val child = tags.firstOrNull {
-                            if (tag.isEmpty()) it.optInt("default") == 1 else it.text("id") == tag
-                        }?.text("name")
-                        val title = listOfNotNull(category, child).filter { it.isNotBlank() }.joinToString(" · ")
-                        nav.go(title.ifBlank { "风格推荐" }, "style", tag)
-                    }
+            if (songs.isEmpty() && picks.loading) {
+                items(10) {
+                    Box(Modifier.fillMaxWidth().height(69.dp).padding(bottom = 7.dp)
+                        .background(tile, RoundedCornerShape(12.dp)))
                 }
+            } else if (songs.isEmpty()) item { Status(picks, "暂时没有推荐歌曲", ::refresh) }
+            tracks(nav, songs, cards = true)
             item {
                 if (songs.isEmpty() && !picks.loading)
                     Option("folder", "本地音乐", "${lib.local.size} 首") { nav.go("本地音乐", "local") }
@@ -492,9 +492,47 @@ fun Search(nav: Navigation) {
     androidx.activity.compose.BackHandler(editingResults) { restoreResults() }
     val type = nav.searchType
     val lib = nav.library
+    val searchScope = rememberCoroutineScope()
+    var resolving by remember { mutableStateOf<Job?>(null) }
     fun submit() {
-        nav.search(nav.searchText)
         keyboard?.hide()
+        resolving?.cancel()
+        val input = nav.searchText
+        val url = shareUrl(input)
+        if (url == null) {
+            nav.search(input)
+            return
+        }
+        focusManager.clearFocus()
+        resolving = searchScope.launch {
+            nav.p.message = "正在解析酷狗分享…"
+            try {
+                val target = resolveShare(url)
+                val song = if (target.kind == "song") lib.api.sharedSong(target) else null
+                ensureActive()
+                if (nav.searchText != input) return@launch
+                nav.p.message = ""
+                when (target.kind) {
+                    "song" -> {
+                        nav.p.play(listOf(checkNotNull(song)), autoplay = lib.prefs.getBoolean("shareAuto", false))
+                        nav.lyrics = false
+                        nav.full = true
+                    }
+                    "artist" -> nav.go("歌手", "artist", target.id)
+                    "playlist" -> {
+                        val entry = runCatching {
+                            lib.api.call("playlist_detail", obj("ids" to target.id))
+                                .optJSONArray("data")?.optJSONObject(0)?.entry("playlist")
+                        }.getOrNull()
+                        ensureActive()
+                        if (nav.searchText == input) nav.open(entry?.copy(id = target.id) ?: Entry("酷狗歌单", "playlist", target.id))
+                    }
+                }
+            } catch (e: Exception) {
+                ensureActive()
+                nav.p.message = "无法解析此酷狗链接，请检查链接或网络"
+            }
+        }
     }
     LaunchedEffect(Unit) { if (query.isBlank()) focus.requestFocus() }
     Row(Modifier.fillMaxWidth().height(63.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -543,7 +581,7 @@ fun Search(nav: Navigation) {
         val local = type == "local"
         key(draft, local) {
             val hints by produceState(emptyList<String>(), draft, local) {
-                if (local) return@produceState
+                if (local || shareUrl(draft) != null) return@produceState
                 delay(220)
                 try {
                     val matches = lib.api.call("search_suggest", obj("keywords" to draft)).suggestions()
@@ -559,7 +597,7 @@ fun Search(nav: Navigation) {
             LazyColumn(Modifier.fillMaxSize()) {
                 items(words) { word ->
                     Row(Modifier.fillMaxWidth().clickable {
-                        nav.search(word)
+                        if (word == draft) submit() else nav.search(word)
                         keyboard?.hide()
                     }.heightIn(min = 54.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Glyph("search", 18, muted)
@@ -672,6 +710,7 @@ internal fun PagedList(
     content: LazyListScope.() -> Unit,
 ) {
     val data = result.data
+    if (nav.page == null) Reselect(nav, state) { result.refresh() }
     val feed = nav.p.feed?.takeIf { it.entry == e && it.shelf === nav.library.shelf }
     fun next() = result.append { nav.p.loadNext(e, data) }
     LaunchedEffect(feed, data) {
@@ -704,6 +743,10 @@ internal fun PagedList(
 
 @Composable
 fun Catalogue(nav: Navigation, e: Entry) {
+    if (e.kind == "artist") {
+        ArtistPage(nav, e)
+        return
+    }
     val result = rememberResults(nav, e)
     if (e.kind == "mine" || e.kind == "playlist") {
         PlaylistTracks(nav, e, result)
@@ -777,7 +820,7 @@ internal fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResul
     androidx.activity.compose.BackHandler(search && nav.selection.isEmpty() && !nav.full) { closeSearch() }
     val partial = status != null && (status.data.more || (status.data.total ?: 0) > status.data.offset)
     val selecting = nav.selection.isNotEmpty()
-    val manual = order.mode == PlaylistSort.MANUAL && selecting && !search
+    val manual = order.mode == PlaylistSort.MANUAL && selecting && query.isBlank()
     val drag = remember(order, state) { PlaylistDrag(state, order) }
     val density = LocalDensity.current.density
     LaunchedEffect(drag, drag.moving) { if (drag.moving != null) drag.scroll(density) }
@@ -815,10 +858,18 @@ internal fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResul
         return order.apply(pages.visibleTracks(e, status.data.songs))
     }
 
+    SideEffect {
+        drag.ready = !partial
+        drag.onBlocked = {
+            nav.p.message = if (status?.loading == true) "歌单加载中，稍后即可拖动" else "正在重新加载完整歌单"
+            if (status != null && !status.loading) scope.launch { complete() }
+        }
+    }
+
     // If the server begins with the oldest page, include the newest page before finalising the order.
     val oldestFirst = own && raw.size > 1 && (raw.first().addedAt < raw.last().addedAt ||
         raw.first().addedAt == 0L && (raw.first().file.toLongOrNull() ?: 0) < (raw.last().file.toLongOrNull() ?: 0))
-    val expand = search || order.needsAll || manual || oldestFirst
+    val expand = search || order.needsAll || order.mode == PlaylistSort.MANUAL || oldestFirst
     LaunchedEffect(status, partial, expand, status?.refreshing) {
         if (partial && expand && !status.refreshing) complete()
     }
@@ -889,7 +940,7 @@ internal fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResul
             }
             if (!local) AccountActions(nav, e)
             if (search) PlaylistSearch(query, ::updateQuery, ::closeSearch)
-            if (partial && status.loading && expand) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (partial && status.loading && expand && !manual) LinearProgressIndicator(Modifier.fillMaxWidth())
             when {
                 songs.isEmpty() && status != null -> Status(status, "歌单暂无歌曲") { status.refresh() }
                 songs.isEmpty() -> Label("从歌曲菜单选择「添加到歌单」。", 14, muted)
@@ -904,7 +955,7 @@ internal fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResul
                 }
             }
         }
-        tracks(nav, visible, drag = drag.takeIf { manual && !partial }) { i, ms ->
+        tracks(nav, visible, drag = drag.takeIf { manual }) { i, ms ->
             val selected = visible[i]
             scope.launch { complete()?.let { play(it, selected, ms) } }
         }
@@ -925,5 +976,20 @@ internal fun PlaylistTracks(nav: Navigation, e: Entry, status: Remote<PagedResul
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun Reselect(nav: Navigation, state: LazyListState, refresh: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val latest by rememberUpdatedState(refresh)
+    DisposableEffect(state) {
+        nav.reselect = {
+            if (!state.canScrollBackward) latest()
+            else scope.launch {
+                if (nav.reduced) state.scrollToItem(0) else state.animateScrollToItem(0)
+            }
+        }
+        onDispose { nav.reselect = null }
     }
 }

@@ -5,7 +5,7 @@ const path = require('node:path')
 const esbuild = require('esbuild')
 const modules = `
  effects_artist effects_brand effects_brand_detail effects_match get_model privilege_lite search audio_match search_hot search_suggest top_song top_album artist_lists playlist_tags top_playlist rank_list rank_audio
- playlist_detail album_detail album_songs artist_audios_new playlist_track_all playlist_track_all_new
+ playlist_detail album_detail album_songs artist_audios_new artist_detail artist_follow artist_unfollow user_follow krm_audio playlist_track_all playlist_track_all_new
  everyday_recommend everyday_style_recommend personal_fm recommend_songs
  youth_union_vip youth_day_vip youth_day_vip_upgrade youth_listen_song user_verify song_auth song_url_auth song_url search_lyric lyric
  user_playlist user_vip_detail user_detail user_grade_info user_history user_cloud user_cloud_url user_cloud_del user_cloud_upload import_playlist
@@ -148,7 +148,7 @@ async function build(){
       })
     }}]
   })
-  const names = 'home search heart heart-filled music music-plus playlist list-details clock history skip-back skip-forward player-skip-back player-skip-forward player-play player-pause player-play-filled player-pause-filled player-track-next player-track-prev volume volume-2 volume-3 player-stop brand-netease-music message-circle share dots arrow-left chevron-down chevron-right chevron-left chevron-up x plus minus check moon sun settings adjustments adjusters sliders playlist-add playlist-x repeat repeat-once arrows-shuffle sort-ascending switch-horizontal player-record disc headphones microphone radio compass user user-circle cloud folder folder-plus device-mobile logout login qrcode star trash arrow-down arrow-up refresh dots-vertical download filter external-link album chart-bar video device-tv bolt calendar headphones-filled player-playlist bars-three menu-2 bell info-circle pencil copy palette language world equal-sign wave-sine waves clock-pause grip-vertical brand-android diamond puzzle brand-qq brand-wechat clipboard-list vinyl'.split(' ')
+  const names = 'home search heart heart-filled music music-plus playlist list-details clock history skip-back skip-forward player-skip-back player-skip-forward player-play player-pause player-play-filled player-pause-filled player-track-next player-track-prev volume volume-2 volume-3 player-stop brand-netease-music message-circle share dots arrow-left chevron-down chevron-right chevron-left chevron-up x plus minus check moon sun settings adjustments adjusters sliders playlist-add playlist-x repeat repeat-once arrows-shuffle sort-ascending switch-horizontal player-record disc headphones microphone radio compass user user-circle cloud folder folder-plus device-mobile logout login qrcode star trash arrow-down arrow-up refresh dots-vertical download filter external-link album chart-bar video device-tv bolt calendar headphones-filled player-playlist bars-three menu-2 bell info-circle pencil copy palette language world equal-sign wave-sine waves clock-pause grip-vertical brand-android diamond puzzle brand-qq brand-wechat clipboard-list vinyl brush upload'.split(' ')
   const file = {}
   for(const name of names){
     const filled = name.endsWith('-filled')

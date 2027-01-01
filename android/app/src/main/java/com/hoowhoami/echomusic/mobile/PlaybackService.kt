@@ -186,6 +186,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     override fun onCreate() {
         super.onCreate()
         library = createLibrary()
+        Diagnostics.init(this, library)
         restoreImpulse(scope)
         songEffect = library.prefs.getString("songEffect", null)?.takeIf { it in songEffects } ?: "none"
         // Resolution happens on ExoPlayer's loader thread, including while the activity is gone.
@@ -448,6 +449,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         page: PagedResults? = null,
     ) {
         if (songs.isEmpty()) return
+        Diagnostics.record("载入队列 count=${songs.size} index=$start autoplay=$autoplay ms=$ms")
         overlap.clear()
         skipJob?.cancel()
         skips = 0
@@ -478,6 +480,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
         sources.keys.retainAll(queue.map { it.id }.toSet())
         urls.entries.removeIf { it.value.first <= SystemClock.elapsedRealtime() }
         notifications.cancel(idleId)
+        if (!autoplay) player.pause()
         player.setMediaItems(items, from, ms)
         if (!restoring) saveQueue()
         if (source != null && page != null && (page.more || count < songs.size) && page.songs == songs) {
@@ -789,6 +792,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     override fun onEvents(p: Player, events: Player.Events) {
+        if (Diagnostics.enabled) Diagnostics.record("播放器 events=${(0 until events.size()).map { events[it] }} state=${p.playbackState} playing=${p.isPlaying} index=${p.currentMediaItemIndex} position=${p.currentPosition} buffered=${p.bufferedPosition}")
         update()
         if (events.contains(Player.EVENT_IS_PLAYING_CHANGED) || events.contains(Player.EVENT_POSITION_DISCONTINUITY)) {
             desktop.update()
@@ -836,6 +840,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     }
 
     override fun onPlayerError(error: PlaybackException) {
+        Diagnostics.record("播放失败 ${error.errorCodeName} ${error.cause?.javaClass?.simpleName}")
         update()
         val key = routeKey(current?.id)
         urls.remove(key)
@@ -993,6 +998,7 @@ open class PlaybackService : MediaSessionService(), Player.Listener {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        Diagnostics.record("播放服务关闭")
         notifications.cancel(idleId)
         overlap.clear()
         desktop.hide()

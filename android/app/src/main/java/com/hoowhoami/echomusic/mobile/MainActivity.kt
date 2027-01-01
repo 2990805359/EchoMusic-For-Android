@@ -40,6 +40,12 @@ class MainActivity : ComponentActivity(), ServiceConnection {
     private var bound = false
     private var openPlayer by mutableStateOf(false)
 
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (Diagnostics.enabled && ev.actionMasked in listOf(0, 1, 3))
+            Diagnostics.record("触控 action=${ev.actionMasked} 持续=${ev.eventTime - ev.downTime}ms")
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.action == OPEN_PLAYER) openPlayer = true
@@ -261,9 +267,10 @@ fun Action(
     softPress: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val runAction = { Diagnostics.record("操作 $name"); onClick() }
     Box(
         Modifier.size(touch.dp).clip(CircleShape).background(bg).let {
-            if (softPress) it.pressFeedback(.88f, onClick) else it.clickable(onClick = onClick)
+            if (softPress) it.pressFeedback(.88f, runAction) else it.clickable(onClick = runAction)
         },
         contentAlignment = Alignment.Center,
     ) {
@@ -364,7 +371,7 @@ fun Option(icon: String, title: String, sub: String = "", onLongClick: (() -> Un
         Modifier.fillMaxWidth()
             .heightIn(min = 54.dp)
             .clip(RoundedCornerShape(12.dp))
-            .combinedClickable(onLongClick = onLongClick, onClick = action)
+            .combinedClickable(onLongClick = onLongClick, onClick = { Diagnostics.record("菜单 $icon"); action() })
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -381,6 +388,8 @@ class Navigation(val p: PlaybackService) {
         get() = p.library
 
     var pluginDetail by mutableStateOf<org.json.JSONObject?>(null)
+    var reselect: (() -> Unit)? = null
+    var reduced by mutableStateOf(library.prefs.getBoolean("reduceMotion", false))
     var tab by mutableIntStateOf(0)
     val stack = mutableStateListOf<Entry>()
     internal val expandedSettings = mutableStateListOf<String>()
@@ -427,6 +436,7 @@ class Navigation(val p: PlaybackService) {
     private val playerReturns = mutableSetOf<Int>()
 
     fun open(e: Entry) {
+        Diagnostics.record("打开 ${e.kind}")
         selection.clear()
         if (e.kind == "settings") expandedSettings.clear()
         if (e.kind == "search") editSearch("")
@@ -451,6 +461,7 @@ class Navigation(val p: PlaybackService) {
     }
 
     fun back() {
+        Diagnostics.record("返回")
         sortOpen = false
         clearDownloads = false
         editingPlaylist = false
@@ -475,6 +486,7 @@ class Navigation(val p: PlaybackService) {
     }
 
     fun search(term: String) {
+        Diagnostics.record("搜索 type=$searchType length=${term.length}")
         selection.clear()
         searchText = term.trim()
         searchFor = searchText
@@ -560,6 +572,7 @@ private fun EchoContent(nav: Navigation) {
     val pages = LocalPages.current
     val lib = p.library
     val scope = rememberCoroutineScope()
+    ObserveDiagnostics(nav)
     nav.libraryScope = scope
     val shelf = lib.shelf
     if (shelf.owner.isNotEmpty()) {
@@ -697,7 +710,15 @@ private fun EchoContent(nav: Navigation) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().widthIn(max = 940.dp)) {
                 val page = nav.page
                 val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-                Box(Modifier.weight(1f).fillMaxWidth()) {
+                val route = "${nav.tab}/${nav.stack.size}/${page?.kind}/${page?.id}"
+                val enter = remember(route) { Animatable(if (nav.reduced) 1f else .0f) }
+                LaunchedEffect(route, nav.reduced) {
+                    if (nav.reduced) enter.snapTo(1f) else enter.animateTo(1f, tween(205, easing = LinearOutSlowInEasing))
+                }
+                Box(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                    translationY = (1f - enter.value) * 14.dp.toPx()
+                    alpha = .56f + .44f * enter.value
+                }) {
                     holder.SaveableStateProvider(
                         "${shelf.owner}:${nav.tab}:${nav.stack.size}:${page?.kind}:${page?.id}"
                     ) {
@@ -728,6 +749,7 @@ private fun EchoContent(nav: Navigation) {
                                             context.startActivity(Intent.createChooser(send, "分享"))
                                         }
                                     }
+                                    if (page.kind == "logs") LogActions(nav)
                                     if (page.kind == "local") LocalTools(nav)
                                     if (page.kind == "cloud" && nav.library.signedIn) {
                                         CloudUpload(nav)
@@ -738,6 +760,7 @@ private fun EchoContent(nav: Navigation) {
                                     } else if (
                                         page.kind !in
                                             setOf(
+                                                "logs",
                                                 "settings",
                                                 "statusLyrics",
                                                 "extensions",
@@ -779,7 +802,7 @@ private fun EchoContent(nav: Navigation) {
                                     val active = nav.tab == i
                                     Column(
                                         Modifier.weight(1f).fillMaxHeight().semantics { selected = active; role = Role.Tab }.pressFeedback(.91f) {
-                                            nav.tab = i
+                                            if (active && i < 2) nav.reselect?.invoke() else nav.tab = i
                                         },
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center,
@@ -793,8 +816,8 @@ private fun EchoContent(nav: Navigation) {
             }
             androidx.compose.animation.AnimatedVisibility(
                 nav.full && p.current != null,
-                enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(290)) { it },
-                exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(230)) { it },
+                enter = androidx.compose.animation.slideInVertically(androidx.compose.animation.core.tween(if (nav.reduced) 0 else 290)) { it },
+                exit = androidx.compose.animation.slideOutVertically(androidx.compose.animation.core.tween(if (nav.reduced) 0 else 230)) { it },
             ) {
                 PlayerScreen(nav)
             }

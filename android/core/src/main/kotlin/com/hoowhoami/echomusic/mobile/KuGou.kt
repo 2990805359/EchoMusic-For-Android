@@ -126,8 +126,20 @@ open class KuGou(
 
     // All calls use the packaged, read-only API code. Request and response data
     // cross the boundary as JSON, never as dynamically evaluated JavaScript.
-    open suspend fun call(module: String, args: JSONObject = JSONObject()): JSONObject =
-        execute(module, args, transport)
+    var trace: ((String) -> Unit)? = null
+    open suspend fun call(module: String, args: JSONObject = JSONObject()): JSONObject {
+        val log = trace ?: return execute(module, args, transport)
+        val start = System.nanoTime()
+        log("请求 $module page=${args.optInt("page")} size=${args.optInt("pagesize")}")
+        try {
+            return execute(module, args, transport).also {
+                log("响应 $module status=${it.optInt("status", -1)} code=${it.optInt("error_code")} 耗时=${(System.nanoTime()-start)/1000000}ms")
+            }
+        } catch (e: Exception) {
+            log("异常 $module ${e.javaClass.simpleName} code=${(e as? MusicError)?.code} 耗时=${(System.nanoTime()-start)/1000000}ms")
+            throw e
+        }
+    }
 
     internal suspend fun execute(module: String, args: JSONObject, exchange: (JSONObject) -> JSONObject): JSONObject =
         withContext(Dispatchers.IO) {

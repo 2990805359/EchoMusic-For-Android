@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.luminance
@@ -42,6 +43,7 @@ internal fun parseRelease(json: JSONObject, installed: String): AppRelease? {
     val body = json.optString("body")
     val notes = body.substringBefore("## 标准版").removePrefix("## 本次更新").trim()
         .replace(Regex("(?m)^- "), "• ").replace("**", "")
+    require(apk.getLong("size") > 0)
     val sha = apk.optString("digest").removePrefix("sha256:")
     require(sha.matches(Regex("[a-fA-F0-9]{64}")))
     return AppRelease(version, notes, url, sha, apk.getLong("size"))
@@ -68,47 +70,102 @@ internal fun downloadRate(bytes: Long, elapsedMs: Long): String {
         else "%.1f %s".format(java.util.Locale.ROOT, scaled, units[index])
 }
 
+internal fun validRange(header: String?, offset: Long, size: Long): Boolean {
+    val parts = Regex("""bytes (\d+)-(\d+)/(\d+)""").matchEntire(header.orEmpty())?.groupValues ?: return false
+    return parts[1].toLongOrNull() == offset && (parts[2].toLongOrNull() ?: -1L) in offset until size &&
+        parts[3].toLongOrNull() == size
+}
+
+internal suspend fun fetchUpdatePart(
+    client: OkHttpClient, url: String, temp: File, size: Long,
+    received: java.util.concurrent.atomic.AtomicLong, call: java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>
+) = coroutineScope {
+    val offset = temp.length()
+    require(size > 0 && offset in 0..size)
+    received.set(offset)
+    if (offset < size) {
+        val request = Request.Builder().url(url)
+            .header("Accept-Encoding", "identity")
+            .apply { if (offset > 0) header("Range", "bytes=$offset-") }.build()
+        val active = client.newCall(request)
+        call.set(active)
+        ensureActive()
+        active.execute().use { response ->
+            check(response.code == 200 || response.code == 206 &&
+                validRange(response.header("Content-Range"), offset, size))
+            val body = checkNotNull(response.body)
+            val type = body.contentType()
+            check(type?.type != "text" && type?.subtype != "json")
+            check(response.header("Content-Encoding").orEmpty().let { it.isBlank() || it.equals("identity", true) })
+            val end = if (response.code == 206)
+                response.header("Content-Range")!!.substringAfter('-').substringBefore('/').toLong() + 1
+            else size
+            val expected = if (response.code == 206) end - offset else size
+            check(body.contentLength() == -1L || body.contentLength() == expected)
+            val input = body.byteStream()
+            // A full response cannot be appended to a partial file.
+            if (response.code == 200 && offset > 0) {
+                var remaining = offset
+                while (remaining > 0) {
+                    ensureActive()
+                    val skipped = input.skip(remaining)
+                    check(skipped > 0)
+                    remaining -= skipped
+                }
+            }
+            java.io.FileOutputStream(temp, true).use { out ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    ensureActive()
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    check(received.get() + count <= end)
+                    out.write(buffer, 0, count)
+                    received.addAndGet(count.toLong())
+                }
+            }
+        }
+    }
+    check(temp.length() == size)
+}
+
+private val writer = kotlinx.coroutines.sync.Mutex()
+
 private suspend fun download(ctx: Context, release: AppRelease, mirror: Mirror?,
-    received: java.util.concurrent.atomic.AtomicLong, progress: (Float) -> Unit) =
+    received: java.util.concurrent.atomic.AtomicLong, call: java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>) =
     withContext(Dispatchers.IO) {
-        val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
-        val file = File(dir, "EchoMusic.apk")
-        val temp = File.createTempFile("download", ".apk", dir)
+        writer.lock()
         try {
-            val request = Request.Builder().url(githubRoute(release.url, mirror)).build()
+            val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
+            val file = File(dir, "EchoMusic.apk")
+            val temp = File(dir, release.sha + ".part")
+            require(release.size > 0)
+            dir.listFiles()?.filter { it != temp && it.name.matches(Regex("[a-fA-F0-9]{64}[.]part")) }
+                ?.forEach { it.delete() }
+            if (temp.length() > release.size) check(temp.delete())
+            fetchUpdatePart(updatesHttp, githubRoute(release.url, mirror), temp, release.size, received, call)
             val digest = MessageDigest.getInstance("SHA-256")
-            var total = 0L
-            updatesHttp.newCall(request).execute().use { response ->
-                check(response.isSuccessful)
-                val input = response.body!!.byteStream()
-                temp.outputStream().use { out ->
-                    val buffer = ByteArray(65536)
-                    var last = -1
-                    while (true) {
-                        ensureActive()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        received.set(total)
-                        check(total <= release.size)
-                        out.write(buffer, 0, count)
-                        digest.update(buffer, 0, count)
-                        val percent = (total * 100 / release.size).toInt()
-                        if (percent != last) {
-                            last = percent
-                            withContext(Dispatchers.Main) { progress(percent / 100f) }
-                        }
-                    }
+            temp.inputStream().use { input ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    ensureActive()
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    digest.update(buffer, 0, n)
                 }
             }
             val hash = digest.digest().joinToString("") { "%02x".format(it) }
-            check(total == release.size && hash.equals(release.sha, true))
-            check(ctx.packageManager.getPackageArchiveInfo(temp.path, 0)?.packageName == ctx.packageName)
+            if (!hash.equals(release.sha, true) ||
+                ctx.packageManager.getPackageArchiveInfo(temp.path, 0)?.packageName != ctx.packageName) {
+                if (temp.delete()) received.set(0L)
+                error("校验失败")
+            }
             ensureActive()
             check(temp.renameTo(file))
             file
         } finally {
-            temp.delete()
+            call.set(null)
+            writer.unlock()
         }
     }
 
@@ -128,19 +185,6 @@ internal fun UpdatePrompt(nav: Navigation) {
     var progress by remember { mutableFloatStateOf(0f) }
     var received by remember { mutableStateOf(java.util.concurrent.atomic.AtomicLong()) }
     var speed by remember { mutableStateOf("0 B/S") }
-    LaunchedEffect(busy) {
-        if (busy == null) return@LaunchedEffect
-        var last = 0L
-        var time = android.os.SystemClock.elapsedRealtime()
-        while (isActive) {
-            delay(600)
-            val now = android.os.SystemClock.elapsedRealtime()
-            val total = received.get()
-            speed = downloadRate(total - last, now - time)
-            last = total
-            time = now
-        }
-    }
     var opening by remember { mutableIntStateOf(0) }
     var handled by remember { mutableIntStateOf(0) }
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { opening++ }
@@ -154,9 +198,10 @@ internal fun UpdatePrompt(nav: Navigation) {
             return@LaunchedEffect
         }
         val prefs = p.library.prefs
+        if (!manual && prefs.getBoolean("updatesOff", false)) return@LaunchedEffect
         if (manual) p.message = "正在检查更新…"
         try {
-            release = latest()?.takeIf { it.shouldPrompt(manual, prefs.getString("ignoredRelease", null)) }
+            release = latest()?.takeIf { it.shouldPrompt(manual, prefs.getString("ignoredRelease", null)) && (manual || !prefs.getBoolean("updatesOff", false)) }
             if (manual && release == null) p.message = "已是最新版本"
         } catch (e: Exception) {
             ensureActive()
@@ -167,9 +212,54 @@ internal fun UpdatePrompt(nav: Navigation) {
     val item = release ?: return
     val prefs = p.library.prefs
     var ignored by remember(item.version) { mutableStateOf(prefs.getString("ignoredRelease", null) == item.version) }
-    val mirror = p.plugins.mirror
+    var mirror by remember(item) { mutableStateOf(p.plugins.mirror) }
+    val sources = remember(item) {
+        (listOf(null, mirror) + p.plugins.github.choices + defaultMirrors).distinctBy { it?.base }
+    }
+    LaunchedEffect(item) {
+        val saved = withContext(Dispatchers.IO) { File(ctx.cacheDir, "updates/${item.sha}.part").length() }
+        if (busy == null && file == null) progress = saved.coerceIn(0, item.size).toFloat() / item.size
+    }
+    var choosing by remember { mutableStateOf(false) }
+    val call = remember(item) { java.util.concurrent.atomic.AtomicReference<okhttp3.Call?>() }
+    var switched by remember { mutableIntStateOf(0) }
+    var attempts by remember { mutableIntStateOf(0) }
+    val threshold = prefs.getInt("updateSpeed", 100)
+    DisposableEffect(call) { onDispose { call.get()?.cancel() } }
+    fun change(source: Mirror?) {
+        mirror = source
+        switched++
+        call.get()?.cancel()
+    }
+    LaunchedEffect(busy, switched) {
+        if (busy == null) return@LaunchedEffect
+        var last = received.get()
+        var time = android.os.SystemClock.elapsedRealtime()
+        var start = time
+        var base = last
+        while (isActive) {
+            delay(500)
+            val now = android.os.SystemClock.elapsedRealtime()
+            val total = received.get()
+            progress = total.toFloat() / item.size
+            speed = downloadRate(total - last, now - time)
+            if (threshold > 0 && total < item.size && now - start >= 8000 &&
+                (total - base) * 1000 < threshold * 1024L * (now - start) && attempts < sources.size - 1) {
+                attempts++
+                change(sources[(sources.indexOf(mirror) + 1) % sources.size])
+                break
+            }
+            if (now - start >= 8000) {
+                start = now
+                base = total
+            }
+            last = total
+            time = now
+        }
+    }
     fun close() {
         busy?.cancel()
+        call.get()?.cancel()
         busy = null
         release = null
         error = ""
@@ -194,11 +284,28 @@ internal fun UpdatePrompt(nav: Navigation) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(item.notes.ifBlank { "此版本未提供更新说明" },
                     Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()))
-                Text((mirror?.base?.removePrefix("https://") ?: "GitHub 直连") + " · %.1f MB".format(item.size / 1048576f),
-                    style = MaterialTheme.typography.labelMedium, color = muted)
-                if (busy != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text((mirror?.base?.removePrefix("https://") ?: "GitHub 直连") + " · %.1f MB".format(item.size / 1048576f),
+                        Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = muted)
+                    if (file == null) Box {
+                        Text("切换源", Modifier.clickable { choosing = true }.padding(vertical = 6.dp),
+                            color = tint, style = MaterialTheme.typography.labelLarge)
+                        DropdownMenu(choosing, { choosing = false }) {
+                            sources.forEach { source ->
+                                DropdownMenuItem(text = { Text((if (source == mirror) "✓ " else "") +
+                                    (source?.base?.removePrefix("https://") ?: "GitHub 直连")) },
+                                    onClick = {
+                                        choosing = false
+                                        attempts = 0
+                                        if (source != mirror) change(source)
+                                    })
+                            }
+                        }
+                    }
+                }
+                if (busy != null || progress > 0f && file == null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    Text(speed, Modifier.padding(top = 5.dp), color = muted, style = MaterialTheme.typography.labelMedium)
+                    Text(if (busy != null) speed else "已保留 ${(progress * 100).toInt()}%", Modifier.padding(top = 5.dp), color = muted, style = MaterialTheme.typography.labelMedium)
                 }
                 if (error.isNotEmpty()) Text(error, color = MaterialTheme.colorScheme.error)
             }
@@ -219,13 +326,29 @@ internal fun UpdatePrompt(nav: Navigation) {
                 Button(enabled = busy == null, contentPadding = PaddingValues(horizontal = 14.dp), onClick = {
                     error = ""
                     speed = "0 B/S"
-                    progress = 0f
-                    received = java.util.concurrent.atomic.AtomicLong()
+                    attempts = 0
+                    received = java.util.concurrent.atomic.AtomicLong((progress * item.size).toLong())
                     busy = scope.launch(start = CoroutineStart.LAZY) {
                         try {
-                            val apk = file ?: download(ctx, item, mirror, received) { progress = it }
-                            file = apk
-                            install(apk)
+                            var failures = 0
+                            while (file == null) {
+                                val revision = switched
+                                try {
+                                    Diagnostics.record("更新 下载 offset=${received.get()} source=${sources.indexOf(mirror)}")
+                                    file = download(ctx, item, mirror, received, call)
+                                } catch (e: Exception) {
+                                    ensureActive()
+                                    if (revision != switched) continue
+                                    Diagnostics.record("更新失败 ${e.javaClass.simpleName} offset=${received.get()}")
+                                    progress = received.get().toFloat() / item.size
+                                    if (++failures >= 4) throw e
+                                    error = "连接中断，正在重试（$failures/3）"
+                                    if (threshold > 0) change(sources[(sources.indexOf(mirror) + 1) % sources.size])
+                                    delay(1000L * failures)
+                                    error = ""
+                                }
+                            }
+                            install(checkNotNull(file))
                         } catch (e: Exception) {
                             ensureActive()
                             error = if (file == null) "下载或校验失败，请重试或切换加速源" else "无法打开安装程序，请检查安装权限"
@@ -234,7 +357,7 @@ internal fun UpdatePrompt(nav: Navigation) {
                         }
                     }
                     busy?.start()
-                }) { Text(if (busy != null) "${(progress * 100).toInt()}%" else if (file != null) "安装" else "立即更新") }
+                }) { Text(if (busy != null) "${(progress * 100).toInt()}%" else if (file != null) "安装" else if (progress > 0f) "继续下载" else "立即更新") }
             }
         })
 }

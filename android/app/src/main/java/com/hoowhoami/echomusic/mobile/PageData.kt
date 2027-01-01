@@ -113,6 +113,7 @@ internal class PageCache(
     }
 
     private fun trim() {
+        if (limitMb == 0) return
         while (entries.size > 128 || used > limitMb * 1048576L) {
             used -= entries.remove(entries.keys.first())!!.bytes
         }

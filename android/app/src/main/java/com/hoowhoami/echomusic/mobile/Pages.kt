@@ -170,6 +170,7 @@ fun Mine(nav: Navigation) {
 fun Page(nav: Navigation, e: Entry) {
     val lib = nav.library
     when (e.kind) {
+        "logs" -> LogPage(nav)
         "search" -> Search(nav)
         "ranks" -> MusicCharts(nav)
         "login" -> Login(nav)
@@ -267,7 +268,7 @@ private fun Navigation.SettingsGroup(title: String, content: @Composable ColumnS
 }
 
 @Composable
-private fun SettingChoice(
+internal fun SettingChoice(
     icon: String, title: String, choices: Map<String, String>, current: String,
     hint: String = "", inlineHint: Boolean = false, choose: (String) -> Unit,
 ) {
@@ -416,6 +417,7 @@ fun Settings(nav: Navigation) {
                 lib.saveSettings()
                 p.player.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, !it)
             }
+            PreferenceSwitch(nav, "shareAuto", "跳转歌曲分享链接后自动播放", "关闭时仅打开歌曲播放页并暂停。")
             ExperienceSettings(p)
             Option("player-play", "播放速度", "${p.speed}×") { nav.sheet = "speed" }
             Option("repeat", "播放模式", modes[p.mode]) { nav.sheet = "mode" }
@@ -438,6 +440,7 @@ fun Settings(nav: Navigation) {
             }
         }
         nav.SettingsGroup("外观") {
+            PreferenceSwitch(nav, "reduceMotion", "减少动画", "减少页面切换、列表和播放动画，降低设备负担。")
             ExperienceSwitch("playlist", "隐藏默认收藏", "在首页、我的和添加到歌单列表中隐藏，不影响我喜欢。", lib.hideDefault) {
                 lib.hideDefault = it
                 lib.saveSettings()
@@ -477,7 +480,7 @@ fun Settings(nav: Navigation) {
         }
         nav.SettingsGroup("缓存管理") {
             val pages = LocalPages.current
-            SettingChoice("list-details", "页面缓存上限", listOf(4, 8, 16, 32, 64).associate { it.toString() to "$it MB" },
+            SettingChoice("list-details", "页面缓存上限", listOf(4, 8, 16, 32, 64).associate { it.toString() to "$it MB" } + ("0" to "不限"),
                 pages.limitMb.toString(), "仅限当前账号，退出应用后释放。") { pages.resize(it.toInt()) }
             Option("trash", "清除页面缓存", "%.2f MB".format(pages.used / 1048576.0)) {
                 pages.clear()
@@ -486,6 +489,13 @@ fun Settings(nav: Navigation) {
         }
         nav.SettingsGroup("下载设置") {
             DownloadSettings(nav)
+            var threshold by remember { mutableIntStateOf(lib.prefs.getInt("updateSpeed", 100)) }
+            SettingChoice("world", "更新下载低速自动换源",
+                listOf(0, 50, 100, 200, 500, 1024).associate { it.toString() to if (it == 0) "关闭" else "$it KB/s" },
+                threshold.toString(), "连续 8 秒平均速度低于阈值时切换到其他源，保留下载进度。") {
+                threshold = it.toInt()
+                lib.prefs.edit().putInt("updateSpeed", threshold).apply()
+            }
             val mirrors = p.plugins.github
             Option("world", "GitHub 加速源", (if (mirrors.auto) "自动 · " else "") +
                 (mirrors.current?.base?.removePrefix("https://") ?: "GitHub 直连")) {
@@ -493,6 +503,7 @@ fun Settings(nav: Navigation) {
             }
         }
         nav.SettingsGroup("其他") {
+            LogSettings(nav)
             Option(
                 "puzzle",
                 "插件管理",
@@ -520,6 +531,7 @@ fun Settings(nav: Navigation) {
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
             Option("refresh", "检查更新", "GitHub Releases") { nav.updateCheck++ }
+            PreferenceSwitch(nav, "updatesOff", "关闭更新", "关闭后不再自动检查或弹出更新提醒，仍可手动检查。")
             Option("info-circle", "开源协议", "GPL v3") { nav.go("GNU GPL v3", "about") }
             Option("list-details", "第三方声明") { nav.go("第三方声明", "licenses") }
             if (lib.signedIn) Option("logout", "退出登录", lib.username) { nav.dialog = "logout" }
